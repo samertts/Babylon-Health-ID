@@ -8,6 +8,7 @@
 - This is **not SMS** and does not send a message to a phone number through the mobile carrier. It reaches the browser/PWA device that the employee explicitly registers.
 - Telegram is not included in this implementation. It can be added later as a separate opt-in channel.
 - Push delivery is best-effort. A device that is offline, has notifications disabled, or has revoked permission may not receive the notification.
+- Each employee may register up to five active devices. The employee can disable a device from the badge request page; an administrator deactivating an employee also deactivates that employee’s push subscriptions.
 
 ## Firebase project setup (one-time)
 
@@ -57,7 +58,7 @@ Do not run a remote migration against production from an unverified terminal or 
 5. The Worker encrypts the FCM token and associates it with that employee record.
 6. On request submission, approval, rejection, and badge-print completion, the Worker attempts to send a generic notification without national ID, portrait, job details, or rejection notes.
 
-The employee may submit the badge request without enabling push. Push is opt-in and never blocks the badge workflow.
+The employee may submit the badge request without enabling push. Push is opt-in and never blocks the badge workflow. The employee can also select “إيقاف إشعارات هذا الهاتف” to revoke the current browser registration.
 
 ## PWA installation
 
