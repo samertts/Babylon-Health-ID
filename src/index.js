@@ -95,6 +95,10 @@ async function route(req,env) {
   await ensureDb(env);
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
+  if(path==="/api/setup/status"&&method==="GET") {
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    return json({bootstrap_available:!count||count.n===0});
+  }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     const data=await bodyJson(req);
     if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
