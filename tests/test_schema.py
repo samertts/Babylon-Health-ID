@@ -1,0 +1,74 @@
+import sqlite3
+from pathlib import Path
+import unittest
+
+
+class InitialMigrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = sqlite3.connect(":memory:")
+        cls.db.row_factory = sqlite3.Row
+        cls.db.executescript(
+            Path("migrations/0001_initial.sql").read_text(encoding="utf-8")
+        )
+
+    def test_required_tables_exist(self):
+        actual = {
+            row["name"]
+            for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        expected = {
+            "users", "sessions", "org_units", "employees", "badge_designs",
+            "badge_requests", "settings", "audit_logs",
+            "verification_tokens", "login_attempts",
+        }
+        self.assertTrue(expected.issubset(actual))
+
+    def test_only_one_system_admin_is_allowed(self):
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+            "VALUES('u1','admin1','Admin','hash','salt','system_admin')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+                "VALUES('u2','admin2','Admin 2','hash','salt','system_admin')"
+            )
+
+    def test_only_one_active_design_is_allowed(self):
+        self.db.execute(
+            "INSERT INTO badge_designs(id,name,approved,active) VALUES('d1','Design 1',1,1)"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_designs(id,name,approved,active) VALUES('d2','Design 2',1,1)"
+            )
+
+    def test_employee_identifiers_are_unique(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Test Employee','testemployee','hmac-1')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+                "VALUES('e2','101','Test Employee 2','testemployee2','hmac-1')"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+                "VALUES('e3','100','Test Employee 3','testemployee3','hmac-3')"
+            )
+
+    def test_invalid_user_role_is_rejected(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+                "VALUES('u1','badrole','Bad','hash','salt','employee')"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
