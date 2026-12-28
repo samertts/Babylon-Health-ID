@@ -283,7 +283,7 @@ async function loadRequests(){try{
   } else if(issued) {
    actions=(condition==="active"?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
    if(condition!=="replaced") actions+="<button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button> ";
-   if(["damaged","lost"].includes(condition)) actions+="<button data-replace='"+x.id+"'>طلب استبدال</button>";
+   if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+x.id+"'>طلب استبدال</button>";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
