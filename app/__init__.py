@@ -3,7 +3,8 @@ from pathlib import Path
 from datetime import datetime,timedelta
 from functools import wraps
 from flask import Flask,request,redirect,url_for,render_template,session,flash,abort,send_from_directory,send_file
-from flask_sqlalchemy import SQLAlchemy\nfrom sqlalchemy import text
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash,generate_password_hash
@@ -66,12 +67,12 @@ class AuditEvent(db.Model):
 def digit_text(s):
  return (s or "").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹","01234567890123456789"))
 def only_digits(s):
- return re.sub(r"\\D","",digit_text(s))
+ return re.sub(r"\D","",digit_text(s))
 def norm(s):
  s=digit_text(s).strip().lower()
- s=re.sub(r"[\\u064B-\\u065F\\u0670ـ]","",s)
+ s=re.sub(r"[\u064B-\u065F\u0670ـ]","",s)
  for a,b in [("أ","ا"),("إ","ا"),("آ","ا"),("ى","ي")]: s=s.replace(a,b)
- return re.sub(r"[^\\w]","",s,flags=re.UNICODE)
+ return re.sub(r"[^\w]","",s,flags=re.UNICODE)
 def csrf():
  if "csrf" not in session: session["csrf"]=secrets.token_urlsafe(32)
  return session["csrf"]
@@ -134,6 +135,8 @@ def save_private(app,file,prefix):
  file.save(dest/filename)
  return "local:"+prefix+"/"+filename
 def send_private(app,key,as_attachment=False):
+ if key.startswith("static:"):
+  return send_from_directory(app.static_folder,key[7:],as_attachment=as_attachment)
  if key.startswith("s3:"):
   import boto3
   from botocore.config import Config
