@@ -26,8 +26,6 @@ import {
     if (!registrationPromise) {
       registrationPromise = navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(async (registration) => {
         await navigator.serviceWorker.ready;
-        const worker = registration.active || registration.waiting || registration.installing;
-        worker?.postMessage({ type: "INIT_FCM" });
         return registration;
       });
     }
