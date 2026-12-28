@@ -251,6 +251,10 @@ async function route(req,env) {
       private_storage_configured:!!env.BABYLON_HEALTH_FILES
     });
   }
+  if(path==="/api/setup/bootstrap"&&method==="POST") {
+    const readiness=await databaseReadiness(env);
+    if(!readiness.database||!readiness.schemaReady) return json({error:"database_schema_not_ready"},503);
+  }
 
   await ensureDb(env);
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
