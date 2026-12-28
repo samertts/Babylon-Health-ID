@@ -148,6 +148,7 @@ async function route(req,env) {
 
   // Public status lookup deliberately exposes no employee identity or personal data.
   if(path==="/api/public/badge-status"&&method==="GET") {
+    if(!await rateLimit(env,req,"badge_status")) return json({error:"too_many_attempts"},429);
     const number=String(url.searchParams.get("number")||"").trim().toUpperCase();
     if(!/^BHID-2027-[A-F0-9]{10}$/.test(number)) return json({valid:false,status:"invalid_number"},400);
     const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE badge_number=?").bind(number).first();
