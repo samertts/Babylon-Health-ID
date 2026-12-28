@@ -472,7 +472,7 @@ async function route(req,env) {
     if(!current) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
-    const result=await env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed')").bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]).run();
+    const result=await env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')").bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]).run();
     if(!result.meta.changes) return json({error:"badge_condition_not_updated"},409);
     await audit(env,user,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],{reason:String(data.note).trim().slice(0,200)});
     return json({updated:true,condition:data.condition});
