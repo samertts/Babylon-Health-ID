@@ -54,7 +54,7 @@ Do not run a remote migration against production from an unverified terminal or 
 1. Employee opens the portal over HTTPS on Android Chrome.
 2. Employee completes the existing roster identity match.
 3. In the badge request form, employee chooses **تفعيل إشعارات الهاتف** and grants browser permission.
-4. The browser obtains an Firebase Installation ID (FID) and submits it with the short-lived employee verification token.
+4. The browser obtains a Firebase Installation ID (FID) and submits it with the short-lived employee verification token.
 5. The Worker encrypts the Firebase Installation ID (FID) and associates it with that employee record.
 6. On request submission, approval, rejection, and badge-print completion, the Worker attempts to send a generic notification without national ID, portrait, job details, or rejection notes.
 
@@ -72,7 +72,7 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 - Firebase Installation IDs (FIDs) are encrypted at rest by the Worker using AES-GCM. Only FID hashes are used for uniqueness.
 - The service-account JSON and encryption key are never returned by the public configuration endpoint. The implementation uses the current FID-based register/onRegistered/unregister APIs rather than deprecated getToken/deleteToken calls.
 - Push sends are best-effort and must never roll back a badge request or approval if FCM is temporarily unavailable.
-- Invalid/unregistered Firebase Installation ID (FID)s are deactivated.
+- Invalid/unregistered Firebase Installation IDs (FIDs) are deactivated.
 - Logs store event type, status, and error code only; no message body, phone number, national ID, or Firebase Installation ID (FID).
 - Notifications contain only generic status text. Employees must sign in or revisit the portal for details.
 - No SMS or WhatsApp messages are sent by this feature.
