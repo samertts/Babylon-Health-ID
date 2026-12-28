@@ -190,6 +190,19 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
+async function databaseReadiness(env) {
+  let database=false, schemaReady=false;
+  try {
+    await env.DB.prepare("SELECT 1 AS ok").first();
+    database=true;
+    const placeholders=REQUIRED_DATABASE_TABLES.map(()=>"?").join(",");
+    const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+placeholders+")").bind(...REQUIRED_DATABASE_TABLES).all();
+    const names=new Set((tables.results||[]).map(row=>row.name));
+    schemaReady=REQUIRED_DATABASE_TABLES.every(name=>names.has(name));
+  } catch {}
+  return {database,schemaReady};
+}
 async function rateLimit(env,req,scope="auth") {
   if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
@@ -206,14 +219,7 @@ async function rateLimit(env,req,scope="auth") {
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
-    let database=false, schemaReady=false;
-    try {
-      await env.DB.prepare("SELECT 1 AS ok").first();
-      database=true;
-      const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts')").all();
-      const names=new Set((tables.results||[]).map(row=>row.name));
-      schemaReady=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"].every(name=>names.has(name));
-    } catch {}
+    const {database,schemaReady}=await databaseReadiness(env);
     const privateStorage=!!env.BABYLON_HEALTH_FILES;
     const ready=database&&schemaReady&&privateStorage;
     return json({status:ready?"ok":"degraded",service:"babylon-health-id",database,database_schema_ready:schemaReady,private_storage:privateStorage,storage:"Cloudflare KV",mode:ready?"ready":"setup_required"},ready?200:503);
@@ -233,23 +239,22 @@ async function route(req,env) {
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
-  await ensureDb(env);
-  if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
-
   if(path==="/api/setup/status"&&method==="GET") {
-    let count;
-    try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
-    catch {
-      return json({bootstrap_available:false,database_schema_ready:false,bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,private_storage_configured:!!env.BABYLON_HEALTH_FILES});
-    }
+    const {database,schemaReady}=await databaseReadiness(env);
+    let count=null;
+    if(database&&schemaReady) count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
     return json({
       bootstrap_available:!!count&&count.n===0,
-      database_schema_ready:true,
+      database_schema_ready:database&&schemaReady,
       bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
       identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
       private_storage_configured:!!env.BABYLON_HEALTH_FILES
     });
   }
+
+  await ensureDb(env);
+  if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
+
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
