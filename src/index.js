@@ -61,7 +61,7 @@ async function audit(env,user,action,type,id,details={}) {
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
 async function ensureDb(env) {
-  if(!env.DB || !env.PRIVATE_FILES) throw new Error("Cloudflare D1 binding DB and private R2 binding PRIVATE_FILES are required.");
+  if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
 async function rateLimit(env,req) {
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
@@ -119,6 +119,7 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
+    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
@@ -128,6 +129,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
+    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
     if(photo.size<1||photo.size>MAX_PHOTO_BYTES||!["image/jpeg","image/png","image/webp"].includes(photo.type)) return json({error:"portrait_must_be_jpeg_png_webp_under_5mb"},400);
@@ -149,6 +151,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id);
+    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
