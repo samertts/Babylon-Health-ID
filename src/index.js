@@ -105,6 +105,19 @@ async function route(req,env) {
   if(path==="/api/health"&&method==="GET") {
     return json({status:"ok",service:"babylon-health-id",database:!!env.DB,privateStorage:!!env.BABYLON_HEALTH_FILES,storage:"Cloudflare KV",mode:env.DB&&env.BABYLON_HEALTH_FILES?"configured":"static-only"});
   }
+
+  if(path==="/api/public/push-config"&&method==="GET") {
+    const firebase={
+      apiKey:env.FIREBASE_API_KEY||"",
+      authDomain:env.FIREBASE_AUTH_DOMAIN||"",
+      projectId:env.FIREBASE_PROJECT_ID||"",
+      messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID||"",
+      appId:env.FIREBASE_APP_ID||""
+    };
+    const publicReady=Object.values(firebase).every(Boolean)&&!!env.FIREBASE_VAPID_KEY;
+    const enabled=publicReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
+    return json({enabled,firebase:publicReady?firebase:null,vapidKey:publicReady?env.FIREBASE_VAPID_KEY:null});
+  }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
   await ensureDb(env);
@@ -173,6 +186,24 @@ async function route(req,env) {
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
   }
 
+
+  if(path==="/api/employee/push/register"&&method==="POST") {
+    const data=await bodyJson(req);
+    const verificationToken=String(data?.verification_token||"");
+    const fcmToken=String(data?.fcm_token||"");
+    if(verificationToken.length<32||fcmToken.length<100||fcmToken.length>4096) return json({error:"invalid_push_registration"},400);
+    if(!env.PUSH_TOKEN_ENCRYPTION_KEY||String(env.PUSH_TOKEN_ENCRYPTION_KEY).length<32) return json({error:"push_storage_not_configured"},503);
+    const tokenHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
+    if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    const encrypted=await encryptPushToken(env,fcmToken);
+    const id=crypto.randomUUID(), fcmHash=await digest(fcmToken);
+    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
+      .bind(id,verified.employee_id,fcmHash,encrypted.ciphertext,encrypted.iv).run();
+    await audit(env,{id:verified.employee_id},"employee_push_registered","employee",verified.employee_id);
+    return json({registered:true,channel:"fcm_web_push"},201);
+  }
+
   if(path==="/api/employee/request"&&method==="POST") {
     const requestLength=Number(req.headers.get("Content-Length")||0);
     if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
@@ -198,6 +229,7 @@ async function route(req,env) {
         return json({error:"verification_already_used_or_expired"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
+    await sendBadgePush(env,v.employee_id,"badge.request_submitted","تم استلام طلب الباج","استلمنا طلبك وهو بانتظار مراجعة الإدارة.");
     return json({submitted:true,request_id:requestId,status:"pending"},201);
   }
 
@@ -298,10 +330,15 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
+    const target=await env.DB.prepare("SELECT employee_id FROM badge_requests WHERE id=? AND status='pending'").bind(review[1]).first();
+    if(!target) return json({error:"request_not_pending"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase():null;
     const result=await env.DB.prepare("UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until='2027-12-31',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,badgeNumber,user.id,String(data.note||"").slice(0,500),review[1]).run();
     if(!result.meta.changes) return json({error:"request_not_pending"},409);
     await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
+    await sendBadgePush(env,target.employee_id,"badge."+data.status,
+      data.status==="approved"?"تمت الموافقة على طلب الباج":"تحديث طلب الباج",
+      data.status==="approved"?"تمت الموافقة على طلبك. راجع المنصة لاستكمال الإجراءات.":"تعذر قبول طلب الباج. راجع المنصة أو إدارة الموارد البشرية.");
     return json({reviewed:true,status:data.status});
   }
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
@@ -328,6 +365,8 @@ async function route(req,env) {
       if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
     }
     await audit(env,user,"badge_printed","badge_request",printedMatch[1]);
+    const printedEmployee=await env.DB.prepare("SELECT employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+    if(printedEmployee) await sendBadgePush(env,printedEmployee.employee_id,"badge.printed","الباج جاهز للاستلام","تم تسجيل إصدار الباج. يرجى مراجعة الإدارة لاستلامه.");
     return json({printed:true});
   }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
