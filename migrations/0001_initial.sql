@@ -98,3 +98,5 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   window_started INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_single_system_admin ON users(role) WHERE role='system_admin';
