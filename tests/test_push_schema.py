@@ -28,17 +28,33 @@ class PushSchemaTests(unittest.TestCase):
             )
         }
         self.assertTrue(
-            {"employee_id", "fid_hash", "fid_ciphertext", "fid_iv", "active"}.issubset(columns)
+            {"employee_id", "token_hash", "token_ciphertext", "token_iv", "active"}.issubset(columns)
         )
 
-    def test_subscription_fid_hash_is_unique(self):
+    def test_subscription_token_hash_is_unique(self):
         insert = (
             "INSERT INTO badge_push_subscriptions"
-            "(id,employee_id,fid_hash,fid_ciphertext,fid_iv) VALUES(?,?,?,?,?)"
+            "(id,employee_id,token_hash,token_ciphertext,token_iv) VALUES(?,?,?,?,?)"
         )
         self.db.execute(insert, ("s1", "e1", "hash-1", "cipher-1", "iv-1"))
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(insert, ("s2", "e1", "hash-1", "cipher-2", "iv-2"))
+
+
+    def test_legacy_fid_subscriptions_are_deactivated_by_upgrade(self):
+        active = self.db.execute(
+            "SELECT COUNT(*) FROM badge_push_subscriptions WHERE active=1"
+        ).fetchone()[0]
+        self.assertEqual(active, 0)
+
+    def test_old_fid_columns_are_removed(self):
+        columns = {
+            row[1] for row in self.db.execute(
+                "PRAGMA table_info(badge_push_subscriptions)"
+            )
+        }
+        self.assertTrue({"token_hash", "token_ciphertext", "token_iv"}.issubset(columns))
+        self.assertTrue({"fid_hash", "fid_ciphertext", "fid_iv"}.isdisjoint(columns))
 
     def test_push_log_rejects_unknown_status(self):
         with self.assertRaises(sqlite3.IntegrityError):
