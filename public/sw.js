@@ -20,10 +20,7 @@ const SHELL = ["/", "/index.html", "/app.js", "/push.js", "/manifest.webmanifest
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)),
-      initializeMessaging()
-    ]).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
   );
 });
 
