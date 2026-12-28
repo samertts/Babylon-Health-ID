@@ -275,6 +275,11 @@ async function route(req,env) {
     return new Response(object.body,{headers});
   }
 
+  if(path==="/api/admin/audit"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 200").all();
+    return json({events:rows.results});
+  }
   if(path==="/api/admin/settings"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
