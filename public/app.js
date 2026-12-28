@@ -103,3 +103,29 @@ async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRow
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 refreshAuth();
+
+
+// Cross-device capability detection and safe PWA registration.
+function announcePlatformSupport() {
+  const cameraAvailable = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  if (!cameraAvailable) {
+    const cameraButtons = ["#captureId", "#cameraPortrait"];
+    cameraButtons.forEach((selector) => {
+      const button = $(selector);
+      if (button) button.title = "الكاميرا غير متاحة في هذا المتصفح أو يجب فتح الموقع عبر HTTPS. يمكنك اختيار صورة من الجهاز عند توفر الخيار.";
+    });
+  }
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  document.documentElement.dataset.platform = isIOS ? "ios" : "standard";
+}
+announcePlatformSupport();
+
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" })
+      .catch(() => {
+        // PWA enhancements are optional; the online application must remain usable.
+      });
+  }, { once: true });
+}
