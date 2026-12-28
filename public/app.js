@@ -75,14 +75,64 @@ async function loadEmployees(){try{
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);loadEmployees();}catch(e){msg(e.message)}});
  }catch(e){msg(e.message)}}
 
+function bindTableSearch(inputId,bodyId){
+ const input=$("#"+inputId),body=$("#"+bodyId);if(!input||!body)return;
+ input.addEventListener("input",()=>{const q=input.value.trim().toLocaleLowerCase();for(const row of body.rows)row.hidden=!row.textContent.toLocaleLowerCase().includes(q);});
+}
+["employeeSearch","auditSearch","hrSearch","designSearch","requestSearch"].forEach((id,i)=>bindTableSearch(id,["employeeRows","auditRows","hrRows","designRows","requestRows"][i]));
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+let stagedExcelRows=[];
+function normalizeDigits(value){return String(value??"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
+function readExcelField(row,keys){const entries=Object.entries(row);for(const key of keys){const hit=entries.find(([k])=>String(k).trim().toLowerCase()===key.toLowerCase());if(hit&&String(hit[1]).trim()!=="")return String(hit[1]).trim();}return "";}
+function renderExcelPreview(){
+ const valid=stagedExcelRows.filter(x=>x.valid).length,invalid=stagedExcelRows.length-valid;
+ $("#excelPreview").hidden=stagedExcelRows.length===0;
+ $("#excelSummary").textContent="عدد السجلات: "+stagedExcelRows.length+" | صالحة: "+valid+" | تحتاج تصحيحاً: "+invalid;
+ $("#confirmExcelImport").disabled=valid===0;
+ $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?"<span class='ok'>صالحة</span>":"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
+ if(stagedExcelRows.length>200)$("#excelSummary").textContent+=" | المعروض أول 200 سجل";
+}
 $("#excelFile").onchange=async e=>{try{
- const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
- const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
- let done=0,failed=0;
- for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
- msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
- }catch(err){msg(err.message)}};
+ const file=e.target.files[0];stagedExcelRows=[];if(!file){renderExcelPreview();return;}
+ if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
+ if(file.size>10*1024*1024)throw Error("حجم الملف أكبر من 10 ميغابايت.");
+ const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
+ const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
+ if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");
+ const seenNo=new Set(),seenId=new Set();
+ stagedExcelRows=rows.map((row,index)=>{
+  const employee_number=readExcelField(row,["employee_number","الرقم الوظيفي","رقم الموظف"]);
+  const full_name=readExcelField(row,["full_name","الاسم الكامل","اسم الموظف"]);
+  const national_id=normalizeDigits(readExcelField(row,["national_id","الرقم الوطني","رقم البطاقة الوطنية"])).replace(/[^0-9]/g,"");
+  const job_title=readExcelField(row,["job_title","العنوان الوظيفي","الوظيفة"]);
+  let error="";
+  if(employee_number.length<2)error="الرقم الوظيفي مفقود أو قصير";
+  else if(full_name.length<5)error="الاسم الكامل مفقود أو قصير";
+  else if(national_id.length<8||national_id.length>20)error="الرقم الوطني يجب أن يكون 8–20 رقماً";
+  else if(seenNo.has(employee_number))error="رقم وظيفي مكرر داخل الملف";
+  else if(seenId.has(national_id))error="رقم وطني مكرر داخل الملف";
+  if(!error){seenNo.add(employee_number);seenId.add(national_id);}
+  return {line:index+2,employee_number,full_name,national_id,job_title,valid:!error,error};
+ });
+ renderExcelPreview();
+ msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
+ }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};
+$("#downloadExcelTemplate").onclick=()=>{if(!window.XLSX){msg("تعذر تحميل مكتبة Excel");return;}const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","العنوان الوظيفي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");};
+$("#confirmExcelImport").onclick=async()=>{
+ const rows=stagedExcelRows.filter(x=>x.valid);if(!rows.length)return;
+ const btn=$("#confirmExcelImport");btn.disabled=true;let done=0,failed=0;
+ try{
+  for(const row of rows){
+   try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title})});done++;row.imported=true;row.valid=false;row.error="تم الاستيراد";}
+   catch{failed++;row.valid=false;row.error="رفض الخادم السجل (تكرار أو وحدة غير صالحة)";}
+   btn.textContent="جارٍ الاستيراد "+(done+failed)+"/"+rows.length;
+  }
+  stagedExcelRows=stagedExcelRows.filter(x=>!x.imported);
+  renderExcelPreview();
+  msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);
+  loadEmployees();
+ }catch(err){msg("توقف الاستيراد: "+err.message)}finally{btn.textContent="تأكيد استيراد السجلات الصالحة";btn.disabled=!stagedExcelRows.some(x=>x.valid);}
+};
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
@@ -93,11 +143,11 @@ async function loadRequests(){try{
  $("#requestRows").innerHTML=d.requests.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+(labels[x.status]||esc(x.status))+"</td><td>"+(x.status==="pending"?"<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":((x.status==="approved"||x.status==="printed")?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button>":"—"))+"</td></tr>").join("");
  $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.photo+"/photo","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.card+"/card","_blank","noopener"));
- $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>review(b.dataset.approve,"approved"));
- $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>review(b.dataset.reject,"rejected"));
+ $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>{if(confirm("هل راجعت بيانات الموظف والصورة وتوافق على إصدار الباج؟"))review(b.dataset.approve,"approved");});
+ $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>{const note=prompt("اكتب سبب رفض الطلب (إلزامي):");if(note&&note.trim())review(b.dataset.reject,"rejected",note.trim());});
  }catch(e){msg(e.message)}}
 
-async function review(id,status){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
+async function review(id,status,note=""){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
 async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRows").innerHTML=d.users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
