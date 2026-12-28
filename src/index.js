@@ -657,7 +657,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), file=form.get("logo");
-    if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"logo_must_be_image_under_2mb"},400);
+    if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
     await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
