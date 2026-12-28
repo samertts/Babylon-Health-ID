@@ -14,7 +14,12 @@
 
   async function getRegistration() {
     if (!("serviceWorker" in navigator)) throw new Error("هذا المتصفح لا يدعم إشعارات الويب.");
-    if (!registrationPromise) registrationPromise = navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    if (!registrationPromise) registrationPromise = navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(async (registration) => {
+      await navigator.serviceWorker.ready;
+      const worker = registration.active || registration.waiting || registration.installing;
+      worker?.postMessage({ type: "INIT_FCM" });
+      return registration;
+    });
     return registrationPromise;
   }
 
@@ -32,6 +37,8 @@
     if (permission !== "granted") throw new Error("لم تمنح إذن الإشعارات. يمكنك تفعيله من إعدادات المتصفح.");
     if (!firebase.apps.length) firebase.initializeApp(config.firebase);
     const registration = await getRegistration();
+    const worker = registration.active || registration.waiting || registration.installing;
+    worker?.postMessage({ type: "INIT_FCM" });
     const messaging = firebase.messaging();
     const token = await messaging.getToken({
       vapidKey: config.vapidKey,
