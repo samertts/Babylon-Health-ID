@@ -81,12 +81,8 @@ async function session(req,env) {
   return row;
 }
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
-function normalizePhone(value) { return String(value||"").replace(/[\\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\\d{9})$/,"+964$1"); }
-function validPhone(value) { return /^\\+9647[0-9]{9}$/.test(value); }
-async function audit(env,user,action,type,id,details={}) {
-  await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
-}
+function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
+function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
