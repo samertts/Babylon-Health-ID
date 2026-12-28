@@ -45,7 +45,20 @@ $("#verify").onclick=async()=>{try{
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(b=>{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});$("#portraitPreview").src=URL.createObjectURL(b);$("#portraitPreview").hidden=false;},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=e=>{const f=e.target.files[0];if(f){window.portraitFile=f;$("#portraitPreview").src=URL.createObjectURL(f);$("#portraitPreview").hidden=false;}};
-$("#submitRequest").onclick=async()=>{try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",window.portraitFile);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}};
+async function sanitizePortrait(file) {
+ const bitmap=await createImageBitmap(file);
+ const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+ const canvas=document.createElement("canvas");
+ canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+ canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+ const ctx=canvas.getContext("2d",{alpha:false});
+ ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+ const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",0.88));
+ if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
+ return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
+}
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{try{await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":$("#bootstrapSecret").value},body:JSON.stringify({username:$("#firstAdminUser").value,display_name:$("#firstAdminName").value,password:$("#firstAdminPass").value})});msg("تم إنشاء مسؤول النظام الأول. سجّل الدخول الآن.",true);$("#bootstrapSecret").value="";}catch(e){msg("تعذرت التهيئة: تحقق من ربط قاعدة البيانات والسر وأن الجدول لا يحتوي مستخدمين.")}};
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
