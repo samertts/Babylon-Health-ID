@@ -69,7 +69,7 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 
 ## Operational and security notes
 
-- Firebase Installation ID (FID)s are encrypted at rest by the Worker using AES-GCM. Only token hashes are used for uniqueness.
+- Firebase Installation IDs (FIDs) are encrypted at rest by the Worker using AES-GCM. Only FID hashes are used for uniqueness.
 - The service-account JSON and encryption key are never returned by the public configuration endpoint. The implementation uses the current FID-based register/onRegistered/unregister APIs rather than deprecated getToken/deleteToken calls.
 - Push sends are best-effort and must never roll back a badge request or approval if FCM is temporarily unavailable.
 - Invalid/unregistered Firebase Installation ID (FID)s are deactivated.
@@ -82,8 +82,8 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 - HTTPS and service-worker registration succeed.
 - Firebase web config is returned only when the full push sender configuration is present.
 - A verified employee can opt in and register one or more devices.
-- Duplicate token registration updates the existing subscription rather than creating duplicates.
+- Duplicate FID registration updates the existing subscription rather than creating duplicates.
 - Request submission, approval, rejection, and print completion attempt generic push delivery.
 - Missing Firebase configuration does not break badge workflows.
-- FCM invalid-token responses deactivate stale subscriptions.
+- FCM invalid-FID responses deactivate stale subscriptions.
 - Cache Storage contains no /api/ responses or private data.
