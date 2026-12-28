@@ -7,7 +7,7 @@ async function api(path,options={}) {
  return data;
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
-let verifiedToken=null, cameraStream=null;
+let verifiedToken=null, cameraStream=null, idCaptured=false;
 async function refreshAuth(){
  try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadRequests();loadUnits();loadDesigns();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#staff").hidden=true;
@@ -33,9 +33,10 @@ async function ocrCanvas(canvas){
  return text;
 }
 $("#captureId").onclick=async()=>{try{await startCamera("#idVideo");$("#idCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
-$("#takeId").onclick=async()=>{try{const c=snap("#idVideo","#idCanvas");await stopCamera();$("#idCamera").hidden=true;await ocrCanvas(c);msg("اكتملت قراءة الصورة محلياً. راجع الرقم والاسم قبل التحقق.",true);}catch(e){msg(e.message)}};
+$("#takeId").onclick=async()=>{try{const c=snap("#idVideo","#idCanvas");idCaptured=true;await stopCamera();$("#idCamera").hidden=true;await ocrCanvas(c);msg("اكتملت قراءة الصورة محلياً. راجع الرقم والاسم قبل التحقق.",true);}catch(e){msg(e.message)}};
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
+ if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
  const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
  verifiedToken=d.verification_token;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
