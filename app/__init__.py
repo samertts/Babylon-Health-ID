@@ -9,6 +9,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash,generate_password_hash
 from werkzeug.utils import secure_filename
+from werkzeug.middleware.proxy_fix import ProxyFix
 from PIL import Image
 import pytesseract
 
@@ -218,6 +219,8 @@ def create_app():
   if not os.environ.get("RATELIMIT_STORAGE_URI","").startswith(("redis://","rediss://")): raise RuntimeError("Production requires Redis-backed rate limiting.")
   if os.environ.get("BHI_HTTPS")!="1": raise RuntimeError("Production requires HTTPS.")
  db.init_app(app); limiter.init_app(app)
+ if os.environ.get("BHI_TRUST_PROXY")=="1":
+  app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1,x_host=1)
  @app.before_request
  def issue_csrf(): csrf()
  @app.after_request
@@ -232,6 +235,15 @@ def create_app():
   if AdminUser.query.count()==0:
    db.session.add(AdminUser(username=app.config["ADMIN_USER"],password_hash=app.config["ADMIN_HASH"],role="system_admin",active=True))
    db.session.commit()
+
+ @app.get("/healthz")
+ def healthz():
+  try:
+   db.session.execute(text("SELECT 1"))
+   return {"status":"ok"},200
+  except Exception:
+   app.logger.exception("Health check failed")
+   return {"status":"unavailable"},503
 
  @app.get("/")
  def home(): return render_template("home.html")
