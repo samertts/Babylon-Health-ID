@@ -463,6 +463,60 @@ async function route(req,env) {
     await audit(env,user,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],{reason:String(data.note).trim().slice(0,200)});
     return json({updated:true,condition:data.condition});
   }
+  const replacementMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/replace$/i);
+  if(replacementMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const reason=String(data?.reason||"").trim();
+    if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
+    const original=await env.DB.prepare(
+      "SELECT id,employee_id,portrait_key,design_id,status,badge_condition,valid_until " +
+      "FROM badge_requests WHERE id=?"
+    ).bind(replacementMatch[1]).first();
+    if(!original) return json({error:"badge_not_found"},404);
+    if(!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition))
+      return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
+    const existing=await env.DB.prepare(
+      "SELECT id FROM badge_requests WHERE replacement_of_request_id=? LIMIT 1"
+    ).bind(original.id).first();
+    if(existing) return json({error:"replacement_request_already_exists"},409);
+    const newRequestId=crypto.randomUUID();
+    try {
+      const results=await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_condition," +
+          "replacement_of_request_id,replacement_reason,valid_until) " +
+          "SELECT ?,employee_id,portrait_key,design_id,'pending','active',id,?,valid_until " +
+          "FROM badge_requests WHERE id=? AND status IN ('approved','printed') " +
+          "AND badge_condition IN ('damaged','lost') " +
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=?)"
+        ).bind(newRequestId,reason,original.id,original.id),
+        env.DB.prepare(
+          "UPDATE badge_requests SET badge_condition='replaced',condition_note=?," +
+          "condition_updated_at=CURRENT_TIMESTAMP WHERE id=? " +
+          "AND status IN ('approved','printed') AND badge_condition IN ('damaged','lost') " +
+          "AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.replacement_of_request_id=badge_requests.id)"
+        ).bind(("تم إنشاء طلب استبدال: "+reason).slice(0,500),original.id,newRequestId)
+      ]);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) {
+        return json({error:"replacement_conflict_retry_after_refresh"},409);
+      }
+    } catch(error) {
+      // A concurrent request is rejected by the unique partial index; no duplicate is retained.
+      const duplicate=await env.DB.prepare(
+        "SELECT id FROM badge_requests WHERE replacement_of_request_id=? LIMIT 1"
+      ).bind(original.id).first();
+      if(duplicate) return json({error:"replacement_request_already_exists"},409);
+      throw error;
+    }
+    await audit(env,user,"badge_replacement_requested","badge_request",newRequestId,{
+      original_request_id:original.id,reason:reason.slice(0,200)
+    });
+    await sendBadgePush(env,original.employee_id,"badge.replacement_requested",
+      "تم تسجيل طلب استبدال الباج","تم تسجيل طلب استبدال الباج وهو بانتظار مراجعة الإدارة.");
+    return json({created:true,request_id:newRequestId,status:"pending",replacement_of:original.id},201);
+  }
+
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
