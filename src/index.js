@@ -89,18 +89,17 @@ async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
 async function rateLimit(env,req,scope="auth") {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  if(!env.NATIONAL_ID_PEPPER) return false;
   const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
   const now=Math.floor(Date.now()/1000), window=600;
-  const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
-  if(!row||now-row.window_started>window) {
-    await env.DB.prepare("INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_started=excluded.window_started,attempts=1").bind(ipHash,now).run();
-    return true;
-  }
-  if(row.attempts>=10) return false;
-  await env.DB.prepare("UPDATE login_attempts SET attempts=attempts+1 WHERE ip_hash=?").bind(ipHash).run();
-  return true;
+  // One atomic UPSERT avoids concurrent requests bypassing the attempt limit.
+  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
+      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
+    RETURNING attempts`).bind(ipHash,now,window,window).first();
+  return !!row&&row.attempts<=10;
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -378,7 +377,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), file=form.get("logo");
-    if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"logo_must_be_image_under_2mb"},400);
+    if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
     await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
