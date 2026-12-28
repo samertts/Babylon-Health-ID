@@ -21,7 +21,7 @@ jobs:
         run: |
           node --check src/index.js
           node --check public/app.js
-          node --check public/push.js
+          node --input-type=module --check < public/push.js
           node --check public/sw.js
       - name: Validate D1 migration SQL
         run: |
