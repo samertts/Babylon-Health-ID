@@ -265,14 +265,30 @@ async function loadRequests(){try{
   const issued=["approved","printed"].includes(x.status);
   const condition=x.badge_condition||"active";
   const conditionCell=issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
-  const actions=x.status==="pending"?"<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":
-   (issued?((condition==="active"?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ")+"<button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button>"):"—");
-  return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+(labels[x.status]||esc(x.status))+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
+  const requestLabel=(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
+  let actions="—";
+  if(x.status==="pending") {
+   actions="<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>";
+  } else if(issued) {
+   actions=(condition==="active"?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
+   if(condition!=="replaced") actions+="<button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button> ";
+   if(["damaged","lost"].includes(condition)) actions+="<button data-replace='"+x.id+"'>طلب استبدال</button>";
+  }
+  return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
  $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.photo+"/photo","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.card+"/card","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>{if(confirm("هل راجعت بيانات الموظف والصورة وتوافق على إصدار الباج؟"))review(b.dataset.approve,"approved");});
  $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>{const note=prompt("اكتب سبب رفض الطلب (إلزامي):");if(note&&note.trim())review(b.dataset.reject,"rejected",note.trim());});
+ $("#requestRows").querySelectorAll("[data-replace]").forEach(b=>b.onclick=async()=>{
+  const reason=prompt("اكتب سبب استبدال الباج التالف أو المفقود (إلزامي):");
+  if(!reason||reason.trim().length<3)return;
+  if(!confirm("سيُنشأ طلب استبدال بانتظار الاعتماد، وسيبقى الباج القديم غير صالح. هل تريد المتابعة؟"))return;
+  try{
+   await api("/api/admin/requests/"+b.dataset.replace+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
+   msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
+  }catch(e){msg(e.message);}
+ });
  $("#requestRows").querySelectorAll("[data-condition]").forEach(b=>b.onclick=async()=>{
   const choice=prompt("حدد حالة الباج بكتابة إحدى الكلمات التالية:\nactive = سليم\ndamaged = تالف\nlost = مفقود","active");
   if(!["active","damaged","lost"].includes(choice))return;
