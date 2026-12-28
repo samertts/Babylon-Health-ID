@@ -195,6 +195,31 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
+  if(employeeStatus&&method==="POST") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
+    const result=await env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]).run();
+    if(!result.meta.changes) return json({error:"employee_not_found"},404);
+    await audit(env,user,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1]);
+    return json({updated:true,active:data.active});
+  }
+  const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
+  if(disableUser&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
+    const result=await env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]).run();
+    if(!result.meta.changes) return json({error:"hr_user_not_found"},404);
+    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]).run();
+    await audit(env,user,"hr_account_disabled","user",disableUser[1]);
+    return json({disabled:true});
+  }
+  if(path==="/api/admin/users"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
+    return json({users:rows.results});
+  }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
