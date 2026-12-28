@@ -294,19 +294,37 @@ async function route(req,env) {
 
 
   if(path==="/api/employee/push/register"&&method==="POST") {
+    if(!await rateLimit(env,req,"push_register")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     const verificationToken=String(data?.verification_token||"");
     const fcmToken=String(data?.fcm_token||"");
     if(verificationToken.length<32||fcmToken.length<100||fcmToken.length>4096) return json({error:"invalid_push_registration"},400);
     if(!env.PUSH_TOKEN_ENCRYPTION_KEY||String(env.PUSH_TOKEN_ENCRYPTION_KEY).length<32) return json({error:"push_storage_not_configured"},503);
     const tokenHash=await digest(verificationToken);
-    const verified=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(tokenHash).first();
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
+    const fcmHash=await digest(fcmToken);
+    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(fcmHash).first();
+    if(!existing) {
+      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
+      if(count.n>=5) return json({error:"device_limit_reached"},429);
+    }
     const encrypted=await encryptPushToken(env,fcmToken);
-    const id=crypto.randomUUID(), fcmHash=await digest(fcmToken);
+    const id=crypto.randomUUID();
     await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
       .bind(id,verified.employee_id,fcmHash,encrypted.ciphertext,encrypted.iv).run();
     return json({registered:true,channel:"fcm_web_push"},201);
+  }
+
+  if(path==="/api/employee/push/unregister"&&method==="POST") {
+    if(!await rateLimit(env,req,"push_unregister")) return json({error:"too_many_attempts"},429);
+    const data=await bodyJson(req);
+    const fcmToken=String(data?.fcm_token||"");
+    if(fcmToken.length<100||fcmToken.length>4096) return json({error:"invalid_push_token"},400);
+    const tokenHash=await digest(fcmToken);
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+    return json({unregistered:true});
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
@@ -393,6 +411,7 @@ async function route(req,env) {
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
     const result=await env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]).run();
     if(!result.meta.changes) return json({error:"employee_not_found"},404);
+    if(!data.active) await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=?").bind(employeeStatus[1]).run();
     await audit(env,user,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1]);
     return json({updated:true,active:data.active});
   }
