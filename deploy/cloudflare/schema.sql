@@ -1,0 +1,11 @@
+-- Cloudflare D1 initial schema draft. Review security model before applying.
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS organizations (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT REFERENCES organizations(id), kind TEXT NOT NULL CHECK(kind IN ('directorate','sector','department','facility','unit')), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY, full_name TEXT NOT NULL, national_number_hmac TEXT NOT NULL UNIQUE, employee_number TEXT NOT NULL UNIQUE, organization_id TEXT NOT NULL REFERENCES organizations(id), job_title TEXT, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('system_admin','hr_manager')), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS badge_designs (id TEXT PRIMARY KEY, name TEXT NOT NULL, front_asset_key TEXT, back_asset_key TEXT, approved INTEGER NOT NULL DEFAULT 0 CHECK(approved IN (0,1)), approved_by TEXT REFERENCES users(id), approved_at TEXT);
+CREATE TABLE IF NOT EXISTS badge_requests (id TEXT PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES employees(id), portrait_asset_key TEXT, design_id TEXT REFERENCES badge_designs(id), status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','issued')), reviewed_by TEXT REFERENCES users(id), reviewed_at TEXT, rejection_reason TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS audit_events (id TEXT PRIMARY KEY, actor_user_id TEXT REFERENCES users(id), action TEXT NOT NULL, target_type TEXT NOT NULL, target_id TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_employees_org ON employees(organization_id, active);
+CREATE INDEX IF NOT EXISTS idx_badge_requests_status ON badge_requests(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at);
