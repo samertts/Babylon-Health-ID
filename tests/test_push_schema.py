@@ -28,13 +28,13 @@ class PushSchemaTests(unittest.TestCase):
             )
         }
         self.assertTrue(
-            {"employee_id", "token_hash", "token_ciphertext", "token_iv", "active"}.issubset(columns)
+            {"employee_id", "fid_hash", "fid_ciphertext", "fid_iv", "active"}.issubset(columns)
         )
 
-    def test_subscription_token_hash_is_unique(self):
+    def test_subscription_fid_hash_is_unique(self):
         insert = (
             "INSERT INTO badge_push_subscriptions"
-            "(id,employee_id,token_hash,token_ciphertext,token_iv) VALUES(?,?,?,?,?)"
+            "(id,employee_id,fid_hash,fid_ciphertext,fid_iv) VALUES(?,?,?,?,?)"
         )
         self.db.execute(insert, ("s1", "e1", "hash-1", "cipher-1", "iv-1"))
         with self.assertRaises(sqlite3.IntegrityError):
