@@ -30,14 +30,14 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("phone_number", employee_columns)
         self.assertTrue({"badge_number", "valid_until", "badge_condition", "condition_note", "condition_updated_at"}.issubset(badge_columns))
 
-    def test_replacement_migration_links_one_replacement_to_original_badge(self):
+    def test_replacement_migration_links_one_replacement_and_allows_retry_after_rejection(self):
         self.db.execute(
             "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
             "VALUES('e1','100','Employee','employee','hash-1')"
         )
         self.db.execute(
             "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,badge_condition) "
-            "VALUES('old','e1','portrait-old','printed','BHID-2027-ABCDEF1234','replaced')"
+            "VALUES('old','e1','portrait-old','printed','BHID-2027-ABCDEF1234','lost')"
         )
         self.db.execute(
             "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id,replacement_reason) "
@@ -51,8 +51,20 @@ class InitialMigrationTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
                 "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
-                "VALUES('new-2','e1','portrait-old','pending','old')"
+                "VALUES('duplicate','e1','portrait-old','pending','old')"
             )
+        self.db.execute("UPDATE badge_requests SET status='rejected' WHERE id='new'")
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+            "VALUES('retry','e1','portrait-old','pending','old')"
+        )
+        self.db.execute("UPDATE badge_requests SET status='approved' WHERE id='retry'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('duplicate-approved','e1','portrait-old','pending','old')"
+            )
+
 
     def test_replacement_link_enforces_foreign_key(self):
         self.db.execute(
