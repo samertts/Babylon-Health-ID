@@ -45,7 +45,7 @@ Set the six public variables in the Cloudflare Worker Variables section. Do not 
 Apply migrations 0004_push_subscriptions.sql and 0005_fcm_registration_tokens.sql in numeric order to the intended D1 database (production binding: babylon-health-id-db; preview binding: babylon-health-id-staging) only after:
 1. taking a D1 backup/export;
 2. verifying the database name and ID;
-3. checking that migrations 0001–0004 are already applied.
+3. checking that migrations 0001–0003 are already applied. Apply 0004 and then 0005 only if each is absent from the database migration history.
 
 Do not run a remote migration against production from an unverified terminal or Preview configuration.
 
