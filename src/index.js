@@ -139,8 +139,9 @@ async function route(req,env) {
     await env.PRIVATE_FILES.put(key,photo.stream(),{httpMetadata:{contentType:photo.type}});
     const requestId=crypto.randomUUID();
     try {
+      const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,status) VALUES(?,?,?,'pending')").bind(requestId,v.employee_id,key),
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) VALUES(?,?,?,?,'pending')").bind(requestId,v.employee_id,key,activeDesign?.id||null),
         env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash)
       ]);
     } catch(e) { await env.PRIVATE_FILES.delete(key); throw e; }
