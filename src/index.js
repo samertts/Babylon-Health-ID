@@ -146,6 +146,18 @@ async function route(req,env) {
   const user=await session(req,env);
   if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
 
+  // Public status lookup deliberately exposes no employee identity or personal data.
+  if(path==="/api/public/badge-status"&&method==="GET") {
+    const number=String(url.searchParams.get("number")||"").trim().toUpperCase();
+    if(!/^BHID-2027-[A-F0-9]{10}$/.test(number)) return json({valid:false,status:"invalid_number"},400);
+    const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE badge_number=?").bind(number).first();
+    if(!badge) return json({valid:false,status:"not_found"});
+    const today=new Date().toISOString().slice(0,10);
+    const valid=badge.status==="printed"&&badge.badge_condition==="active"&&badge.valid_until>=today;
+    const status=valid?"active":badge.badge_condition==="lost"?"lost":badge.badge_condition==="damaged"?"damaged":badge.badge_condition==="replaced"?"replaced":badge.valid_until<today?"expired":badge.status!=="printed"?"not_issued":"inactive";
+    return json({valid,status,valid_until:badge.valid_until});
+  }
+
   if(path==="/api/employee/verify"&&method==="POST") {
     if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
@@ -306,10 +318,12 @@ async function route(req,env) {
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved'").bind(printedMatch[1]).run();
+    const result=await env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=date('now')").bind(printedMatch[1]).run();
     if(!result.meta.changes) {
-      const existing=await env.DB.prepare("SELECT status FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+      const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
       if(!existing) return json({error:"request_not_found"},404);
+      if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
+      if(existing.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
       if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
     }
     await audit(env,user,"badge_printed","badge_request",printedMatch[1]);
@@ -318,8 +332,10 @@ async function route(req,env) {
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
+    if(row.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
     const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
@@ -341,15 +357,16 @@ async function route(req,env) {
 
   if(path==="/api/admin/stats"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const [employees,activeEmployees,requests,byStatus,units,users]=await Promise.all([
+    const [employees,activeEmployees,requests,byStatus,byCondition,units,users]=await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS n FROM employees").first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE active=1").first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests").first(),
       env.DB.prepare("SELECT status,COUNT(*) AS n FROM badge_requests GROUP BY status").all(),
+      env.DB.prepare("SELECT badge_condition,COUNT(*) AS n FROM badge_requests WHERE status IN ('approved','printed') GROUP BY badge_condition").all(),
       env.DB.prepare("SELECT kind,COUNT(*) AS n FROM org_units WHERE active=1 GROUP BY kind").all(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
     ]);
-    return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,orgUnits:units.results,activeHrManagers:users.n});
+    return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,badgeConditions:byCondition.results,orgUnits:units.results,activeHrManagers:users.n});
   }
   if(path==="/api/admin/audit"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
