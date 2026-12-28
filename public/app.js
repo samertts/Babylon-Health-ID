@@ -257,7 +257,6 @@ function collectDeviceDiagnostics(){
  const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
  const report={
   capturedAt:new Date().toISOString(),
-  userAgent:navigator.userAgent,
   deviceMemoryGB:Number.isFinite(navigator.deviceMemory)?navigator.deviceMemory:null,
   logicalCores:Number.isFinite(navigator.hardwareConcurrency)?navigator.hardwareConcurrency:null,
   connection:connection?{effectiveType:connection.effectiveType||null,downlinkMbps:Number.isFinite(connection.downlink)?connection.downlink:null,rttMs:Number.isFinite(connection.rtt)?connection.rtt:null,saveData:!!connection.saveData}:null,
