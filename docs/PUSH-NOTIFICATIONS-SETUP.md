@@ -30,7 +30,7 @@ Set these public Worker variables:
 
 Set these Worker secrets:
 - FCM_SERVICE_ACCOUNT_JSON: the complete service-account JSON file content.
-- PUSH_TOKEN_ENCRYPTION_KEY: a random secret of at least 32 characters used to encrypt Firebase Installation IDs (FIDs) before D1 storage.
+- PUSH_TOKEN_ENCRYPTION_KEY: a random secret of at least 32 characters used to encrypt FCM registration tokens before D1 storage.
 
 Generate the encryption secret locally with a password manager or a cryptographically secure generator. Do not send either secret in chat or commit them to GitHub.
 
@@ -54,8 +54,8 @@ Do not run a remote migration against production from an unverified terminal or 
 1. Employee opens the portal over HTTPS on Android Chrome.
 2. Employee completes the existing roster identity match.
 3. In the badge request form, employee chooses **تفعيل إشعارات الهاتف** and grants browser permission.
-4. The browser obtains a Firebase Installation ID (FID) and submits it with the short-lived employee verification token.
-5. The Worker encrypts the Firebase Installation ID (FID) and associates it with that employee record.
+4. The browser obtains a FCM registration token and submits it with the short-lived employee verification token.
+5. The Worker encrypts the FCM registration token and associates it with that employee record.
 6. On request submission, approval, rejection, and badge-print completion, the Worker attempts to send a generic notification without national ID, portrait, job details, or rejection notes.
 
 The employee may submit the badge request without enabling push. Push is opt-in and never blocks the badge workflow. The employee can also select “إيقاف إشعارات هذا الهاتف” to revoke the current browser registration.
@@ -69,11 +69,11 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 
 ## Operational and security notes
 
-- Firebase Installation IDs (FIDs) are encrypted at rest by the Worker using AES-GCM. Only FID hashes are used for uniqueness.
-- The service-account JSON and encryption key are never returned by the public configuration endpoint. The implementation uses the current FID-based register/onRegistered/unregister APIs rather than deprecated getToken/deleteToken calls.
+- FCM registration tokens are encrypted at rest by the Worker using AES-GCM. Only FCM token hashes are used for uniqueness.
+- The service-account JSON and encryption key are never returned by the public configuration endpoint. The implementation uses the current FCM token-based register/onRegistered/unregister APIs rather than deprecated getToken/deleteToken calls.
 - Push sends are best-effort and must never roll back a badge request or approval if FCM is temporarily unavailable.
-- Invalid/unregistered Firebase Installation IDs (FIDs) are deactivated.
-- Logs store event type, status, and error code only; no message body, phone number, national ID, or Firebase Installation ID (FID).
+- Invalid/unregistered FCM registration tokens are deactivated.
+- Logs store event type, status, and error code only; no message body, phone number, national ID, or FCM registration token.
 - Notifications contain only generic status text. Employees must sign in or revisit the portal for details.
 - No SMS or WhatsApp messages are sent by this feature.
 
@@ -82,8 +82,8 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 - HTTPS and service-worker registration succeed.
 - Firebase web config is returned only when the full push sender configuration is present.
 - A verified employee can opt in and register one or more devices.
-- Duplicate FID registration updates the existing subscription rather than creating duplicates.
+- Duplicate FCM token registration updates the existing subscription rather than creating duplicates.
 - Request submission, approval, rejection, and print completion attempt generic push delivery.
 - Missing Firebase configuration does not break badge workflows.
-- FCM invalid-FID responses deactivate stale subscriptions.
+- FCM invalid-FCM token responses deactivate stale subscriptions.
 - Cache Storage contains no /api/ responses or private data.
