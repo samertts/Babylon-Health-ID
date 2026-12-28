@@ -63,9 +63,21 @@ $("#enablePush").onclick=async()=>{
   button.disabled=true;status.textContent="جارٍ تفعيل الإشعارات وربط الهاتف…";
   await window.BadgePush.enable(verifiedToken);
   button.textContent="تم تفعيل إشعارات هذا الهاتف";
+  $("#disablePush").hidden=false;
   status.textContent="سيصلك تنبيه عند استلام طلب الباج أو الموافقة عليه أو رفضه أو جاهزيته للاستلام.";
   status.className="ok";
  }catch(error){status.textContent=error.message||"تعذر تفعيل الإشعارات.";status.className="error";button.disabled=false;}
+};
+$("#disablePush").onclick=async()=>{
+ const button=$("#disablePush"),enableButton=$("#enablePush"),status=$("#pushStatus");
+ try{
+  button.disabled=true;status.textContent="جارٍ إيقاف إشعارات هذا الهاتف…";
+  await window.BadgePush.disable();
+  button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
+  enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
+  status.textContent="تم إيقاف إشعارات هذا الجهاز.";
+  status.className="ok";
+ }catch(error){status.textContent=error.message||"تعذر إيقاف الإشعارات.";status.className="error";button.disabled=false;}
 };
 $("#installApp").onclick=async()=>{
  try{await window.BadgePush.install();}catch(error){msg(error.message);}
