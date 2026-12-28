@@ -45,6 +45,13 @@ jobs:
           required = {"badge_number", "valid_until", "badge_condition"}
           if required - columns:
               raise SystemExit(f"Missing badge columns: {sorted(required - columns)}")
+          push_columns = {row[1] for row in db.execute("PRAGMA table_info(badge_push_subscriptions)")}
+          push_required = {"token_hash", "token_ciphertext", "token_iv", "active"}
+          if push_required - push_columns:
+              raise SystemExit(f"Missing FCM token columns: {sorted(push_required - push_columns)}")
+          if {"fid_hash", "fid_ciphertext", "fid_iv"} & push_columns:
+              raise SystemExit("Obsolete Firebase Installation ID columns remain")
+
           print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
       - name: Run schema integrity tests
