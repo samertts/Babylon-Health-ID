@@ -28,7 +28,8 @@
 3. `migrations/0003_badge_condition.sql` — حالات سليم/تالف/مفقود/مستبدل.
 4. `migrations/0004_push_subscriptions.sql` — إنشاء سجل اشتراكات الإشعارات القديم (FID).
 5. `migrations/0005_fcm_registration_tokens.sql` — ترقية الأعمدة إلى رموز FCM الحقيقية وتعطيل تسجيلات FID القديمة كي يعيد كل جهاز التسجيل.
-6. `migrations/0006_badge_replacement_workflow.sql` — ربط طلب الاستبدال بالباج الأصلي ومنع تكرار طلب الاستبدال.
+6. `migrations/0006_badge_replacement_workflow.sql` — ربط طلب الاستبدال بالباج الأصلي.
+7. `migrations/0007_replacement_approval_semantics.sql` — عدم إبطال الباج القديم نهائياً إلا بعد اعتماد البديل، والسماح بإعادة الطلب بعد الرفض.
 
 طبّق الملفات غير المطبقة بالترتيب بعد نسخة احتياطية؛ لا تعدّل أو تعِد تشغيل migration سبق تطبيقه.
 
