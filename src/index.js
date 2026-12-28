@@ -89,18 +89,17 @@ async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
 async function rateLimit(env,req,scope="auth") {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  if(!env.NATIONAL_ID_PEPPER) return false;
   const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
   const now=Math.floor(Date.now()/1000), window=600;
-  const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
-  if(!row||now-row.window_started>window) {
-    await env.DB.prepare("INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_started=excluded.window_started,attempts=1").bind(ipHash,now).run();
-    return true;
-  }
-  if(row.attempts>=10) return false;
-  await env.DB.prepare("UPDATE login_attempts SET attempts=attempts+1 WHERE ip_hash=?").bind(ipHash).run();
-  return true;
+  // One atomic UPSERT avoids concurrent requests bypassing the attempt limit.
+  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
+      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
+    RETURNING attempts`).bind(ipHash,now,window,window).first();
+  return !!row&&row.attempts<=10;
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -114,19 +113,36 @@ async function route(req,env) {
 
   if(path==="/api/setup/status"&&method==="GET") {
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    return json({bootstrap_available:!count||count.n===0});
+    return json({
+      bootstrap_available:!count||count.n===0,
+      bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
+      identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
+      private_storage_configured:!!env.BABYLON_HEALTH_FILES
+    });
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
+    if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    const supplied=req.headers.get("X-Bootstrap-Secret")||"";
+    if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
-    if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
+    if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
+    const username=String(data.username||"").trim();
+    const displayName=String(data.display_name||"").trim();
+    const password=String(data.password||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    if(count.n>0) return json({error:"bootstrap_already_used"},409);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
-    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
+    if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
+    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(password,salt);
     try {
-      await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
-    } catch { return json({error:"bootstrap_already_used"},409); }
-    await audit(env,{id},"bootstrap_admin_created","user",id);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,username,displayName,hash,salt),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
+      ]);
+    } catch(e) {
+      const after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      if(after&&after.n>0) return json({error:"bootstrap_already_used"},409);
+      throw e;
+    }
     return json({created:true},201);
   }
 
@@ -149,11 +165,11 @@ async function route(req,env) {
   if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
 
   if(path==="/api/employee/verify"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
@@ -177,8 +193,8 @@ async function route(req,env) {
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(requestId,key,tokenHash,now),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now)
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,key,tokenHash,now),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(tokenHash,now)
       ]);
       if(!results[0]?.meta?.changes) {
         await deletePrivateFile(env,key);
@@ -366,7 +382,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), file=form.get("logo");
-    if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"logo_must_be_image_under_2mb"},400);
+    if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
     await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
