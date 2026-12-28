@@ -113,7 +113,12 @@ async function route(req,env) {
 
   if(path==="/api/setup/status"&&method==="GET") {
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    return json({bootstrap_available:!count||count.n===0});
+    return json({
+      bootstrap_available:!count||count.n===0,
+      bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
+      identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
+      private_storage_configured:!!env.BABYLON_HEALTH_FILES
+    });
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
