@@ -11,7 +11,6 @@ import {
   let messaging = null;
   let currentFid = null;
   let fidWaiter = null;
-  let foregroundListenerAdded = false;
 
   async function loadConfig() {
     if (!configPromise) {
@@ -36,8 +35,8 @@ import {
   }
 
   async function getMessagingInstance(config) {
-    if (!config.enabled || !config.firebase || !config.vapidKey) {
-      throw new Error("خدمة الإشعارات لم تُهيأ بعد من مسؤول النظام.");
+    if (!config.firebase || !config.vapidKey) {
+      throw new Error("إعدادات Firebase للمتصفح غير مكتملة.");
     }
     if (!app) app = initializeApp(config.firebase);
     if (!messaging) {
@@ -79,7 +78,6 @@ import {
         const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
         if (Notification.permission === "granted") new Notification(title, { body, icon: "/icons/icon.svg" });
       });
-      foregroundListenerAdded = true;
     }
     return messaging;
   }
@@ -108,6 +106,7 @@ import {
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error("لم تمنح إذن الإشعارات. يمكنك تفعيله من إعدادات المتصفح.");
     const config = await loadConfig();
+    if (!config.enabled) throw new Error("خدمة الإشعارات لم تُهيأ بعد من مسؤول النظام.");
     const registration = await getRegistration();
     const instance = await getMessagingInstance(config);
     const fidPromise = waitForFid(verificationToken);
