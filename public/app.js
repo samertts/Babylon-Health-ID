@@ -144,7 +144,28 @@ async function sanitizePortrait(file) {
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
 $("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;if(portraitPreviewUrl){URL.revokeObjectURL(portraitPreviewUrl);portraitPreviewUrl=null;}$("#portraitPreview").removeAttribute("src");$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
-$("#bootstrapAdmin").onclick=async()=>{try{await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":$("#bootstrapSecret").value},body:JSON.stringify({username:$("#firstAdminUser").value,display_name:$("#firstAdminName").value,password:$("#firstAdminPass").value})});msg("تم إنشاء مسؤول النظام الأول. سجّل الدخول الآن.",true);$("#bootstrapSecret").value="";}catch(e){msg("تعذرت التهيئة: تحقق من ربط قاعدة البيانات والسر وأن الجدول لا يحتوي مستخدمين.")}};
+$("#bootstrapAdmin").onclick=async()=>{
+ const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
+ const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
+ output.textContent="";
+ if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)){output.textContent="اسم المستخدم يجب أن يتكون من 4 إلى 40 حرفاً إنجليزياً أو رقماً أو (._-).";return;}
+ if(displayName.length<3){output.textContent="أدخل اسماً ظاهراً لا يقل عن 3 أحرف.";return;}
+ if(password.length<14||password.length>256){output.textContent="كلمة المرور يجب أن تكون بين 14 و256 حرفاً.";return;}
+ if(secret.length<32){output.textContent="سر التهيئة غير مكتمل. أدخل السر المحفوظ في Cloudflare دون مسافات إضافية.";return;}
+ button.disabled=true;button.textContent="جارٍ إنشاء الحساب…";output.textContent="يتم الاتصال بالخادم والتحقق من بيانات التهيئة.";
+ try{
+  const result=await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":secret},body:JSON.stringify({username,display_name:displayName,password})});
+  if(!result.created)throw new Error("unexpected_response");
+  output.textContent="تم إنشاء مسؤول النظام بنجاح. يمكنك الآن تسجيل الدخول.";
+  output.className="ok";$("#bootstrapSecret").value="";$("#firstAdminPass").value="";
+  await refreshAuth();
+ }catch(error){
+  const messages={unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر Production الحالي، وليس سر Preview.",bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",server_not_configured:"إعدادات الخادم غير مكتملة.",invalid_response:"استجابة الخادم غير صالحة.",request_failed:"فشل الطلب إلى الخادم."};
+  output.textContent=messages[error.message]||("فشل إنشاء الحساب: "+error.message);
+  output.className="error";
+  console.error("Bootstrap failed:",error.message);
+ }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
+};
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
 if("serviceWorker" in navigator && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
