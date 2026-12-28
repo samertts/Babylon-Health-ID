@@ -103,27 +103,45 @@ $("#installApp").onclick=async()=>{
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(b=>{if(!b){msg("تعذر تجهيز الصورة");return;}window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});if(portraitPreviewUrl)URL.revokeObjectURL(portraitPreviewUrl);portraitPreviewUrl=URL.createObjectURL(b);$("#portraitPreview").src=portraitPreviewUrl;$("#portraitPreview").hidden=false;},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=e=>{const f=e.target.files[0];if(f){window.portraitFile=f;if(portraitPreviewUrl)URL.revokeObjectURL(portraitPreviewUrl);portraitPreviewUrl=URL.createObjectURL(f);$("#portraitPreview").src=portraitPreviewUrl;$("#portraitPreview").hidden=false;}};
+async function processImageInWorker(file,maxSide,quality) {
+ if(!("Worker" in window)||!("createImageBitmap" in window)||!("OffscreenCanvas" in window))return null;
+ return new Promise(resolve=>{
+  let worker;
+  try{worker=new Worker("/image-worker.js");}catch{return resolve(null);}
+  const timer=setTimeout(()=>{worker.terminate();resolve(null);},30000);
+  worker.onmessage=event=>{
+   clearTimeout(timer);worker.terminate();
+   if(event.data&&event.data.ok&&event.data.blob)resolve(event.data.blob);
+   else resolve(null);
+  };
+  worker.onerror=()=>{clearTimeout(timer);worker.terminate();resolve(null);};
+  worker.postMessage({file,maxSide,quality});
+ });
+}
 async function sanitizePortrait(file) {
  if(!file||!file.type.startsWith("image/"))throw Error("اختر ملف صورة صالحاً.");
  if(file.size>15*1024*1024)throw Error("حجم الصورة الأصلية أكبر من 15 ميغابايت.");
- const bitmap=await createImageBitmap(file);
- try{
-  const memory=Number(navigator.deviceMemory)||4;
-  const cores=Number(navigator.hardwareConcurrency)||4;
-  const constrained=memory<=2||cores<=2||(navigator.connection&&navigator.connection.saveData);
-  const maxSide=constrained?1100:1500, quality=constrained?0.78:0.84;
-  const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
-  const canvas=document.createElement("canvas");
-  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
-  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-  const ctx=canvas.getContext("2d",{alpha:false});
-  if(!ctx)throw Error("المتصفح لا يدعم معالجة الصور.");
-  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",quality));
-  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
-  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
- }finally{bitmap.close();}
+ const memory=Number(navigator.deviceMemory)||4;
+ const cores=Number(navigator.hardwareConcurrency)||4;
+ const constrained=memory<=2||cores<=2||(navigator.connection&&navigator.connection.saveData);
+ const maxSide=constrained?1100:1500, quality=constrained?0.78:0.84;
+ let blob=await processImageInWorker(file,maxSide,quality);
+ if(!blob){
+  const bitmap=await createImageBitmap(file);
+  try{
+   const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+   const canvas=document.createElement("canvas");
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+   canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const ctx=canvas.getContext("2d",{alpha:false});
+   if(!ctx)throw Error("المتصفح لا يدعم معالجة الصور.");
+   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",quality));
+  }finally{bitmap.close();}
+ }
+ if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
+ return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
 $("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;if(portraitPreviewUrl){URL.revokeObjectURL(portraitPreviewUrl);portraitPreviewUrl=null;}$("#portraitPreview").removeAttribute("src");$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{try{await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":$("#bootstrapSecret").value},body:JSON.stringify({username:$("#firstAdminUser").value,display_name:$("#firstAdminName").value,password:$("#firstAdminPass").value})});msg("تم إنشاء مسؤول النظام الأول. سجّل الدخول الآن.",true);$("#bootstrapSecret").value="";}catch(e){msg("تعذرت التهيئة: تحقق من ربط قاعدة البيانات والسر وأن الجدول لا يحتوي مستخدمين.")}};
