@@ -19,6 +19,8 @@ class BadgeRequest(db.Model):
  id=db.Column(db.Integer,primary_key=True); employee_id=db.Column(db.Integer,db.ForeignKey("employee.id"),nullable=False,index=True); photo_path=db.Column(db.String(500),nullable=False); status=db.Column(db.String(20),default="pending",nullable=False,index=True); admin_note=db.Column(db.String(500),default="",nullable=False); created_at=db.Column(db.DateTime,default=datetime.utcnow,nullable=False); reviewed_at=db.Column(db.DateTime); public_token_hash=db.Column(db.String(64),unique=True,index=True); employee=db.relationship("Employee")
 class Setting(db.Model):
  key=db.Column(db.String(80),primary_key=True); value=db.Column(db.String(500),nullable=False,default="")
+class OrgItem(db.Model):
+ id=db.Column(db.Integer,primary_key=True); kind=db.Column(db.String(20),nullable=False,index=True); name=db.Column(db.String(160),nullable=False); parent_name=db.Column(db.String(160),default="",nullable=False); active=db.Column(db.Boolean,default=True,nullable=False)
 class AuditEvent(db.Model):
  id=db.Column(db.Integer,primary_key=True); actor=db.Column(db.String(80),nullable=False); action=db.Column(db.String(100),nullable=False); object_type=db.Column(db.String(60),nullable=False); object_id=db.Column(db.String(80),default="",nullable=False); created_at=db.Column(db.DateTime,default=datetime.utcnow,nullable=False)
 
@@ -159,7 +161,17 @@ def create_app():
  def admin_dashboard():
   requests_list=BadgeRequest.query.order_by(BadgeRequest.created_at.desc()).limit(100).all()
   employees=Employee.query.order_by(Employee.full_name).limit(500).all()
-  return render_template("admin.html",requests_list=requests_list,employees=employees,pending_logo=setting("pending_logo"),pending_design=setting("pending_design"))
+  return render_template("admin.html",requests_list=requests_list,employees=employees,org_items=OrgItem.query.order_by(OrgItem.kind,OrgItem.name).all(),pending_logo=setting("pending_logo"),pending_design=setting("pending_design"))
+ @app.post("/admin/structure/add")
+ @admin
+ def structure_add():
+  verify_csrf(); kind=request.form.get("kind"); name=request.form.get("name","").strip(); parent=request.form.get("parent_name","").strip()
+  if kind not in {"sector","department","unit"} or not name: flash("حدد نوع العنصر واكتب اسمه.","error"); return redirect(url_for("admin_dashboard"))
+  exists=OrgItem.query.filter_by(kind=kind,name=name,parent_name=parent).first()
+  if exists: flash("هذا العنصر مسجل مسبقاً.","error")
+  else: db.session.add(OrgItem(kind=kind,name=name,parent_name=parent)); audit("organization_item_added",kind,name); db.session.commit(); flash("تمت إضافة عنصر الهيكل التنظيمي.","success")
+  return redirect(url_for("admin_dashboard"))
+
  @app.post("/admin/employees/add")
  @admin
  def add_employee():
