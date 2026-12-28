@@ -70,7 +70,7 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 ## Operational and security notes
 
 - FCM registration tokens are encrypted at rest by the Worker using AES-GCM. Only FCM token hashes are used for uniqueness.
-- The service-account JSON and encryption key are never returned by the public configuration endpoint. The implementation uses the current FCM token-based register/onRegistered/unregister APIs rather than deprecated getToken/deleteToken calls.
+- The service-account JSON and encryption key are never returned by the public configuration endpoint. The browser module uses Firebase Web Messaging `getToken` and `deleteToken` to obtain and revoke the current FCM registration token; the Worker stores only its hash and AES-GCM encrypted value.
 - Push sends are best-effort and must never roll back a badge request or approval if FCM is temporarily unavailable.
 - Invalid/unregistered FCM registration tokens are deactivated.
 - Logs store event type, status, and error code only; no message body, phone number, national ID, or FCM registration token.
