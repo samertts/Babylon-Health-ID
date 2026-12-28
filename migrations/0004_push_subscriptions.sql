@@ -1,11 +1,11 @@
--- Store actual FCM registration tokens (not Firebase Installation IDs).
--- Tokens are encrypted by the Worker; only hashes are indexed for uniqueness.
+-- Browser push subscriptions are tied to a verified employee record.
+-- Firebase Installation IDs are encrypted by the Worker before storage; hashes enforce uniqueness.
 CREATE TABLE IF NOT EXISTS badge_push_subscriptions (
   id TEXT PRIMARY KEY,
   employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,
-  token_ciphertext TEXT NOT NULL,
-  token_iv TEXT NOT NULL,
+  fid_hash TEXT NOT NULL UNIQUE,
+  fid_ciphertext TEXT NOT NULL,
+  fid_iv TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
