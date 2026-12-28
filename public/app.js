@@ -52,9 +52,24 @@ $("#verify").onclick=async()=>{try{
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
  const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
- verifiedToken=d.verification_token;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
  $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
  }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
+
+$("#enablePush").onclick=async()=>{
+ const button=$("#enablePush"),status=$("#pushStatus");
+ try{
+  if(!window.BadgePush)throw Error("مكوّن إشعارات الهاتف لم يكتمل تحميله.");
+  button.disabled=true;status.textContent="جارٍ تفعيل الإشعارات وربط الهاتف…";
+  await window.BadgePush.enable(verifiedToken);
+  button.textContent="تم تفعيل إشعارات هذا الهاتف";
+  status.textContent="سيصلك تنبيه عند استلام طلب الباج أو الموافقة عليه أو رفضه أو جاهزيته للاستلام.";
+  status.className="ok";
+ }catch(error){status.textContent=error.message||"تعذر تفعيل الإشعارات.";status.className="error";button.disabled=false;}
+};
+$("#installApp").onclick=async()=>{
+ try{await window.BadgePush.install();}catch(error){msg(error.message);}
+};
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(b=>{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});$("#portraitPreview").src=URL.createObjectURL(b);$("#portraitPreview").hidden=false;},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=e=>{const f=e.target.files[0];if(f){window.portraitFile=f;$("#portraitPreview").src=URL.createObjectURL(f);$("#portraitPreview").hidden=false;}};
