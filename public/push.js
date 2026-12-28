@@ -2,6 +2,7 @@
   "use strict";
   let configPromise;
   let registrationPromise;
+  let foregroundHandlerAdded = false;
 
   async function loadConfig() {
     if (!configPromise) {
@@ -45,6 +46,14 @@
       serviceWorkerRegistration: registration
     });
     if (!token) throw new Error("لم يتمكن المتصفح من إنشاء رمز جهاز الإشعارات.");
+    if (!foregroundHandlerAdded) {
+      messaging.onMessage((payload) => {
+        const title = payload.data?.title || "منصة الهويات الوظيفية";
+        const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
+        if (Notification.permission === "granted") new Notification(title, { body, icon: "/icons/icon.svg" });
+      });
+      foregroundHandlerAdded = true;
+    }
     const response = await fetch("/api/employee/push/register", {
       method: "POST",
       credentials: "same-origin",
