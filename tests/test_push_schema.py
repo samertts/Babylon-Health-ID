@@ -1,0 +1,52 @@
+import sqlite3
+from pathlib import Path
+import unittest
+
+
+class PushSchemaTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("PRAGMA foreign_keys = ON")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            self.db.executescript(migration.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Test Employee','testemployee','hash-1')"
+        )
+
+    def test_push_tables_and_indexes_exist(self):
+        tables = {
+            row[0] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        self.assertIn("badge_push_subscriptions", tables)
+        self.assertIn("badge_push_logs", tables)
+        columns = {
+            row[1] for row in self.db.execute(
+                "PRAGMA table_info(badge_push_subscriptions)"
+            )
+        }
+        self.assertTrue(
+            {"employee_id", "token_hash", "token_ciphertext", "token_iv", "active"}.issubset(columns)
+        )
+
+    def test_subscription_token_hash_is_unique(self):
+        insert = (
+            "INSERT INTO badge_push_subscriptions"
+            "(id,employee_id,token_hash,token_ciphertext,token_iv) VALUES(?,?,?,?,?)"
+        )
+        self.db.execute(insert, ("s1", "e1", "hash-1", "cipher-1", "iv-1"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(insert, ("s2", "e1", "hash-1", "cipher-2", "iv-2"))
+
+    def test_push_log_rejects_unknown_status(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_push_logs(id,employee_id,event_type,status) "
+                "VALUES('l1','e1','badge.approved','unknown')"
+            )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
