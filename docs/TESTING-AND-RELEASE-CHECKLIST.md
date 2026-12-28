@@ -28,6 +28,7 @@
    - `0004_push_subscriptions.sql`
    - `0005_fcm_registration_tokens.sql`
    - `0006_badge_replacement_workflow.sql`
+   - `0007_replacement_approval_semantics.sql`
 5. تحقق من وجود أعمدة `employees.phone_number` و`badge_requests.badge_number` و`valid_until` و`badge_condition`.
 6. تحقق من وجود فهرس uniqueness لرقم الباج.
 
