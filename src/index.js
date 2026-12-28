@@ -1,18 +1,208 @@
+const COOKIE = "bhid_session";
+const SESSION_TTL = 8 * 60 * 60;
+const VERIFY_TTL = 10 * 60;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+function json(data, status=200, headers={}) {
+  return new Response(JSON.stringify(data), {status, headers: {"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
+}
+function b64url(bytes) {
+  let s=""; for (const b of new Uint8Array(bytes)) s+=String.fromCharCode(b);
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function digest(value) {
+  return b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+}
+async function hmac(value, secret) {
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  return b64url(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
+}
+function randomToken() { const a=new Uint8Array(32); crypto.getRandomValues(a); return b64url(a); }
+function normalizeName(s) {
+  return String(s||"").normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"")
+    .replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه")
+    .replace(/[٠-٩]/g,c=>String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+    .replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)))
+    .replace(/[^\p{L}\p{N}]/gu,"").toLowerCase();
+}
+function normalizeNationalId(s) {
+  return String(s||"").replace(/[٠-٩]/g,c=>String("٠١٢٣٤٥٦٧٨٩".indexOf(c)))
+    .replace(/[۰-۹]/g,c=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/\D/g,"");
+}
+function cookieValue(req,name) {
+  const raw=req.headers.get("Cookie")||"";
+  for(const p of raw.split(";")) { const [k,...v]=p.trim().split("="); if(k===name) return v.join("="); }
+  return "";
+}
+function safeEqual(a,b) {
+  if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length) return false;
+  let n=0; for(let i=0;i<a.length;i++) n|=a.charCodeAt(i)^b.charCodeAt(i); return n===0;
+}
+async function passwordHash(password,salt) {
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:210000,hash:"SHA-256"},key,256);
+  return b64url(bits);
+}
+function checkOrigin(req) {
+  const origin=req.headers.get("Origin");
+  return !origin || origin===new URL(req.url).origin;
+}
+async function bodyJson(req) { try{return await req.json();}catch{return null;} }
+async function session(req,env) {
+  const raw=cookieValue(req,COOKIE); if(!raw) return null;
+  const hash=await digest(raw);
+  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
+  return row;
+}
+function requireRole(user,roles) { return !!user && roles.includes(user.role); }
+async function audit(env,user,action,type,id,details={}) {
+  await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
+}
+async function ensureDb(env) {
+  if(!env.DB || !env.PRIVATE_FILES) throw new Error("Cloudflare D1 binding DB and private R2 binding PRIVATE_FILES are required.");
+}
+async function rateLimit(env,req) {
+  const ip=req.headers.get("CF-Connecting-IP")||"unknown";
+  const ipHash=await hmac(ip,env.NATIONAL_ID_PEPPER||env.BOOTSTRAP_SECRET||"rate-limit");
+  const now=Math.floor(Date.now()/1000), window=600;
+  const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
+  if(!row||now-row.window_started>window) {
+    await env.DB.prepare("INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_started=excluded.window_started,attempts=1").bind(ipHash,now).run();
+    return true;
+  }
+  if(row.attempts>=10) return false;
+  await env.DB.prepare("UPDATE login_attempts SET attempts=attempts+1 WHERE ip_hash=?").bind(ipHash).run();
+  return true;
+}
+async function route(req,env) {
+  const url=new URL(req.url), path=url.pathname, method=req.method;
+  if(path==="/api/health"&&method==="GET") {
+    return json({status:"ok",service:"babylon-health-id",database:!!env.DB,privateStorage:!!env.PRIVATE_FILES,mode:env.DB&&env.PRIVATE_FILES?"configured":"static-only"});
+  }
+  if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
+
+  await ensureDb(env);
+  if(method!=="GET"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
+
+  if(path==="/api/setup/bootstrap"&&method==="POST") {
+    const data=await bodyJson(req);
+    if(!data||!env.BOOTSTRAP_SECRET||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    if(count.n>0) return json({error:"bootstrap_already_used"},409);
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
+    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
+    await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
+    await audit(env,{id},"bootstrap_admin_created","user",id);
+    return json({created:true},201);
+  }
+
+  if(path==="/api/auth/login"&&method==="POST") {
+    if(!await rateLimit(env,req)) return json({error:"too_many_attempts"},429);
+    const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
+    const user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(data.username||"")).first();
+    if(!user||!safeEqual(await passwordHash(String(data.password||""),user.password_salt),user.password_hash)) return json({error:"invalid_credentials"},401);
+    const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
+    await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires).run();
+    await audit(env,{id:user.id},"login","user",user.id);
+    return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
+  }
+  if(path==="/api/auth/logout"&&method==="POST") {
+    const token=cookieValue(req,COOKIE); if(token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(token)).run();
+    return json({logged_out:true},200,{"Set-Cookie":COOKIE+"=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"});
+  }
+  const user=await session(req,env);
+  if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
+
+  if(path==="/api/employee/verify"&&method==="POST") {
+    const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
+    const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
+    if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
+    const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
+    const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
+    if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
+    const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
+    await env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires).run();
+    return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
+  }
+
+  if(path==="/api/employee/request"&&method==="POST") {
+    const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
+    if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
+    if(photo.size<1||photo.size>MAX_PHOTO_BYTES||!["image/jpeg","image/png","image/webp"].includes(photo.type)) return json({error:"portrait_must_be_jpeg_png_webp_under_5mb"},400);
+    const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
+    if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
+    await env.PRIVATE_FILES.put(key,photo.stream(),{httpMetadata:{contentType:photo.type}});
+    const requestId=crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,status) VALUES(?,?,?,'pending')").bind(requestId,v.employee_id,key),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash)
+      ]);
+    } catch(e) { await env.PRIVATE_FILES.delete(key); throw e; }
+    return json({submitted:true,request_id:requestId,status:"pending"},201);
+  }
+
+  if(path==="/api/hr/employees"&&method==="POST") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
+    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id);
+    if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
+    const id=crypto.randomUUID(), unit=data.org_unit_id||null;
+    try {
+      await env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
+        .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")).run();
+    } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
+    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
+    return json({created:true,id},201);
+  }
+
+  if(path==="/api/hr/employees"&&method==="GET") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
+    return json({employees:rows.results});
+  }
+
+  if(path==="/api/admin/users"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.display_name||"").length<3||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    const id=crypto.randomUUID(),salt=randomToken(),hash=await passwordHash(data.password,salt);
+    try { await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,data.username,data.display_name,hash,salt).run(); }
+    catch { return json({error:"username_already_exists"},409); }
+    await audit(env,user,"hr_account_created","user",id);
+    return json({created:true,id},201);
+  }
+
+  if(path==="/api/admin/requests"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    return json({requests:rows.results});
+  }
+  const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
+  if(review&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
+    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]).run();
+    if(!result.meta.changes) return json({error:"request_not_pending"},409);
+    await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
+    return json({reviewed:true,status:data.status});
+  }
+  if(path==="/api/admin/settings"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
+    return json({settings:rows.results});
+  }
+  return json({error:"not_found"},404);
+}
+
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/api/health") {
-      return Response.json(
-        { status: "ok", service: "babylon-health-id-frontend", mode: "static-pilot" },
-        { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }
-      );
+  async fetch(request,env) {
+    try { return await route(request,env); }
+    catch(e) {
+      return json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
     }
-    const response = await env.ASSETS.fetch(request);
-    const headers = new Headers(response.headers);
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    headers.set("X-Frame-Options", "DENY");
-    headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   }
 };
