@@ -69,7 +69,7 @@ async function getPrivateFileResponse(env,key,{publicCache=false}={}) {
   return new Response(item.value,{headers});
 }
 async function deletePrivateFile(env,key) {
-  if(env.BABYLON_HEALTH_FILES) await deletePrivateFile(env,key);
+  if(env.BABYLON_HEALTH_FILES) await env.BABYLON_HEALTH_FILES.delete(key);
 }
 
 async function bodyJson(req) { try{return await req.json();}catch{return null;} }
