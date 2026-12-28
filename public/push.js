@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
 import {
-  getMessaging, isSupported, onMessage, onRegistered, onUnregistered, register, unregister
+  getMessaging, getToken, deleteToken, isSupported, onMessage
 } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging.js";
 
 (() => {
@@ -9,7 +9,7 @@ import {
   let registrationPromise;
   let app = null;
   let messaging = null;
-  let currentFid = null;
+  let currentToken = null;
   let fidWaiter = null;
 
   async function loadConfig() {
@@ -33,44 +33,10 @@ import {
   }
 
   async function getMessagingInstance(config) {
-    if (!config.firebase || !config.vapidKey) {
-      throw new Error("إعدادات Firebase للمتصفح غير مكتملة.");
-    }
+    if (!config.firebase || !config.vapidKey) throw new Error("إعدادات Firebase للمتصفح غير مكتملة.");
     if (!app) app = initializeApp(config.firebase);
     if (!messaging) {
       messaging = getMessaging(app);
-      onRegistered(messaging, async (fid) => {
-        currentFid = fid;
-        if (!fidWaiter) return;
-        const waiter = fidWaiter;
-        fidWaiter = null;
-        try {
-          if (waiter.verificationToken) {
-            const response = await fetch("/api/employee/push/register", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ verification_token: waiter.verificationToken, fid })
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || "تعذر ربط هذا الهاتف بحساب الموظف.");
-          }
-          waiter.resolve(fid);
-        } catch (error) {
-          waiter.reject(error);
-        }
-      });
-      onUnregistered(messaging, async (fid) => {
-        currentFid = null;
-        try {
-          await fetch("/api/employee/push/unregister", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ fid })
-          });
-        } catch {}
-      });
       onMessage(messaging, (payload) => {
         const title = payload.data?.title || "منصة الهويات الوظيفية";
         const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
@@ -80,68 +46,44 @@ import {
     return messaging;
   }
 
-  function waitForFid(verificationToken = null) {
-    if (fidWaiter) throw new Error("هناك عملية تسجيل إشعارات قيد التنفيذ.");
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (fidWaiter?.timer === timer) fidWaiter = null;
-        reject(new Error("لم يصل معرّف الجهاز من Firebase. تحقق من الاتصال وحاول مجدداً."));
-      }, 20000);
-      fidWaiter = {
-        verificationToken,
-        resolve: (fid) => { clearTimeout(timer); resolve(fid); },
-        reject: (error) => { clearTimeout(timer); reject(error); },
-        timer
-      };
-    });
-  }
-
   async function enable(verificationToken) {
     if (!verificationToken) throw new Error("انتهت جلسة التحقق. أعد مطابقة بياناتك.");
     const config = await loadConfig();
     if (!config.enabled) throw new Error("خدمة الإشعارات لم تُهيأ بعد من مسؤول النظام.");
     if (!("Notification" in window)) throw new Error("المتصفح لا يدعم الإشعارات.");
-    const supported = await isSupported();
-    if (!supported) throw new Error("إشعارات هذا المتصفح غير مدعومة حالياً. استخدم Chrome على Android.");
+    if (!(await isSupported())) throw new Error("إشعارات هذا المتصفح غير مدعومة حالياً. استخدم Chrome على Android.");
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error("لم تمنح إذن الإشعارات. يمكنك تفعيله من إعدادات المتصفح.");
     const registration = await getRegistration();
     const instance = await getMessagingInstance(config);
-    const fidPromise = waitForFid(verificationToken);
-    try {
-      await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
-      await fidPromise;
-    } catch (error) {
-      if (fidWaiter) { clearTimeout(fidWaiter.timer); fidWaiter = null; }
-      throw error;
-    }
-    return { registered: true, channel: "fcm_web_push_fid" };
+    const token = await getToken(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+    if (!token || token.length < 40) throw new Error("لم يصدر Firebase رمز تسجيل صالحاً لهذا الجهاز.");
+    const response = await fetch("/api/employee/push/register", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification_token: verificationToken, token })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "تعذر ربط هذا الهاتف بحساب الموظف.");
+    currentToken = token;
+    return { registered: true, channel: "fcm_registration_token" };
   }
 
   async function disable() {
     const config = await loadConfig();
+    if (!config.enabled) throw new Error("خدمة الإشعارات غير مهيأة.");
     const registration = await getRegistration();
     const instance = await getMessagingInstance(config);
-    let fid = currentFid;
-    if (!fid) {
-      const fidPromise = waitForFid();
-      try {
-        await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
-        fid = await fidPromise;
-      } catch (error) {
-        if (fidWaiter) { clearTimeout(fidWaiter.timer); fidWaiter = null; }
-        throw error;
-      }
-    }
+    const token = currentToken || await getToken(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+    if (!token) throw new Error("لا يوجد تسجيل إشعارات لهذا الجهاز.");
     const response = await fetch("/api/employee/push/unregister", {
-      method: "POST",
-      credentials: "same-origin",
+      method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fid })
+      body: JSON.stringify({ token })
     });
     if (!response.ok) throw new Error("تعذر إيقاف تسجيل الجهاز في الخادم.");
-    await unregister(instance);
-    currentFid = null;
+    await deleteToken(instance);
+    currentToken = null;
     return true;
   }
 
