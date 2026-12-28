@@ -100,3 +100,5 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_single_system_admin ON users(role) WHERE role='system_admin';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_single_active_design ON badge_designs(active) WHERE active=1;
