@@ -117,6 +117,23 @@ def create_app():
   if not item: session.pop("badge_tracking_token",None); return redirect(url_for("employee_portal"))
   return render_template("status.html",item=item)
 
+ @app.get("/badge/photo")
+ def badge_photo():
+  token=session.get("badge_tracking_token")
+  if not token: abort(404)
+  item=BadgeRequest.query.filter_by(public_token_hash=hashlib.sha256(token.encode()).hexdigest(),status="approved").first()
+  if not item: abort(404)
+  return send_from_directory(app.config["PRIVATE_STORAGE"],item.photo_path)
+
+ @app.get("/badge/logo")
+ def badge_logo():
+  token=session.get("badge_tracking_token")
+  if not token: abort(404)
+  item=BadgeRequest.query.filter_by(public_token_hash=hashlib.sha256(token.encode()).hexdigest(),status="approved").first()
+  logo=setting("official_logo")
+  if not item or not logo: abort(404)
+  return send_from_directory(app.config["PRIVATE_STORAGE"],logo)
+
  @app.get("/badge")
  def approved_badge():
   token=session.get("badge_tracking_token")
