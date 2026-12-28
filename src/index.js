@@ -161,8 +161,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
           headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
           body:JSON.stringify({message:{
             fid,
-            data:{title,body,url:"/"},
-            webpush:{fcmOptions:{link:"/"}}
+            data:{title,body,url:"/"}
           }})
         });
         const result=await response.json().catch(()=>({}));
