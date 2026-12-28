@@ -7,7 +7,7 @@
 - Delivery uses Firebase Cloud Messaging (FCM) Web Push. Firebase does not charge per push message, but internet/data usage and Cloudflare hosting/account limits still apply.
 - This is **not SMS** and does not send a message to a phone number through the mobile carrier. It reaches the browser/PWA device that the employee explicitly registers.
 - Telegram is not included in this implementation. It can be added later as a separate opt-in channel.
-- Push delivery is best-effort. A device that is offline, has notifications disabled, or has revoked permission may not receive the notification.
+- Push delivery is best-effort. A device that is offline, has notifications disabled, or has revoked permission may not receive the notification. A successful FCM API response means accepted by FCM, not confirmed read by the employee.
 - Each employee may register up to five active devices. The employee can disable a device from the badge request page; an administrator deactivating an employee also deactivates that employee’s push subscriptions.
 
 ## Firebase project setup (one-time)
@@ -42,7 +42,7 @@ Set the six public variables in the Cloudflare Worker Variables section. Do not 
 
 ## Database
 
-Apply migration 0004_push_subscriptions.sql to the intended D1 database only after:
+Apply migration 0004_push_subscriptions.sql to the intended D1 database (production binding: babylon-health-id-db; preview binding: babylon-health-id-staging) only after:
 1. taking a D1 backup/export;
 2. verifying the database name and ID;
 3. checking that migrations 0001–0003 are already applied.
