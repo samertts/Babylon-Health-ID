@@ -4,12 +4,11 @@ import unittest
 
 
 class InitialMigrationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.db = sqlite3.connect(":memory:")
-        cls.db.row_factory = sqlite3.Row
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
         for migration in sorted(Path("migrations").glob("*.sql")):
-            cls.db.executescript(migration.read_text(encoding="utf-8"))
+            self.db.executescript(migration.read_text(encoding="utf-8"))
 
     def test_required_tables_exist(self):
         actual = {
