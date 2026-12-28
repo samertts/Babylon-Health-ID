@@ -73,7 +73,8 @@ async function ensureDb(env) {
 }
 async function rateLimit(env,req,scope="auth") {
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER||env.BOOTSTRAP_SECRET||"rate-limit");
+  if(!env.NATIONAL_ID_PEPPER) return false;
+  const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
   const now=Math.floor(Date.now()/1000), window=600;
   const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
   if(!row||now-row.window_started>window) {
@@ -99,7 +100,7 @@ async function route(req,env) {
     if(!data||!env.BOOTSTRAP_SECRET||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
     if(count.n>0) return json({error:"bootstrap_already_used"},409);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
     const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
     try {
       await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
@@ -109,6 +110,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/auth/login"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"login")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(data.username||"")).first();
@@ -140,6 +142,8 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
+    const requestLength=Number(req.headers.get("Content-Length")||0);
+    if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
     if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
