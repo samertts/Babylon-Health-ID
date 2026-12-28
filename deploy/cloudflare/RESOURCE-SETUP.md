@@ -18,12 +18,26 @@
 
 إذا كان اسم Binding للـKV مختلفاً، عدّل الاسم إلى `BABYLON_HEALTH_FILES` أو غيّر الكود وفق الاسم؛ لا تضف R2. احفظ الإعدادات ثم أعد النشر بعد دمج التغيير.
 
-## 3. تطبيق مخطط D1
+## 3. تطبيق مخطط D1 بأمان
 
-افتح D1 → `babylon-health-id-db` → Console، ونفّذ محتوى الملف `migrations/0001_initial.sql` مرة واحدة فقط على قاعدة فارغة. إذا سبق تطبيقه، لا تعِد تنفيذه قبل فحص الجداول؛ أوامر CREATE TABLE ليست كلها قابلة لإعادة التشغيل.
+افتح D1 → `babylon-health-id-db`، وخذ نسخة احتياطية أولاً. افحص الجداول وسجل الترحيلات الحالية؛ لا تنفذ ملفاً سبق تطبيقه.
 
-تحقق من وجود الجداول:
-`users`, `employees`, `org_units`, `badge_designs`, `badge_requests`, `sessions`, `audit_logs`, `verification_tokens`, `login_attempts`, `settings`.
+طبّق الملفات غير المطبقة فقط وبالترتيب:
+1. `migrations/0001_initial.sql` — المخطط الأساسي، على قاعدة فارغة فقط.
+2. `migrations/0002_badge_identity_phone.sql` — رقم الهاتف ورقم الباج وتاريخ النفاذ.
+3. `migrations/0003_badge_condition.sql` — حالات سليم/تالف/مفقود/مستبدل.
+
+لا تعِد تنفيذ أي migration سبق تطبيقه. أوامر ALTER TABLE ليست قابلة لإعادة التنفيذ بأمان. سجّل رقم كل migration وتاريخ تطبيقه.
+
+تحقق من وجود الجداول الأساسية، ومن الأعمدة:
+- `employees.phone_number`
+- `badge_requests.badge_number`
+- `badge_requests.valid_until`
+- `badge_requests.badge_condition`
+- `badge_requests.condition_note`
+- `badge_requests.condition_updated_at`
+
+وتحقق من وجود الفهرس الفريد `idx_badge_requests_number` لضمان عدم تكرار رقم الباج.
 
 ## 4. الأسرار
 
