@@ -214,6 +214,68 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
     return json({settings:rows.results});
   }
+  if(path==="/api/org-units"&&method==="GET") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
+    return json({org_units:rows.results});
+  }
+  if(path==="/api/admin/org-units"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(!data||!["sector","division","center","unit"].includes(data.kind)||String(data.name||"").trim().length<2) return json({error:"invalid_org_unit"},400);
+    const id=crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,data.parent_id||null,data.kind,String(data.name).trim()).run();
+    await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
+    return json({created:true,id},201);
+  }
+  if(path==="/api/public/logo"&&method==="GET") {
+    const setting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    if(!setting||!env.PRIVATE_FILES) return json({error:"logo_not_configured"},404);
+    const object=await env.PRIVATE_FILES.get(setting.value);
+    if(!object) return json({error:"logo_not_found"},404);
+    const headers=new Headers(); object.writeHttpMetadata(headers);
+    headers.set("Cache-Control","public, max-age=300"); headers.set("X-Content-Type-Options","nosniff");
+    return new Response(object.body,{headers});
+  }
+  if(path==="/api/admin/logo"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    const form=await req.formData(), file=form.get("logo");
+    if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"logo_must_be_image_under_2mb"},400);
+    const key="official/logo/"+crypto.randomUUID();
+    await env.PRIVATE_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
+    await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
+    await audit(env,user,"official_logo_updated","setting","official_logo_key");
+    return json({updated:true});
+  }
+  if(path==="/api/admin/designs"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    const form=await req.formData(), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
+    if(name.length<2||!(front instanceof File)||!(back instanceof File)||front.size>5*1024*1024||back.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(front.type)||!["image/jpeg","image/png","image/webp"].includes(back.type)) return json({error:"design_requires_front_and_back_images_under_5mb"},400);
+    const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
+    await env.PRIVATE_FILES.put(frontKey,front.stream(),{httpMetadata:{contentType:front.type}});
+    await env.PRIVATE_FILES.put(backKey,back.stream(),{httpMetadata:{contentType:back.type}});
+    await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
+    await audit(env,user,"badge_design_uploaded","badge_design",id);
+    return json({created:true,id,status:"pending_approval"},201);
+  }
+  if(path==="/api/admin/designs"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
+    return json({designs:rows.results});
+  }
+  const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
+  if(designApprove&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
+      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1])
+    ]);
+    await audit(env,user,"badge_design_approved","badge_design",designApprove[1]);
+    return json({approved:true});
+  }
+
   return json({error:"not_found"},404);
 }
 
