@@ -170,11 +170,11 @@ $("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!veri
 $("#bootstrapAdmin").onclick=async()=>{
  const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
  const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
- output.textContent="";
- if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)){output.textContent="اسم المستخدم يجب أن يتكون من 4 إلى 40 حرفاً إنجليزياً أو رقماً أو (._-).";return;}
- if(displayName.length<3){output.textContent="أدخل اسماً ظاهراً لا يقل عن 3 أحرف.";return;}
- if(password.length<14||password.length>256){output.textContent="كلمة المرور يجب أن تكون بين 14 و256 حرفاً.";return;}
- if(secret.length<32){output.textContent="سر التهيئة غير مكتمل. أدخل السر المحفوظ في Cloudflare دون مسافات إضافية.";return;}
+ output.textContent="";output.className="muted";
+ if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)){output.textContent="اسم المستخدم يجب أن يتكون من 4 إلى 40 حرفاً إنجليزياً أو رقماً أو (._-).";output.className="error";return;}
+ if(displayName.length<3||displayName.length>120){output.textContent="أدخل اسماً ظاهراً من 3 إلى 120 حرفاً.";output.className="error";return;}
+ if(password.length<14||password.length>256){output.textContent="كلمة المرور يجب أن تكون بين 14 و256 حرفاً.";output.className="error";return;}
+ if(secret.length<32){output.textContent="سر التهيئة يجب أن يكون 32 حرفاً على الأقل. لا ترسله لأي شخص.";output.className="error";return;}
  button.disabled=true;button.textContent="جارٍ إنشاء الحساب…";output.textContent="يتم الاتصال بالخادم والتحقق من بيانات التهيئة.";
  try{
   const result=await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":secret},body:JSON.stringify({username,display_name:displayName,password})});
@@ -183,11 +183,19 @@ $("#bootstrapAdmin").onclick=async()=>{
   output.className="ok";$("#bootstrapSecret").value="";$("#firstAdminPass").value="";
   await refreshAuth();
  }catch(error){
-  const messages={unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر BOOTSTRAP_SECRET المحفوظ في Worker ضمن Production، وليس Preview.",bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",server_not_configured:"إعدادات الخادم غير مكتملة.",invalid_response:"استجابة الخادم غير صالحة.",invalid_json_response:"أعاد الخادم استجابة JSON غير مكتملة.",non_json_response:"الخادم لم يُرجع JSON؛ قد يكون هناك خطأ نشر أو خطأ داخلي في Worker.",network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",request_timeout:"لم يستجب الخادم خلال 20 ثانية. لم تُعد المنصة إرسال الطلب تلقائياً؛ افحص حالة التهيئة قبل المحاولة مجدداً.",request_failed:"فشل الطلب إلى الخادم."};
+  const messages={
+   unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر BOOTSTRAP_SECRET المحفوظ في بيئة Production، وليس Preview.",
+   bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",
+   invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",
+   server_not_configured:"إعداد BOOTSTRAP_SECRET غير موجود أو أقصر من 32 حرفاً في Worker الحالي.",
+   origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",
+   network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",
+   request_timeout:"لم يستجب الخادم خلال 20 ثانية. افحص حالة التهيئة قبل إعادة المحاولة.",
+   non_json_response:"الخادم لم يُرجع JSON؛ قد تكون هناك مشكلة نشر أو خطأ داخلي في Worker.",
+   invalid_json_response:"أعاد الخادم استجابة JSON غير مكتملة."
+  };
   const detail=messages[error.message]||(/^http_\\d+$/.test(error.message)?("استجاب الخادم برمز "+error.message.slice(5)+". راجع سجلات Worker لمعرفة السبب."):("فشل إنشاء الحساب: "+error.message));
-  output.textContent=detail;
-  output.className="error";
-  console.error("Bootstrap failed:",error.message);
+  output.textContent=detail;output.className="error";msg(detail);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
