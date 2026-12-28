@@ -1,5 +1,4 @@
-/* PWA shell + Firebase background messaging. API and private responses are never cached. */
-/* Register click handling before Firebase imports, as required by the FCM web SDK. */
+/* PWA shell + native Push API handling. API and private responses are never cached. */
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
@@ -15,10 +14,6 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
-importScripts(
-  "https://www.gstatic.com/firebasejs/13.0.0/firebase-app-compat.js",
-  "https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging-compat.js"
-);
 
 const CACHE_NAME = "babylon-health-id-shell-v2";
 const SHELL = ["/", "/index.html", "/app.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg"];
@@ -72,56 +67,23 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
-let messagingReady = null;
-async function initializeMessaging() {
-  if (messagingReady) return messagingReady;
-  messagingReady = (async () => {
-    try {
-      const response = await fetch("/api/public/push-config", { cache: "no-store" });
-      if (!response.ok) return null;
-      const config = await response.json();
-      if (!config.enabled || !config.firebase) return null;
-      if (!firebase.apps.length) firebase.initializeApp(config.firebase);
-      const messaging = firebase.messaging();
-      messaging.onBackgroundMessage((payload) => {
-        const title = payload.data?.title || payload.notification?.title || "منصة الهويات الوظيفية";
-        const options = {
-          body: payload.data?.body || payload.notification?.body || "لديك تحديث جديد في طلب الباج.",
-          icon: "/icons/icon.svg",
-          badge: "/icons/icon.svg",
-          data: { url: payload.data?.url || "/" },
-          dir: "rtl",
-          lang: "ar"
-        };
-        return self.registration.showNotification(title, options);
-      });
-      return messaging;
-    } catch {
-      return null;
-    }
-  })();
-  const ready = await messagingReady;
-  if (!ready) messagingReady = null;
-  return ready;
-}
-
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "INIT_FCM") event.waitUntil(initializeMessaging());
-});
-
 self.addEventListener("push", (event) => {
+  if (!event.data) return;
   event.waitUntil((async () => {
-    const messaging = await initializeMessaging();
-    if (messaging || !event.data) return;
     try {
       const payload = event.data.json();
-      const title = payload.notification?.title || payload.data?.title || "منصة الهويات الوظيفية";
-      const body = payload.notification?.body || payload.data?.body || "لديك تحديث جديد في طلب الباج.";
+      const data = payload.data || {};
+      const notification = payload.notification || {};
+      const title = data.title || notification.title || "منصة الهويات الوظيفية";
+      const body = data.body || notification.body || "لديك تحديث جديد في طلب الباج.";
       await self.registration.showNotification(title, {
-        body, icon: "/icons/icon.svg", badge: "/icons/icon.svg",
-        data: { url: payload.data?.url || "/" }, dir: "rtl", lang: "ar"
+        body,
+        icon: "/icons/icon.svg",
+        badge: "/icons/icon.svg",
+        data: { url: data.url || "/" },
+        dir: "rtl",
+        lang: "ar"
       });
     } catch {}
   })());
 });
-
