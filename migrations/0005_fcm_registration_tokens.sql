@@ -8,5 +8,4 @@ UPDATE badge_push_subscriptions SET active=0;
 
 DROP INDEX IF EXISTS idx_badge_push_fid;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_badge_push_token ON badge_push_subscriptions(token_hash);
-CREATE INDEX IF NOT EXISTS idx_badge_push_employee_active
-  ON badge_push_subscriptions(employee_id, active);
+-- idx_badge_push_employee_active is already created by migration 0004.
