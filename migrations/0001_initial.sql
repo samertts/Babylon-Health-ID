@@ -84,3 +84,17 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+
+CREATE TABLE IF NOT EXISTS verification_tokens (
+  token_hash TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_verification_expiry ON verification_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip_hash TEXT PRIMARY KEY,
+  window_started INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
