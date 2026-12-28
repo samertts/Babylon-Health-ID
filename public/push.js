@@ -10,7 +10,6 @@ import {
   let app = null;
   let messaging = null;
   let currentToken = null;
-  let fidWaiter = null;
 
   async function loadConfig() {
     if (!configPromise) {
