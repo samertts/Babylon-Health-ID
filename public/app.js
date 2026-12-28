@@ -190,6 +190,7 @@ $("#bootstrapAdmin").onclick=async()=>{
    bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",
    invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",
    server_not_configured:"إعداد BOOTSTRAP_SECRET غير موجود أو أقصر من 32 حرفاً في Worker الحالي.",
+   database_schema_not_ready:"قاعدة D1 غير مهيأة بالكامل. طبّق جميع ملفات migrations بالترتيب ثم أعد تحميل الصفحة.",
    origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",
    network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",
    request_timeout:"لم يستجب الخادم خلال 20 ثانية. افحص حالة التهيئة قبل إعادة المحاولة.",
