@@ -193,6 +193,22 @@ async function route(req,env) {
     await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
     return json({reviewed:true,status:data.status});
   }
+  const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
+  if(photoMatch&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
+    if(!row) return json({error:"not_found"},404);
+    const object=await env.PRIVATE_FILES.get(row.portrait_key);
+    if(!object) return json({error:"photo_not_found"},404);
+    const headers=new Headers();
+    object.writeHttpMetadata(headers);
+    headers.set("Cache-Control","private, no-store");
+    headers.set("X-Content-Type-Options","nosniff");
+    headers.set("Content-Disposition","inline; filename=portrait");
+    return new Response(object.body,{headers});
+  }
+
   if(path==="/api/admin/settings"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
