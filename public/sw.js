@@ -9,9 +9,10 @@ const SHELL = ["/", "/index.html", "/app.js", "/push.js", "/manifest.webmanifest
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL)),
+      initializeMessaging()
+    ]).then(() => self.skipWaiting())
   );
 });
 
@@ -83,11 +84,25 @@ async function initializeMessaging() {
       return null;
     }
   })();
-  return messagingReady;
+  const ready = await messagingReady;
+  if (!ready) messagingReady = null;
+  return ready;
 }
 
 self.addEventListener("push", (event) => {
-  event.waitUntil(initializeMessaging());
+  event.waitUntil((async () => {
+    const messaging = await initializeMessaging();
+    if (messaging || !event.data) return;
+    try {
+      const payload = event.data.json();
+      const title = payload.notification?.title || payload.data?.title || "منصة الهويات الوظيفية";
+      const body = payload.notification?.body || payload.data?.body || "لديك تحديث جديد في طلب الباج.";
+      await self.registration.showNotification(title, {
+        body, icon: "/icons/icon.svg", badge: "/icons/icon.svg",
+        data: { url: payload.data?.url || "/" }, dir: "rtl", lang: "ar"
+      });
+    } catch {}
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {
