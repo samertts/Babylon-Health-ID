@@ -491,34 +491,24 @@ async function route(req,env) {
     if(!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition))
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
-      "SELECT id FROM badge_requests WHERE replacement_of_request_id=? LIMIT 1"
+      "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
     ).bind(original.id).first();
     if(existing) return json({error:"replacement_request_already_exists"},409);
     const newRequestId=crypto.randomUUID();
     try {
-      const results=await env.DB.batch([
-        env.DB.prepare(
-          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_condition," +
-          "replacement_of_request_id,replacement_reason,valid_until) " +
-          "SELECT ?,employee_id,portrait_key,design_id,'pending','active',id,?,valid_until " +
-          "FROM badge_requests WHERE id=? AND status IN ('approved','printed') " +
-          "AND badge_condition IN ('damaged','lost') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=?)"
-        ).bind(newRequestId,reason,original.id,original.id),
-        env.DB.prepare(
-          "UPDATE badge_requests SET badge_condition='replaced',condition_note=?," +
-          "condition_updated_at=CURRENT_TIMESTAMP WHERE id=? " +
-          "AND status IN ('approved','printed') AND badge_condition IN ('damaged','lost') " +
-          "AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.replacement_of_request_id=badge_requests.id)"
-        ).bind(("تم إنشاء طلب استبدال: "+reason).slice(0,500),original.id,newRequestId)
-      ]);
-      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) {
-        return json({error:"replacement_conflict_retry_after_refresh"},409);
-      }
+      const result=await env.DB.prepare(
+        "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_condition," +
+        "replacement_of_request_id,replacement_reason,valid_until) " +
+        "SELECT ?,employee_id,portrait_key,design_id,'pending','active',id,?,valid_until " +
+        "FROM badge_requests WHERE id=? AND status IN ('approved','printed') " +
+        "AND badge_condition IN ('damaged','lost') " +
+        "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected')"
+      ).bind(newRequestId,reason,original.id,original.id).run();
+      if(!result.meta.changes) return json({error:"replacement_conflict_retry_after_refresh"},409);
     } catch(error) {
-      // A concurrent request is rejected by the unique partial index; no duplicate is retained.
+      // A concurrent pending/approved replacement is rejected by the partial unique index.
       const duplicate=await env.DB.prepare(
-        "SELECT id FROM badge_requests WHERE replacement_of_request_id=? LIMIT 1"
+        "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
       ).bind(original.id).first();
       if(duplicate) return json({error:"replacement_request_already_exists"},409);
       throw error;
@@ -536,12 +526,45 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
-    const target=await env.DB.prepare("SELECT employee_id FROM badge_requests WHERE id=? AND status='pending'").bind(review[1]).first();
+    const target=await env.DB.prepare(
+      "SELECT employee_id,replacement_of_request_id FROM badge_requests WHERE id=? AND status='pending'"
+    ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase():null;
-    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until='2027-12-31',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,badgeNumber,user.id,String(data.note||"").slice(0,500),review[1]).run();
-    if(!result.meta.changes) return json({error:"request_not_pending"},409);
-    await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
+    const note=String(data.note||"").slice(0,500);
+    if(data.status==="approved"&&target.replacement_of_request_id) {
+      const original=await env.DB.prepare(
+        "SELECT id,badge_condition FROM badge_requests WHERE id=?"
+      ).bind(target.replacement_of_request_id).first();
+      if(!original||!["damaged","lost"].includes(original.badge_condition))
+        return json({error:"original_badge_no_longer_replaceable"},409);
+      const results=await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE badge_requests SET badge_condition='replaced',condition_note=?," +
+          "condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND badge_condition IN ('damaged','lost') " +
+          "AND status IN ('approved','printed') AND EXISTS (" +
+          "SELECT 1 FROM badge_requests r WHERE r.id=? AND r.status='pending' " +
+          "AND r.replacement_of_request_id=badge_requests.id)"
+        ).bind(("تم اعتماد طلب الاستبدال: "+(target.replacement_reason||"")).slice(0,500),original.id,review[1]),
+        env.DB.prepare(
+          "UPDATE badge_requests SET status='approved',badge_number=?,valid_until='2027-12-31'," +
+          "reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending' " +
+          "AND EXISTS (SELECT 1 FROM badge_requests old WHERE old.id=badge_requests.replacement_of_request_id " +
+          "AND old.badge_condition='replaced')"
+        ).bind(badgeNumber,user.id,note,review[1])
+      ]);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)
+        return json({error:"replacement_approval_conflict"},409);
+    } else {
+      const result=await env.DB.prepare(
+        "UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until='2027-12-31'," +
+        "reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'"
+      ).bind(data.status,badgeNumber,user.id,note,review[1]).run();
+      if(!result.meta.changes) return json({error:"request_not_pending"},409);
+    }
+    await audit(env,user,"badge_request_"+data.status,"badge_request",review[1],{
+      replacement_of_request_id:target.replacement_of_request_id||null
+    });
     await sendBadgePush(env,target.employee_id,"badge."+data.status,
       data.status==="approved"?"تمت الموافقة على طلب الباج":"تحديث طلب الباج",
       data.status==="approved"?"تمت الموافقة على طلبك. راجع المنصة لاستكمال الإجراءات.":"تعذر قبول طلب الباج. راجع المنصة أو إدارة الموارد البشرية.");
