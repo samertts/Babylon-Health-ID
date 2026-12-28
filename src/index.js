@@ -97,7 +97,7 @@ async function route(req,env) {
 
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     const data=await bodyJson(req);
-    if(!data||!env.BOOTSTRAP_SECRET||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
+    if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
     if(count.n>0) return json({error:"bootstrap_already_used"},409);
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
@@ -110,11 +110,11 @@ async function route(req,env) {
   }
 
   if(path==="/api/auth/login"&&method==="POST") {
-    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"login")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(data.username||"")).first();
-    if(!user||!safeEqual(await passwordHash(String(data.password||""),user.password_salt),user.password_hash)) return json({error:"invalid_credentials"},401);
+    if(!user||String(data.password||"").length>1024||!safeEqual(await passwordHash(String(data.password||""),user.password_salt),user.password_hash)) return json({error:"invalid_credentials"},401);
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
     await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires).run();
     await audit(env,{id:user.id},"login","user",user.id);
@@ -191,7 +191,7 @@ async function route(req,env) {
   if(path==="/api/admin/users"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.display_name||"").length<3||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
     const id=crypto.randomUUID(),salt=randomToken(),hash=await passwordHash(data.password,salt);
     try { await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,data.username,data.display_name,hash,salt).run(); }
     catch { return json({error:"username_already_exists"},409); }
