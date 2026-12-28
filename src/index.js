@@ -132,7 +132,7 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
-    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
@@ -171,7 +171,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id);
-    if(!env.NATIONAL_ID_PEPPER) return json({error:"server_not_configured"},503);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
