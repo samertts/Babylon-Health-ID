@@ -527,7 +527,7 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
-      "SELECT employee_id,replacement_of_request_id FROM badge_requests WHERE id=? AND status='pending'"
+      "SELECT employee_id,replacement_of_request_id,replacement_reason FROM badge_requests WHERE id=? AND status='pending'"
     ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase():null;
