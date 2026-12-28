@@ -27,13 +27,22 @@ jobs:
           import sqlite3
           from pathlib import Path
           db = sqlite3.connect(":memory:")
-          db.executescript(Path("migrations/0001_initial.sql").read_text(encoding="utf-8"))
+          migrations = sorted(Path("migrations").glob("*.sql"))
+          if not migrations:
+              raise SystemExit("No D1 migrations found")
+          for migration in migrations:
+              db.executescript(migration.read_text(encoding="utf-8"))
+              print(f"Applied validation migration: {migration}")
           expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           if missing:
               raise SystemExit(f"Missing tables: {sorted(missing)}")
-          print(f"Migration OK: {len(actual)} tables")
+          columns = {row[1] for row in db.execute("PRAGMA table_info(badge_requests)")}
+          required = {"badge_number", "valid_until", "badge_condition"}
+          if required - columns:
+              raise SystemExit(f"Missing badge columns: {sorted(required - columns)}")
+          print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
