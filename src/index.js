@@ -503,10 +503,11 @@ async function route(req,env) {
       const result=await env.DB.prepare(
         "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_condition," +
         "replacement_of_request_id,replacement_reason,valid_until) " +
-        "SELECT ?,employee_id,portrait_key,design_id,'pending','active',id,?,valid_until " +
-        "FROM badge_requests WHERE id=? AND status IN ('approved','printed') " +
-        "AND badge_condition IN ('damaged','lost') " +
-        "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected')"
+        "SELECT ?,original.employee_id,original.portrait_key,original.design_id,'pending','active',original.id,?,original.valid_until " +
+        "FROM badge_requests original WHERE original.id=? AND original.status IN ('approved','printed') " +
+        "AND original.badge_condition IN ('damaged','lost') " +
+        "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
+        "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending')"
       ).bind(newRequestId,reason,original.id,original.id).run();
       if(!result.meta.changes) return json({error:"replacement_conflict_retry_after_refresh"},409);
     } catch(error) {
@@ -515,6 +516,10 @@ async function route(req,env) {
         "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
       ).bind(original.id).first();
       if(duplicate) return json({error:"replacement_request_already_exists"},409);
+      const pending=await env.DB.prepare(
+        "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
+      ).bind(original.employee_id).first();
+      if(pending) return json({error:"employee_has_pending_request"},409);
       throw error;
     }
     await audit(env,user,"badge_replacement_requested","badge_request",newRequestId,{
