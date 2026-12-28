@@ -4,16 +4,19 @@ from datetime import datetime,timedelta
 from functools import wraps
 from flask import Flask,request,redirect,url_for,render_template,session,flash,abort,send_from_directory
 from flask_sqlalchemy import SQLAlchemy
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
 from PIL import Image
 import pytesseract
 
 db=SQLAlchemy()
+limiter=Limiter(key_func=get_remote_address, default_limits=['300 per day','60 per hour'], storage_uri=os.environ.get('RATELIMIT_STORAGE_URI','memory://'))
 class Employee(db.Model):
  id=db.Column(db.Integer,primary_key=True); full_name=db.Column(db.String(180),nullable=False,index=True); national_number=db.Column(db.String(32),unique=True,nullable=False,index=True); employee_number=db.Column(db.String(40),unique=True,nullable=False,index=True); sector=db.Column(db.String(120),nullable=False,default="قطاع الهاشمية"); department=db.Column(db.String(160),nullable=False); unit=db.Column(db.String(160),nullable=False); job_title=db.Column(db.String(160),default=""); active=db.Column(db.Boolean,default=True,nullable=False)
 class BadgeRequest(db.Model):
- id=db.Column(db.Integer,primary_key=True); employee_id=db.Column(db.Integer,db.ForeignKey("employee.id"),nullable=False,index=True); photo_path=db.Column(db.String(500),nullable=False); status=db.Column(db.String(20),default="pending",nullable=False,index=True); admin_note=db.Column(db.String(500),default="",nullable=False); created_at=db.Column(db.DateTime,default=datetime.utcnow,nullable=False); reviewed_at=db.Column(db.DateTime); employee=db.relationship("Employee")
+ id=db.Column(db.Integer,primary_key=True); employee_id=db.Column(db.Integer,db.ForeignKey("employee.id"),nullable=False,index=True); photo_path=db.Column(db.String(500),nullable=False); status=db.Column(db.String(20),default="pending",nullable=False,index=True); admin_note=db.Column(db.String(500),default="",nullable=False); created_at=db.Column(db.DateTime,default=datetime.utcnow,nullable=False); reviewed_at=db.Column(db.DateTime); public_token_hash=db.Column(db.String(64),unique=True,index=True); employee=db.relationship("Employee")
 class Setting(db.Model):
  key=db.Column(db.String(80),primary_key=True); value=db.Column(db.String(500),nullable=False,default="")
 class AuditEvent(db.Model):
@@ -58,7 +61,7 @@ def create_app():
  app.config.update(SECRET_KEY=os.environ.get("BHI_SECRET_KEY",""),SQLALCHEMY_DATABASE_URI=uri,SQLALCHEMY_TRACK_MODIFICATIONS=False,MAX_CONTENT_LENGTH=9*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("BHI_HTTPS","0")=="1",PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),PRIVATE_STORAGE=str(store),ADMIN_USER=os.environ.get("BHI_ADMIN_USERNAME","admin"),ADMIN_HASH=os.environ.get("BHI_ADMIN_PASSWORD_HASH",""))
  if len(app.config["SECRET_KEY"])<32: raise RuntimeError("Set BHI_SECRET_KEY to a random secret of at least 32 characters")
  if not app.config["ADMIN_HASH"]: raise RuntimeError("Set BHI_ADMIN_PASSWORD_HASH before starting the service")
- db.init_app(app)
+ db.init_app(app); limiter.init_app(app)
  @app.before_request
  def init_csrf(): csrf()
  @app.after_request
@@ -70,6 +73,7 @@ def create_app():
  @app.get("/")
  def home(): return render_template("home.html")
  @app.route("/employee",methods=["GET","POST"])
+ @limiter.limit("5 per hour", methods=["POST"])
  def employee_portal():
   if request.method=="POST":
    verify_csrf()
@@ -101,10 +105,28 @@ def create_app():
    try:
     ext=validate_image(photo); filename=secrets.token_hex(24)+"."+ext; photo.save(Path(app.config["PRIVATE_STORAGE"])/filename)
    except Exception as e: flash(str(e),"error"); return redirect(url_for("badge_request"))
-   item=BadgeRequest(employee_id=emp.id,photo_path=filename); db.session.add(item); db.session.flush(); audit("badge_request_submitted","badge_request",item.id); db.session.commit()
-   session.pop("verified_employee_id",None); flash("تم استلام الطلب وإرساله إلى الإدارة للاعتماد.","success"); return redirect(url_for("home"))
+   token=secrets.token_urlsafe(32); item=BadgeRequest(employee_id=emp.id,photo_path=filename,public_token_hash=hashlib.sha256(token.encode()).hexdigest()); db.session.add(item); db.session.flush(); audit("badge_request_submitted","badge_request",item.id); db.session.commit()
+   session.pop("verified_employee_id",None); session["badge_tracking_token"]=token; flash("تم استلام الطلب وإرساله إلى الإدارة للاعتماد.","success"); return redirect(url_for("request_status"))
   return render_template("request.html",employee=emp)
+ @app.get("/status")
+ def request_status():
+  token=session.get("badge_tracking_token")
+  if not token: return redirect(url_for("employee_portal"))
+  digest=hashlib.sha256(token.encode()).hexdigest()
+  item=BadgeRequest.query.filter_by(public_token_hash=digest).first()
+  if not item: session.pop("badge_tracking_token",None); return redirect(url_for("employee_portal"))
+  return render_template("status.html",item=item)
+
+ @app.get("/badge")
+ def approved_badge():
+  token=session.get("badge_tracking_token")
+  if not token: abort(404)
+  item=BadgeRequest.query.filter_by(public_token_hash=hashlib.sha256(token.encode()).hexdigest()).first()
+  if not item or item.status!="approved": abort(404)
+  return render_template("badge.html",item=item)
+
  @app.route("/admin/login",methods=["GET","POST"])
+ @limiter.limit("10 per minute", methods=["POST"])
  def admin_login():
   if request.method=="POST":
    verify_csrf()
