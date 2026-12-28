@@ -194,7 +194,7 @@ $("#bootstrapAdmin").onclick=async()=>{
    non_json_response:"الخادم لم يُرجع JSON؛ قد تكون هناك مشكلة نشر أو خطأ داخلي في Worker.",
    invalid_json_response:"أعاد الخادم استجابة JSON غير مكتملة."
   };
-  const detail=messages[error.message]||(/^http_\\d+$/.test(error.message)?("استجاب الخادم برمز "+error.message.slice(5)+". راجع سجلات Worker لمعرفة السبب."):("فشل إنشاء الحساب: "+error.message));
+  const detail=messages[error.message]||(/^http_\d+$/.test(error.message)?("استجاب الخادم برمز "+error.message.slice(5)+". راجع سجلات Worker لمعرفة السبب."):("فشل إنشاء الحساب: "+error.message));
   output.textContent=detail;output.className="error";msg(detail);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
