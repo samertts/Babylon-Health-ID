@@ -42,10 +42,10 @@ Set the six public variables in the Cloudflare Worker Variables section. Do not 
 
 ## Database
 
-Apply migration 0004_push_subscriptions.sql to the intended D1 database (production binding: babylon-health-id-db; preview binding: babylon-health-id-staging) only after:
+Apply migrations 0004_push_subscriptions.sql and 0005_fcm_registration_tokens.sql in numeric order to the intended D1 database (production binding: babylon-health-id-db; preview binding: babylon-health-id-staging) only after:
 1. taking a D1 backup/export;
 2. verifying the database name and ID;
-3. checking that migrations 0001–0003 are already applied.
+3. checking that migrations 0001–0004 are already applied.
 
 Do not run a remote migration against production from an unverified terminal or Preview configuration.
 
@@ -87,3 +87,8 @@ The employee may submit the badge request without enabling push. Push is opt-in 
 - Missing Firebase configuration does not break badge workflows.
 - FCM invalid-FCM token responses deactivate stale subscriptions.
 - Cache Storage contains no /api/ responses or private data.
+
+
+## FCM token schema upgrade
+
+Migration 0004 is intentionally immutable because it may already exist in a database. Migration 0005 renames the legacy FID columns to token columns and deactivates old registrations. This is required because FIDs are not valid FCM HTTP v1 send targets. After 0005, each browser must register again to obtain a valid FCM registration token. Back up the target D1 database first; never rerun either migration if recorded as applied.
