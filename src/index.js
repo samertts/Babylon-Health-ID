@@ -508,7 +508,7 @@ async function route(req,env) {
         "AND original.badge_condition IN ('damaged','lost') " +
         "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
         "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending')"
-      ).bind(newRequestId,reason,original.id,original.id).run();
+      ).bind(newRequestId,reason,original.id).run();
       if(!result.meta.changes) return json({error:"replacement_conflict_retry_after_refresh"},409);
     } catch(error) {
       // A concurrent pending/approved replacement is rejected by the partial unique index.
