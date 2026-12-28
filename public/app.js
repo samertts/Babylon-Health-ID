@@ -1,4 +1,17 @@
 const $=s=>document.querySelector(s);
+const scriptLoads=new Map();
+function loadScript(src,globalName){
+ if(window[globalName])return Promise.resolve(window[globalName]);
+ if(scriptLoads.has(src))return scriptLoads.get(src);
+ const promise=new Promise((resolve,reject)=>{
+  const script=document.createElement("script");script.src=src;script.async=true;
+  script.onload=()=>window[globalName]?resolve(window[globalName]):reject(new Error("تعذر تهيئة المكتبة المطلوبة."));
+  script.onerror=()=>{scriptLoads.delete(src);reject(new Error("تعذر تحميل المكتبة. تحقق من الاتصال ثم أعد المحاولة."));};
+  document.head.appendChild(script);
+ });
+ scriptLoads.set(src,promise);return promise;
+}
+
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
 async function api(path,options={}) {
  const r=await fetch(path,{credentials:"same-origin",...options});
@@ -37,7 +50,7 @@ function snap(videoId,canvasId){
  return c;
 }
 async function ocrCanvas(canvas){
- if(!window.Tesseract)throw Error("تعذر تحميل محرك OCR. يمكنك إدخال الرقم يدوياً بعد قراءة البطاقة.");
+ const Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");
  const result=await Tesseract.recognize(canvas,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent=Math.round(m.progress*100)+"%";}});
  const text=result.data.text||"";$("#ocrText").value=text;
  const digits=text.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
@@ -121,8 +134,8 @@ function renderExcelPreview(){
 }
 $("#excelFile").onchange=async e=>{try{
  const file=e.target.files[0];stagedExcelRows=[];if(!file){renderExcelPreview();return;}
- if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
  if(file.size>10*1024*1024)throw Error("حجم الملف أكبر من 10 ميغابايت.");
+ const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");
  const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
  const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
  if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");
@@ -145,7 +158,7 @@ $("#excelFile").onchange=async e=>{try{
  renderExcelPreview();
  msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};
-$("#downloadExcelTemplate").onclick=()=>{if(!window.XLSX){msg("تعذر تحميل مكتبة Excel");return;}const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","رقم الهاتف","العنوان الوظيفي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");};
+$("#downloadExcelTemplate").onclick=async()=>{try{const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","رقم الهاتف","العنوان الوظيفي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");}catch(e){msg(e.message)}};
 $("#confirmExcelImport").onclick=async()=>{
  const rows=stagedExcelRows.filter(x=>x.valid);if(!rows.length)return;
  const btn=$("#confirmExcelImport");btn.disabled=true;let done=0,failed=0;
