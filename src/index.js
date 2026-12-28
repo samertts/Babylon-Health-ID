@@ -188,8 +188,8 @@ async function route(req,env) {
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(requestId,key,tokenHash,now),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now)
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,key,tokenHash,now),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(tokenHash,now)
       ]);
       if(!results[0]?.meta?.changes) {
         await deletePrivateFile(env,key);
