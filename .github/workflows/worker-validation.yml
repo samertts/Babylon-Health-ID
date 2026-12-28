@@ -60,5 +60,7 @@ jobs:
           PY
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
-      - name: Wrangler dry-run and asset validation
+      - name: Wrangler production dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run
+      - name: Wrangler preview dry-run and asset validation
+        run: npx --yes wrangler@4.177.0 deploy --dry-run --env preview
