@@ -43,5 +43,10 @@ jobs:
           assert client.get("/").status_code == 200
           assert client.get("/employee").status_code == 200
           assert client.get("/admin/login").status_code == 200
-          print("Flask route smoke tests passed")
+          with client.session_transaction() as state:
+              csrf = state["csrf"]
+          login = client.post("/admin/login", data={"csrf": csrf, "username": "ci-admin", "password": "ci-test-password"}, follow_redirects=True)
+          assert login.status_code == 200
+          assert "لوحة مسؤول النظام" in login.get_data(as_text=True)
+          print("Employee portal, admin login, and admin dashboard smoke tests passed")
           PY
