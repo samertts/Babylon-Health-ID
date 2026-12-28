@@ -325,6 +325,18 @@ async function route(req,env) {
     return response;
   }
 
+  if(path==="/api/admin/stats"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const [employees,activeEmployees,requests,byStatus,units,users]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM employees").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE active=1").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests").first(),
+      env.DB.prepare("SELECT status,COUNT(*) AS n FROM badge_requests GROUP BY status").all(),
+      env.DB.prepare("SELECT kind,COUNT(*) AS n FROM org_units WHERE active=1 GROUP BY kind").all(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
+    ]);
+    return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,orgUnits:units.results,activeHrManagers:users.n});
+  }
   if(path==="/api/admin/audit"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 200").all();
