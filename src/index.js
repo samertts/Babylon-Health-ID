@@ -45,7 +45,15 @@ async function passwordHash(password,salt) {
 }
 function checkOrigin(req) {
   const origin=req.headers.get("Origin");
-  return !origin || origin===new URL(req.url).origin;
+  return !!origin && origin===new URL(req.url).origin;
+}
+async function validImage(file, allowed, maxBytes) {
+  if(!(file instanceof File) || file.size<1 || file.size>maxBytes || !allowed.includes(file.type)) return false;
+  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  const jpeg=bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
+  const png=bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47&&bytes[4]===0x0d&&bytes[5]===0x0a&&bytes[6]===0x1a&&bytes[7]===0x0a;
+  const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
+  return (file.type==="image/jpeg"&&jpeg)||(file.type==="image/png"&&png)||(file.type==="image/webp"&&webp);
 }
 async function bodyJson(req) { try{return await req.json();}catch{return null;} }
 async function session(req,env) {
@@ -84,7 +92,7 @@ async function route(req,env) {
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
   await ensureDb(env);
-  if(method!=="GET"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
+  if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     const data=await bodyJson(req);
@@ -133,18 +141,22 @@ async function route(req,env) {
     if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
-    if(photo.size<1||photo.size>MAX_PHOTO_BYTES||!["image/jpeg","image/png","image/webp"].includes(photo.type)) return json({error:"portrait_must_be_jpeg_png_webp_under_5mb"},400);
+    if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
     await env.PRIVATE_FILES.put(key,photo.stream(),{httpMetadata:{contentType:photo.type}});
     const requestId=crypto.randomUUID();
     try {
-      const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) VALUES(?,?,?,?,'pending')").bind(requestId,v.employee_id,key,activeDesign?.id||null),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash)
+      const now=Math.floor(Date.now()/1000);
+      const results=await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(requestId,key,tokenHash,now),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now)
       ]);
+      if(!results[0]?.meta?.changes) {
+        await env.PRIVATE_FILES.delete(key);
+        return json({error:"verification_already_used_or_expired"},409);
+      }
     } catch(e) { await env.PRIVATE_FILES.delete(key); throw e; }
     return json({submitted:true,request_id:requestId,status:"pending"},201);
   }
@@ -279,7 +291,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
-    if(name.length<2||!(front instanceof File)||!(back instanceof File)||front.size>5*1024*1024||back.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(front.type)||!["image/jpeg","image/png","image/webp"].includes(back.type)) return json({error:"design_requires_front_and_back_images_under_5mb"},400);
+    if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await env.PRIVATE_FILES.put(frontKey,front.stream(),{httpMetadata:{contentType:front.type}});
     await env.PRIVATE_FILES.put(backKey,back.stream(),{httpMetadata:{contentType:back.type}});
