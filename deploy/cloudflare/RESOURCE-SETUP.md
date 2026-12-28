@@ -92,7 +92,7 @@ curl -X POST "https://babylon-health-id.fetphash.workers.dev/api/setup/bootstrap
 
 ## 6. التحقق بعد النشر
 
-- افتح `/api/health`: يجب أن تكون `database: true` و`privateStorage: true` و`storage: "Cloudflare KV"`.
+- افتح `/api/health`: يجب أن تكون `status: "ok"` و`database: true` و`database_schema_ready: true` و`private_storage: true` و`mode: "ready"`. إذا أعاد `503` فراجع ربط D1 وKV وتطبيق جميع migrations.
 - سجّل الدخول بمسؤول النظام.
 - أنشئ حساب مدير الموارد البشرية.
 - أضف موظفاً تجريبياً ببيانات وهمية، ثم اختبر مطابقة الاسم والرقم الوطني.
