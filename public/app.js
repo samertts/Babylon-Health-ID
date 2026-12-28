@@ -118,11 +118,11 @@ $("#confirmExcelImport").onclick=async()=>{
  const btn=$("#confirmExcelImport");btn.disabled=true;let done=0,failed=0;
  try{
   for(const row of rows){
-   try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title})});done++;row.valid=false;row.error="تم الاستيراد";}
+   try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title})});done++;row.imported=true;row.valid=false;row.error="تم الاستيراد";}
    catch{failed++;row.valid=false;row.error="رفض الخادم السجل (تكرار أو وحدة غير صالحة)";}
    btn.textContent="جارٍ الاستيراد "+(done+failed)+"/"+rows.length;
   }
-  stagedExcelRows=stagedExcelRows.filter(x=>!x.valid);
+  stagedExcelRows=stagedExcelRows.filter(x=>!x.imported);
   renderExcelPreview();
   msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);
   loadEmployees();
