@@ -274,11 +274,23 @@ async function route(req,env) {
     return new Response(object.body,{headers});
   }
 
+  const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
+  if(printedMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const result=await env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved'").bind(printedMatch[1]).run();
+    if(!result.meta.changes) {
+      const existing=await env.DB.prepare("SELECT status FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+      if(!existing) return json({error:"request_not_found"},404);
+      if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
+    }
+    await audit(env,user,"badge_printed","badge_request",printedMatch[1]);
+    return json({printed:true});
+  }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
-    if(!row||row.status!=="approved") return json({error:"approved_request_required"},409);
+    if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
     const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
