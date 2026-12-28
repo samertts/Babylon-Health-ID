@@ -71,9 +71,9 @@ async function audit(env,user,action,type,id,details={}) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-async function rateLimit(env,req) {
+async function rateLimit(env,req,scope="auth") {
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  const ipHash=await hmac(ip,env.NATIONAL_ID_PEPPER||env.BOOTSTRAP_SECRET||"rate-limit");
+  const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER||env.BOOTSTRAP_SECRET||"rate-limit");
   const now=Math.floor(Date.now()/1000), window=600;
   const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
   if(!row||now-row.window_started>window) {
@@ -101,13 +101,15 @@ async function route(req,env) {
     if(count.n>0) return json({error:"bootstrap_already_used"},409);
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
     const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
-    await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
+    try {
+      await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
+    } catch { return json({error:"bootstrap_already_used"},409); }
     await audit(env,{id},"bootstrap_admin_created","user",id);
     return json({created:true},201);
   }
 
   if(path==="/api/auth/login"&&method==="POST") {
-    if(!await rateLimit(env,req)) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"login")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(data.username||"")).first();
     if(!user||!safeEqual(await passwordHash(String(data.password||""),user.password_salt),user.password_hash)) return json({error:"invalid_credentials"},401);
@@ -124,7 +126,7 @@ async function route(req,env) {
   if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
 
   if(path==="/api/employee/verify"&&method==="POST") {
-    if(!await rateLimit(env,req)) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
