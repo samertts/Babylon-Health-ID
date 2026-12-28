@@ -30,6 +30,41 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("phone_number", employee_columns)
         self.assertTrue({"badge_number", "valid_until", "badge_condition", "condition_note", "condition_updated_at"}.issubset(badge_columns))
 
+    def test_replacement_migration_links_one_replacement_to_original_badge(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Employee','employee','hash-1')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,badge_condition) "
+            "VALUES('old','e1','portrait-old','printed','BHID-2027-ABCDEF1234','replaced')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id,replacement_reason) "
+            "VALUES('new','e1','portrait-old','pending','old','Damaged badge')"
+        )
+        row = self.db.execute(
+            "SELECT replacement_of_request_id,replacement_reason,status "
+            "FROM badge_requests WHERE id='new'"
+        ).fetchone()
+        self.assertEqual(tuple(row), ("old", "Damaged badge", "pending"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('new-2','e1','portrait-old','pending','old')"
+            )
+
+    def test_replacement_link_enforces_foreign_key(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Employee','employee','hash-1')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('new','e1','portrait','pending','missing-original')"
+            )
+
     def test_badge_number_is_unique(self):
         self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
         self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r1','e1','p1','approved','BHID-2027-ABCDEF1234')")
