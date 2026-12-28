@@ -1,0 +1,64 @@
+const $=s=>document.querySelector(s);
+const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
+async function api(path,options={}) {
+ const r=await fetch(path,{credentials:"same-origin",...options});
+ const data=await r.json().catch(()=>({error:"invalid_response"}));
+ if(!r.ok) throw new Error(data.error||"request_failed");
+ return data;
+}
+function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
+let verifiedToken=null, cameraStream=null;
+async function refreshAuth(){
+ try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin")loadRequests();if(d.user.role==="hr_manager")loadEmployees();return;}}catch{}
+ $("#loginBox").hidden=false;$("#staff").hidden=true;
+}
+async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}}
+async function startCamera(videoId){
+ await stopCamera();
+ cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
+ const v=$(videoId);v.srcObject=cameraStream;await v.play();
+}
+function snap(videoId,canvasId){
+ const v=$(videoId),c=$(canvasId);if(!v.videoWidth)throw Error("الكاميرا غير جاهزة");
+ c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
+ return c;
+}
+async function ocrCanvas(canvas){
+ if(!window.Tesseract)throw Error("تعذر تحميل محرك OCR. يمكنك إدخال الرقم يدوياً بعد قراءة البطاقة.");
+ const result=await Tesseract.recognize(canvas,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent=Math.round(m.progress*100)+"%";}});
+ const text=result.data.text||"";$("#ocrText").value=text;
+ const digits=text.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+ const candidates=digits.match(/\d{8,20}/g)||[];
+ if(candidates.length===1)$("#nationalId").value=candidates[0];
+ return text;
+}
+$("#captureId").onclick=async()=>{try{await startCamera("#idVideo");$("#idCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
+$("#takeId").onclick=async()=>{try{const c=snap("#idVideo","#idCanvas");await stopCamera();$("#idCamera").hidden=true;await ocrCanvas(c);msg("اكتملت قراءة الصورة محلياً. راجع الرقم والاسم قبل التحقق.",true);}catch(e){msg(e.message)}};
+$("#verify").onclick=async()=>{try{
+ const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
+ if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
+ const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
+ verifiedToken=d.verification_token;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
+ }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
+$("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
+$("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(b=>{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});$("#portraitPreview").src=URL.createObjectURL(b);$("#portraitPreview").hidden=false;},"image/jpeg",.88);}catch(e){msg(e.message)}};
+$("#portraitFile").onchange=e=>{const f=e.target.files[0];if(f){window.portraitFile=f;$("#portraitPreview").src=URL.createObjectURL(f);$("#portraitPreview").hidden=false;}};
+$("#submitRequest").onclick=async()=>{try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",window.portraitFile);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}};
+$("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
+$("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
+$("#addEmployee").onclick=async()=>{try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,job_title:$("#empTitle").value})});msg("تمت إضافة الموظف إلى السجل.",true);$("#empNo").value=$("#empName").value=$("#empNational").value=$("#empTitle").value="";loadEmployees();}catch(e){msg("تعذرت الإضافة: "+e.message)}};
+async function loadEmployees(){try{const d=await api("/api/hr/employees");$("#employeeRows").innerHTML=d.employees.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+$("#excelFile").onchange=async e=>{try{
+ const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
+ const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
+ let done=0,failed=0;
+ for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
+ msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
+ }catch(err){msg(err.message)}};
+async function loadRequests(){try{const d=await api("/api/admin/requests");$("#requestRows").innerHTML=d.requests.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+esc(x.status)+"</td><td>"+(x.status==="pending"?"<button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":"—")+"</td></tr>").join("");$("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>review(b.dataset.approve,"approved"));$("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>review(b.dataset.reject,"rejected"));}catch(e){msg(e.message)}}
+async function review(id,status){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
+$("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);}catch(e){msg(e.message)}};
+$("#reloadRequests").onclick=loadRequests;
+refreshAuth();
