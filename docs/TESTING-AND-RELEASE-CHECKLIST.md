@@ -25,6 +25,8 @@
    - `0001_initial.sql`
    - `0002_badge_identity_phone.sql`
    - `0003_badge_condition.sql`
+   - `0004_push_subscriptions.sql`
+   - `0005_fcm_registration_tokens.sql`
 5. تحقق من وجود أعمدة `employees.phone_number` و`badge_requests.badge_number` و`valid_until` و`badge_condition`.
 6. تحقق من وجود فهرس uniqueness لرقم الباج.
 
