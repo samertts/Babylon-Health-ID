@@ -437,11 +437,28 @@ async function route(req,env) {
   return json({error:"not_found"},404);
 }
 
+function secureResponse(response,request) {
+  const headers=new Headers(response.headers);
+  headers.set("X-Content-Type-Options","nosniff");
+  headers.set("X-Frame-Options","DENY");
+  headers.set("Referrer-Policy","strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy","camera=(self), microphone=(), geolocation=()");
+  headers.set("X-Permitted-Cross-Domain-Policies","none");
+  if(new URL(request.url).protocol==="https:") headers.set("Strict-Transport-Security","max-age=31536000; includeSubDomains");
+  const contentType=headers.get("Content-Type")||"";
+  if(contentType.includes("text/html")&&!headers.has("Content-Security-Policy")) {
+    headers.set("Content-Security-Policy","default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+  }
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
 export default {
   async fetch(request,env) {
-    try { return await route(request,env); }
+    let response;
+    try { response=await route(request,env); }
     catch(e) {
-      return json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
+      response=json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
     }
+    return secureResponse(response,request);
   }
 };
