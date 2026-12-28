@@ -21,6 +21,8 @@ jobs:
         run: |
           node --check src/index.js
           node --check public/app.js
+          node --check public/push.js
+          node --check public/sw.js
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
@@ -33,7 +35,7 @@ jobs:
           for migration in migrations:
               db.executescript(migration.read_text(encoding="utf-8"))
               print(f"Applied validation migration: {migration}")
-          expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts"}
+          expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts", "badge_push_subscriptions", "badge_push_logs"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           if missing:
