@@ -104,7 +104,17 @@ async function rateLimit(env,req,scope="auth") {
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
-    return json({status:"ok",service:"babylon-health-id",database:!!env.DB,privateStorage:!!env.BABYLON_HEALTH_FILES,storage:"Cloudflare KV",mode:env.DB&&env.BABYLON_HEALTH_FILES?"configured":"static-only"});
+    let database=false, schemaReady=false;
+    try {
+      await env.DB.prepare("SELECT 1 AS ok").first();
+      database=true;
+      const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts')").all();
+      const names=new Set((tables.results||[]).map(row=>row.name));
+      schemaReady=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"].every(name=>names.has(name));
+    } catch {}
+    const privateStorage=!!env.BABYLON_HEALTH_FILES;
+    const ready=database&&schemaReady&&privateStorage;
+    return json({status:ready?"ok":"degraded",service:"babylon-health-id",database,database_schema_ready:schemaReady,private_storage:privateStorage,storage:"Cloudflare KV",mode:ready?"ready":"setup_required"},ready?200:503);
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -112,9 +122,14 @@ async function route(req,env) {
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
   if(path==="/api/setup/status"&&method==="GET") {
-    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    let count;
+    try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
+    catch {
+      return json({bootstrap_available:false,database_schema_ready:false,bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,private_storage_configured:!!env.BABYLON_HEALTH_FILES});
+    }
     return json({
-      bootstrap_available:!count||count.n===0,
+      bootstrap_available:!!count&&count.n===0,
+      database_schema_ready:true,
       bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
       identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
       private_storage_configured:!!env.BABYLON_HEALTH_FILES
