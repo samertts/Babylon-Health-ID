@@ -263,8 +263,22 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
+  }
+  const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
+  if(conditionMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
+    const current=await env.DB.prepare("SELECT status,badge_condition FROM badge_requests WHERE id=?").bind(conditionMatch[1]).first();
+    if(!current) return json({error:"badge_not_found"},404);
+    if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
+    if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
+    const result=await env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed')").bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]).run();
+    if(!result.meta.changes) return json({error:"badge_condition_not_updated"},409);
+    await audit(env,user,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],{reason:String(data.note).trim().slice(0,200)});
+    return json({updated:true,condition:data.condition});
   }
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
