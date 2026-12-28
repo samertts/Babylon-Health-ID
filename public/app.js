@@ -14,6 +14,18 @@ async function refreshAuth(){
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}}
+$("#checkBadgeStatus").onclick=async()=>{
+ const number=$("#badgeStatusNumber").value.trim().toUpperCase(), output=$("#badgeStatusResult");
+ output.textContent="جارٍ التحقق…";
+ try{
+  const response=await fetch("/api/public/badge-status?number="+encodeURIComponent(number),{headers:{"Accept":"application/json"},cache:"no-store"});
+  const data=await response.json();
+  const labels={active:"الباج صالح وسليم.",lost:"الباج مفقود وموقوف.",damaged:"الباج تالف وموقوف.",replaced:"الباج مستبدل وغير صالح.",expired:"انتهت صلاحية الباج.",not_issued:"لم يتم إصدار الباج بعد.",not_found:"رقم الباج غير موجود.",inactive:"الباج غير فعال.",invalid_number:"صيغة رقم الباج غير صحيحة."};
+  output.textContent=labels[data.status]||"تعذر التحقق من حالة الباج.";
+  output.className=data.valid?"ok":"error";
+  if(data.valid_until)output.textContent+=" تاريخ النفاذ: "+data.valid_until;
+ }catch{output.textContent="تعذر الاتصال بخدمة التحقق.";output.className="error";}
+};
 async function startCamera(videoId){
  await stopCamera();
  cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
