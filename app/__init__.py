@@ -62,6 +62,11 @@ def create_app():
  elif uri.startswith("postgresql://"): uri=uri.replace("postgresql://","postgresql+psycopg://",1)
  app.config.update(SECRET_KEY=os.environ.get("BHI_SECRET_KEY",""),SQLALCHEMY_DATABASE_URI=uri,SQLALCHEMY_TRACK_MODIFICATIONS=False,MAX_CONTENT_LENGTH=9*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("BHI_HTTPS","0")=="1",PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),PRIVATE_STORAGE=str(store),ADMIN_USER=os.environ.get("BHI_ADMIN_USERNAME","admin"),ADMIN_HASH=os.environ.get("BHI_ADMIN_PASSWORD_HASH",""))
  if len(app.config["SECRET_KEY"])<32: raise RuntimeError("Set BHI_SECRET_KEY to a random secret of at least 32 characters")
+ if os.environ.get("BHI_ENV")=="production":
+  if not uri.startswith("postgresql+psycopg://"): raise RuntimeError("Production requires PostgreSQL via DATABASE_URL")
+  if not os.environ.get("BHI_PRIVATE_STORAGE"): raise RuntimeError("Production requires a persistent private BHI_PRIVATE_STORAGE mount")
+  if not os.environ.get("RATELIMIT_STORAGE_URI","").startswith(("redis://","rediss://")): raise RuntimeError("Production requires Redis-backed rate limiting")
+  if os.environ.get("BHI_HTTPS")!="1": raise RuntimeError("Production requires BHI_HTTPS=1 behind TLS")
  if not app.config["ADMIN_HASH"]: raise RuntimeError("Set BHI_ADMIN_PASSWORD_HASH before starting the service")
  db.init_app(app); limiter.init_app(app)
  @app.before_request
