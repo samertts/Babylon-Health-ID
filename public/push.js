@@ -110,8 +110,13 @@ import {
     const registration = await getRegistration();
     const instance = await getMessagingInstance(config);
     const fidPromise = waitForFid(verificationToken);
-    await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
-    await fidPromise;
+    try {
+      await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+      await fidPromise;
+    } catch (error) {
+      if (fidWaiter) { clearTimeout(fidWaiter.timer); fidWaiter = null; }
+      throw error;
+    }
     return { registered: true, channel: "fcm_web_push_fid" };
   }
 
@@ -122,8 +127,13 @@ import {
     let fid = currentFid;
     if (!fid) {
       const fidPromise = waitForFid();
-      await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
-      fid = await fidPromise;
+      try {
+        await register(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+        fid = await fidPromise;
+      } catch (error) {
+        if (fidWaiter) { clearTimeout(fidWaiter.timer); fidWaiter = null; }
+        throw error;
+      }
     }
     const response = await fetch("/api/employee/push/unregister", {
       method: "POST",
