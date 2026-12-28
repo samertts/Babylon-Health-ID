@@ -8,9 +8,8 @@ class InitialMigrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db = sqlite3.connect(":memory:")
         cls.db.row_factory = sqlite3.Row
-        cls.db.executescript(
-            Path("migrations/0001_initial.sql").read_text(encoding="utf-8")
-        )
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            cls.db.executescript(migration.read_text(encoding="utf-8"))
 
     def test_required_tables_exist(self):
         actual = {
@@ -25,6 +24,23 @@ class InitialMigrationTests(unittest.TestCase):
             "verification_tokens", "login_attempts",
         }
         self.assertTrue(expected.issubset(actual))
+
+    def test_badge_identity_migration_columns_exist(self):
+        employee_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(employees)")}
+        badge_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_requests)")}
+        self.assertIn("phone_number", employee_columns)
+        self.assertTrue({"badge_number", "valid_until", "badge_condition", "condition_note", "condition_updated_at"}.issubset(badge_columns))
+
+    def test_badge_number_is_unique(self):
+        self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
+        self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r1','e1','p1','approved','BHID-2027-ABCDEF1234')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r2','e1','p2','approved','BHID-2027-ABCDEF1234')")
+
+    def test_badge_condition_constraint_rejects_unknown_values(self):
+        self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_condition) VALUES('r1','e1','p1','approved','unknown')")
 
     def test_only_one_system_admin_is_allowed(self):
         self.db.execute(
