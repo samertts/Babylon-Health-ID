@@ -35,5 +35,7 @@ jobs:
               raise SystemExit(f"Missing tables: {sorted(missing)}")
           print(f"Migration OK: {len(actual)} tables")
           PY
+      - name: Run schema integrity tests
+        run: python -m unittest discover -s tests -v
       - name: Wrangler dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run
