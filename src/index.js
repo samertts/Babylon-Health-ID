@@ -232,14 +232,17 @@ async function route(req,env) {
     return json({bootstrap_available:!count||count.n===0});
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
+    if(!await rateLimit(env,req,"bootstrap")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
-    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    if(count.n>0) return json({error:"bootstrap_already_used"},409);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").trim().length<3||String(data.display_name||"").length>120) return json({error:"invalid_admin_fields"},400);
     const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
     try {
-      await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
+      // Atomic first-admin claim: concurrent bootstrap requests cannot both observe an empty table and create administrators.
+      const result=await env.DB.prepare(
+        "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) SELECT ?,?,?,?,?,'system_admin' WHERE NOT EXISTS (SELECT 1 FROM users)"
+      ).bind(id,data.username,String(data.display_name).trim(),hash,salt).run();
+      if(!result.meta.changes) return json({error:"bootstrap_already_used"},409);
     } catch { return json({error:"bootstrap_already_used"},409); }
     await audit(env,{id},"bootstrap_admin_created","user",id);
     return json({created:true},201);
