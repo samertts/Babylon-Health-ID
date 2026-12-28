@@ -48,6 +48,10 @@ class InitialMigrationTests(unittest.TestCase):
             "FROM badge_requests WHERE id='new'"
         ).fetchone()
         self.assertEqual(tuple(row), ("old", "Damaged badge", "pending"))
+        old_condition = self.db.execute(
+            "SELECT badge_condition FROM badge_requests WHERE id='old'"
+        ).fetchone()[0]
+        self.assertEqual(old_condition, "lost")
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
                 "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
