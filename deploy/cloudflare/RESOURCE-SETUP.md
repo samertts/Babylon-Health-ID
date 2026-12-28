@@ -18,6 +18,14 @@
 
 إذا كان اسم Binding للـKV مختلفاً، عدّل الاسم إلى `BABYLON_HEALTH_FILES` أو غيّر الكود وفق الاسم؛ لا تضف R2. احفظ الإعدادات ثم أعد النشر بعد دمج التغيير.
 
+### فصل Production عن Preview
+
+- موارد الجذر في `wrangler.toml` مخصصة للإنتاج: D1 باسم `babylon-health-id-db` وKV الإنتاج.
+- موارد `env.preview` مخصصة للمعاينة: D1 باسم `babylon-health-id-staging` وKV منفصل.
+- لا تنسخ معرّفات Preview إلى موارد الجذر. ولا تستخدم قاعدة الإنتاج لاختبارات Preview.
+- تأكد من أن GitHub/Cloudflare Preview deploy يستخدم بيئة `preview`، وأن Production deploy يستخدم الجذر فقط.
+- يختبر `tests/test_worker_binding_isolation.py` أن معرفات D1 وKV مختلفة بين البيئتين.
+
 ## 3. تطبيق مخطط D1 بأمان
 
 افتح D1 → `babylon-health-id-db`، وخذ نسخة احتياطية أولاً. افحص الجداول وسجل الترحيلات الحالية؛ لا تنفذ ملفاً سبق تطبيقه.
