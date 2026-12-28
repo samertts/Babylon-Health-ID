@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block body %}
+<section class="panel formpanel"><h1>التحقق من الهوية الوظيفية</h1>
+<p class="muted">التقط صورة مباشرة للوجه الذي يحتوي الاسم والرقم الوطني باستخدام كاميرا الهاتف. لا يوجد خيار لرفع صورة البطاقة من الاستوديو.</p>
+<div class="hint">تتم معالجة الصورة مؤقتاً ومطابقة الاسم والرقم مع سجل الموظفين. نجاح المطابقة لا يثبت أصالة البطاقة أو أن حامل الهاتف هو صاحبها.</div>
+<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{session.csrf}}"><div class="hp-field"><label>اترك هذا الحقل فارغاً<input name="website" tabindex="-1" autocomplete="off"></label></div>
+<div class="camera-panel"><label>كاميرا البطاقة الوطنية</label><video id="camera-video" autoplay playsinline muted class="camera-video"></video><canvas id="camera-canvas" hidden></canvas>
+<div class="camera-actions"><button type="button" class="secondary" id="start-camera" data-facing="environment">تشغيل الكاميرا الخلفية</button><button type="button" class="primary" id="capture-camera" disabled>التقاط صورة البطاقة</button><button type="button" class="secondary" id="stop-camera" disabled>إيقاف الكاميرا</button></div>
+<p id="camera-status" class="hint" role="status">التصوير المباشر يتطلب HTTPS أو localhost.</p><img id="camera-preview" class="camera-preview" alt="معاينة صورة البطاقة" hidden>
+<input type="file" name="national_card" id="national-card-file" accept="image/jpeg,image/png,image/webp" hidden></div>
+<label>الاسم الكامل كما يظهر على البطاقة<input name="card_name" maxlength="180" autocomplete="off" required></label><label>الرقم الوطني كما يظهر على البطاقة<input name="national_number" inputmode="numeric" maxlength="14" autocomplete="off" required></label>
+<button class="primary" id="verify-submit" disabled>تحقق وافتح الاستمارة عند المطابقة</button></form></section><script src="{{url_for('static',filename='camera.js')}}" defer></script>{% endblock %}
