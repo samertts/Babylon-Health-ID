@@ -460,7 +460,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
