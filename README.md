@@ -1,25 +1,22 @@
-# Babylon Health ID
+# Babylon Health ID – قطاع الهاشمية
 
-منصة تطويرية لإدارة طلبات الباجات التعريفية لموظفي قطاع الهاشمية – دائرة صحة بابل.
+منصة باجين منفصلتين لإدارة إصدار الباجات التعريفية لموظفي قطاع الهاشمية – دائرة صحة بابل.
 
-## حالة المشروع
-- فرع التطوير الحالي: `develop/camera-and-pages`.
-- الواجهة التعريفية الثابتة معدّة لـ GitHub Pages.
-- أضيفت واجهات تصوير مباشر للبطاقة الوطنية بالكاميرا، وتصوير الصورة الشخصية بالكاميرا أو اختيارها من الاستوديو.
-- التطبيق الخلفي يعتمد Flask وOCR محلياً عبر Tesseract، ويحتاج إلى تشغيل منفصل على خادم يدعم Python.
-- لم يُفعّل GitHub Pages على إعدادات المستودع ولم يثبت نجاح نشره بعد.
-- هذه النسخة ليست جاهزة للإنتاج أو لإدخال بيانات الموظفين الحقيقية.
+## بوابات النظام
+1. **بوابة الموظفين**: `/employee` لالتقاط صورة البطاقة الوطنية بالكاميرا فقط، وقراءة الاسم والرقم الوطني بواسطة OCR ومطابقتهما مع سجل الموظفين. بعد النجاح تفتح `/request` لتصوير الصورة الشخصية أو اختيارها من الاستوديو وإرسال الطلب. بعد الاعتماد يمكن متابعة الحالة وطباعة الباج من `/status`.
+2. **بوابة مسؤول النظام**: `/admin/login` ثم `/admin` لإضافة الموظفين واستيراد السجل، وإدارة ملفات الشعار والتصميم (رفع ثم اعتماد)، ومراجعة طلبات الباج بالموافقة أو الرفض.
 
-## Hosting
-GitHub Pages serves only static HTML/CSS/JavaScript. It does not run Flask, Python, OCR, SQLite, sessions, or private admin workflows. The backend must be deployed separately with persistent private storage, HTTPS, PostgreSQL for production, encrypted backups, rate limiting, and approved data residency.
+## حالة المستودع
+- فرع التطوير: `develop/camera-and-pages`.
+- GitHub Pages يقدم صفحة تعريفية ثابتة فقط.
+- Flask backend موجود في `app/` ويحتاج استضافة منفصلة.
+- Dockerfile في `backend/Dockerfile` يثبت Tesseract وبيانات العربية والإنجليزية.
+- لا تعتبر النسخة جاهزة للإنتاج حتى ينجح CI واختبار OCR الفعلي واختبار الهاتف ونشر خادم خلفي مع تخزين دائم.
 
-## Privacy
-Do not commit employee rosters, national ID images/numbers, portraits, database files, secrets, or production uploads to this public repository. OCR plus roster matching is not proof of card authenticity or proof that the person holding the phone is the employee. Administrative review remains mandatory.
+## إعداد الخادم
+راجع `backend/README.md` و`backend/DEPLOYMENT.md`. المتغيرات الأساسية: BHI_SECRET_KEY، BHI_ADMIN_USERNAME، BHI_ADMIN_PASSWORD_HASH، DATABASE_URL، BHI_PRIVATE_STORAGE، BHI_HTTPS، TESSERACT_LANG، RATELIMIT_STORAGE_URI.
 
-## Next steps before production
-1. Commit and test the complete Flask application package from the release archive.
-2. Enable GitHub Pages in Settings → Pages → Build and deployment → GitHub Actions.
-3. Verify the Pages workflow completes successfully.
-4. Deploy the Flask backend to an approved private host with persistent storage and TLS.
-5. Run end-to-end tests on Android and iOS; validate OCR on authorized Iraqi ID samples.
-6. Complete security, privacy, operational, and data-residency review.
+## الخصوصية والأمن
+لا تضع سجل الموظفين أو صور البطاقة الوطنية أو الصور الشخصية أو قاعدة البيانات أو الأسرار في المستودع العام. لا تحفظ صورة البطاقة الوطنية في التطبيق؛ تعالج مؤقتاً في الذاكرة لأغراض OCR. صورة الموظف تخزن في مسار خاص غير عام. مطابقة OCR والسجل لا تثبت أصالة البطاقة أو هوية حامل الهاتف. الاعتماد الإداري إلزامي.
+
+**لا تستخدم بيانات حقيقية حتى تكتمل موافقة دائرة الصحة وأمن المعلومات، HTTPS، PostgreSQL، التخزين الخاص الدائم، النسخ الاحتياطية، حدود الطلبات، المراقبة، وخطة الاحتفاظ والحذف.** لا تستخدم استضافة مجانية ذات قرص مؤقت أو توقف تلقائي لحفظ بيانات الموظفين.
