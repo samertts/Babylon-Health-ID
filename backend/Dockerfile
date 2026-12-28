@@ -1,5 +1,5 @@
 FROM python:3.11-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TESSERACT_LANG=ara+eng
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TESSERACT_LANG=ara+eng BHI_PRIVATE_STORAGE=/srv/private
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng libgl1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv/babylon-health-id
 COPY backend/requirements.txt ./requirements.txt
