@@ -97,12 +97,12 @@ async function pushEncryptionKey(env) {
   const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
   return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
-async function encryptPushToken(env,token) {
+async function encryptPushIdentifier(env,token) {
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env),new TextEncoder().encode(token));
   return {iv:b64url(iv),ciphertext:b64url(cipher)};
 }
-async function decryptPushToken(env,iv,ciphertext) {
+async function decryptPushIdentifier(env,iv,ciphertext) {
   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env),unb64url(ciphertext));
   return new TextDecoder().decode(plain);
 }
@@ -144,7 +144,7 @@ async function logPush(env,employeeId,eventType,status,errorCode=null) {
 }
 async function sendBadgePush(env,employeeId,eventType,title,body) {
   try {
-    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
+    const rows=await env.DB.prepare("SELECT id,fid_iv,fid_ciphertext FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
       .bind(employeeId).all();
     if(!rows.results?.length) return {sent:0};
     if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!env.PUSH_TOKEN_ENCRYPTION_KEY) {
@@ -155,12 +155,12 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
     let sent=0;
     for(const row of rows.results) {
       try {
-        const token=await decryptPushToken(env,row.token_iv,row.token_ciphertext);
+        const fid=await decryptPushIdentifier(env,row.fid_iv,row.fid_ciphertext);
         const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/messages:send",{
           method:"POST",
           headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
           body:JSON.stringify({message:{
-            token,
+            fid,
             data:{title,body,url:"/"},
             webpush:{fcmOptions:{link:"/"}}
           }})
@@ -296,33 +296,33 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"push_register")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     const verificationToken=String(data?.verification_token||"");
-    const fcmToken=String(data?.fcm_token||"");
-    if(verificationToken.length<32||fcmToken.length<100||fcmToken.length>4096) return json({error:"invalid_push_registration"},400);
+    const fid=String(data?.fid||"").trim();
+    if(verificationToken.length<32||fid.length<8||fid.length>256) return json({error:"invalid_push_registration"},400);
     if(!env.PUSH_TOKEN_ENCRYPTION_KEY||String(env.PUSH_TOKEN_ENCRYPTION_KEY).length<32) return json({error:"push_storage_not_configured"},503);
-    const tokenHash=await digest(verificationToken);
-    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(tokenHash).first();
+    const verificationHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     if(!verified.active) return json({error:"employee_inactive"},403);
-    const fcmHash=await digest(fcmToken);
-    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(fcmHash).first();
+    const fidHash=await digest(fid);
+    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE fid_hash=?").bind(fidHash).first();
     if(!existing) {
       const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
       if(count.n>=5) return json({error:"device_limit_reached"},429);
     }
-    const encrypted=await encryptPushToken(env,fcmToken);
+    const encrypted=await encryptPushIdentifier(env,fid);
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
-      .bind(id,verified.employee_id,fcmHash,encrypted.ciphertext,encrypted.iv).run();
-    return json({registered:true,channel:"fcm_web_push"},201);
+    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,fid_hash,fid_ciphertext,fid_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(fid_hash) DO UPDATE SET employee_id=excluded.employee_id,fid_ciphertext=excluded.fid_ciphertext,fid_iv=excluded.fid_iv,active=1,updated_at=CURRENT_TIMESTAMP")
+      .bind(id,verified.employee_id,fidHash,encrypted.ciphertext,encrypted.iv).run();
+    return json({registered:true,channel:"fcm_web_push_fid"},201);
   }
 
   if(path==="/api/employee/push/unregister"&&method==="POST") {
     if(!await rateLimit(env,req,"push_unregister")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
-    const fcmToken=String(data?.fcm_token||"");
-    if(fcmToken.length<100||fcmToken.length>4096) return json({error:"invalid_push_token"},400);
-    const tokenHash=await digest(fcmToken);
-    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+    const fid=String(data?.fid||"").trim();
+    if(fid.length<8||fid.length>256) return json({error:"invalid_push_identifier"},400);
+    const fidHash=await digest(fid);
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE fid_hash=?").bind(fidHash).run();
     return json({unregistered:true});
   }
 
