@@ -60,7 +60,28 @@ async function sanitizePortrait(file) {
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
 $("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
-$("#bootstrapAdmin").onclick=async()=>{try{await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":$("#bootstrapSecret").value},body:JSON.stringify({username:$("#firstAdminUser").value,display_name:$("#firstAdminName").value,password:$("#firstAdminPass").value})});msg("تم إنشاء مسؤول النظام الأول. سجّل الدخول الآن.",true);$("#bootstrapSecret").value="";}catch(e){msg("تعذرت التهيئة: تحقق من ربط قاعدة البيانات والسر وأن الجدول لا يحتوي مستخدمين.")}};
+$("#bootstrapAdmin").onclick=async()=>{
+ const btn=$("#bootstrapAdmin"), username=$("#firstAdminUser").value.trim(), display_name=$("#firstAdminName").value.trim(), password=$("#firstAdminPass").value, secret=$("#bootstrapSecret").value;
+ if(!username||!display_name||!password||!secret){msg("أكمل جميع حقول تهيئة مسؤول النظام.");return;}
+ if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)){msg("اسم المستخدم يجب أن يتكون من 4 إلى 40 حرفاً إنجليزياً أو رقماً أو . _ -");return;}
+ if(display_name.length<3){msg("الاسم الظاهر يجب أن يحتوي 3 أحرف على الأقل.");return;}
+ if(password.length<14||password.length>256){msg("كلمة المرور يجب أن تكون بين 14 و256 حرفاً.");return;}
+ if(secret.length<32){msg("سر التهيئة يجب أن يكون 32 حرفاً على الأقل.");return;}
+ btn.disabled=true;btn.textContent="جارٍ إنشاء مسؤول النظام…";
+ try{
+  await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":secret},body:JSON.stringify({username,display_name,password})});
+  msg("تم إنشاء مسؤول النظام الأول بنجاح. سجّل الدخول الآن.",true);
+  $("#bootstrapSecret").value="";$("#firstAdminPass").value="";await refreshAuth();
+ }catch(e){
+  const detail={
+   unauthorized:"رفض الخادم سر التهيئة (401). تحقق من تطابق السر في Production دون إرسال السر لأي جهة.",
+   server_not_configured:"الخادم لا يرى BOOTSTRAP_SECRET أو أن طوله أقل من 32 حرفاً (503).",
+   invalid_admin_fields:"رفض الخادم بيانات المسؤول؛ راجع اسم المستخدم والاسم الظاهر وكلمة المرور (400).",
+   bootstrap_already_used:"سبق إنشاء مستخدم في قاعدة البيانات؛ لا يمكن استخدام التهيئة الأولى مجدداً (409)."
+  };
+  msg(detail[e.message]||("فشلت التهيئة: "+e.message+" — أعد المحاولة بعد مراجعة تفاصيل الخطأ."));
+ }finally{btn.disabled=false;btn.textContent="إنشاء مسؤول النظام الأول";}
+};
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
