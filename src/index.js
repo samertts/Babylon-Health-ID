@@ -191,18 +191,17 @@ async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
 async function rateLimit(env,req,scope="auth") {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  if(!env.NATIONAL_ID_PEPPER) return false;
   const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
   const now=Math.floor(Date.now()/1000), window=600;
-  const row=await env.DB.prepare("SELECT window_started,attempts FROM login_attempts WHERE ip_hash=?").bind(ipHash).first();
-  if(!row||now-row.window_started>window) {
-    await env.DB.prepare("INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1) ON CONFLICT(ip_hash) DO UPDATE SET window_started=excluded.window_started,attempts=1").bind(ipHash,now).run();
-    return true;
-  }
-  if(row.attempts>=10) return false;
-  await env.DB.prepare("UPDATE login_attempts SET attempts=attempts+1 WHERE ip_hash=?").bind(ipHash).run();
-  return true;
+  // Atomic UPSERT prevents concurrent requests from bypassing the attempt limit.
+  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
+      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
+    RETURNING attempts`).bind(ipHash,now,window,window).first();
+  return !!row&&row.attempts<=10;
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -229,22 +228,37 @@ async function route(req,env) {
 
   if(path==="/api/setup/status"&&method==="GET") {
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    return json({bootstrap_available:!count||count.n===0});
+    return json({
+      bootstrap_available:!count||count.n===0,
+      bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
+      identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
+      private_storage_configured:!!env.BABYLON_HEALTH_FILES
+    });
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
-    if(!await rateLimit(env,req,"bootstrap")) return json({error:"too_many_attempts"},429);
+    if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    const supplied=req.headers.get("X-Bootstrap-Secret")||"";
+    if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
-    if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").trim().length<3||String(data.display_name||"").length>120) return json({error:"invalid_admin_fields"},400);
-    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
+    if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
+    const username=String(data.username||"").trim();
+    const displayName=String(data.display_name||"").trim();
+    const password=String(data.password||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
+    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
+    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(password,salt);
     try {
-      // Atomic first-admin claim: concurrent bootstrap requests cannot both observe an empty table and create administrators.
-      const result=await env.DB.prepare(
-        "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) SELECT ?,?,?,?,?,'system_admin' WHERE NOT EXISTS (SELECT 1 FROM users)"
-      ).bind(id,data.username,String(data.display_name).trim(),hash,salt).run();
-      if(!result.meta.changes) return json({error:"bootstrap_already_used"},409);
-    } catch { return json({error:"bootstrap_already_used"},409); }
-    await audit(env,{id},"bootstrap_admin_created","user",id);
+      // The account and its audit record are committed together.
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,username,displayName,hash,salt),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
+      ]);
+    } catch(error) {
+      const after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      if(after&&after.n>0) return json({error:"bootstrap_already_used"},409);
+      throw error;
+    }
     return json({created:true},201);
   }
 
@@ -280,11 +294,11 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/verify"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
