@@ -262,8 +262,17 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!data||!["sector","division","center","unit"].includes(data.kind)||String(data.name||"").trim().length<2) return json({error:"invalid_org_unit"},400);
+    const parentId=data.parent_id||null;
+    if(data.kind==="sector"&&parentId) return json({error:"sector_cannot_have_parent"},400);
+    if(data.kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type"},400);
+    if(parentId) {
+      const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
+      if(!parent) return json({error:"parent_unit_not_found"},404);
+      const allowed={division:["sector"],center:["sector","division"],unit:["division","center"]};
+      if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
+    }
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,data.parent_id||null,data.kind,String(data.name).trim()).run();
+    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()).run();
     await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
     return json({created:true,id},201);
   }
@@ -307,6 +316,8 @@ async function route(req,env) {
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
   if(designApprove&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id FROM badge_designs WHERE id=?").bind(designApprove[1]).first();
+    if(!target) return json({error:"design_not_found"},404);
     await env.DB.batch([
       env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
       env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1])
