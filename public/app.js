@@ -43,7 +43,7 @@ async function refreshAuth(){
    if(!setup.identity_verification_configured)missing.push("NATIONAL_ID_PEPPER غير مضبوط؛ لن يعمل التحقق من الموظفين حتى إعداده.");
    if(!setup.private_storage_configured)missing.push("ربط التخزين BABYLON_HEALTH_FILES غير متاح؛ لن يعمل رفع الصور.");
    $("#bootstrapReadiness").textContent=missing.length?missing.join(" "):"إعدادات التهيئة الأساسية متاحة.";
-   $("#bootstrapReadiness").className=setup.bootstrap_configured?"muted":"error";
+   $("#bootstrapReadiness").className=missing.length?"error":"ok";
   }
  }catch{$("#bootstrapPanel").hidden=true;}
  try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
