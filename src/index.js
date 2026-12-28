@@ -188,7 +188,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
     return json({employees:rows.results});
   }
 
