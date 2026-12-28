@@ -147,7 +147,7 @@ async function loadRequests(){try{
   const condition=x.badge_condition||"active";
   const conditionCell=issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
   const actions=x.status==="pending"?"<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":
-   (issued?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> <button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button>":"—");
+   (issued?((condition==="active"?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ")+"<button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button>"):"—");
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+(labels[x.status]||esc(x.status))+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
  $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.photo+"/photo","_blank","noopener"));
@@ -167,7 +167,8 @@ async function loadStats(){try{
  const d=await api("/api/admin/stats");
  const status=Object.fromEntries(d.requestsByStatus.map(x=>[x.status,x.n]));
  const units=d.orgUnits.reduce((sum,x)=>sum+x.n,0);
- const cards=[["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.activeEmployees],["طلبات الباج",d.badgeRequests],["بانتظار الاعتماد",status.pending||0],["الباجات المعتمدة",status.approved||0],["المراكز والوحدات",units],["مديرو الموارد البشرية",d.activeHrManagers]];
+ const conditions=Object.fromEntries((d.badgeConditions||[]).map(x=>[x.badge_condition,x.n]));
+ const cards=[["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.activeEmployees],["طلبات الباج",d.badgeRequests],["بانتظار الاعتماد",status.pending||0],["الباجات المعتمدة",status.approved||0],["الباجات السليمة",conditions.active||0],["الباجات التالفة",conditions.damaged||0],["الباجات المفقودة",conditions.lost||0],["الباجات المستبدلة",conditions.replaced||0],["المراكز والوحدات",units],["مديرو الموارد البشرية",d.activeHrManagers]];
  $("#statsCards").innerHTML=cards.map(([label,value])=>"<div class='card'><div class='muted'>"+esc(label)+"</div><div style='font-size:1.65rem;font-weight:800;color:#092e57'>"+Number(value).toLocaleString("ar-IQ")+"</div></div>").join("");
  }catch(e){$("#statsCards").textContent="تعذر تحميل الإحصائيات: "+e.message;}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
