@@ -20,13 +20,14 @@ async function api(path,options={}) {
  return data;
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
-let verifiedToken=null, cameraStream=null, idCaptured=false;
+let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null, portraitPreviewUrl=null;
 async function refreshAuth(){
  try{const setup=await api("/api/setup/status");$("#bootstrapPanel").hidden=!setup.bootstrap_available;}catch{$("#bootstrapPanel").hidden=true;}
  try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
-async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}}
+async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCamera();});
 $("#checkBadgeStatus").onclick=async()=>{
  const number=$("#badgeStatusNumber").value.trim().toUpperCase(), output=$("#badgeStatusResult");
  output.textContent="جارٍ التحقق…";
@@ -72,6 +73,8 @@ $("#verify").onclick=async()=>{try{
 $("#enablePush").onclick=async()=>{
  const button=$("#enablePush"),status=$("#pushStatus");
  try{
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  await pushModulePromise;
   if(!window.BadgePush)throw Error("مكوّن إشعارات الهاتف لم يكتمل تحميله.");
   button.disabled=true;status.textContent="جارٍ تفعيل الإشعارات وربط الهاتف…";
   await window.BadgePush.enable(verifiedToken);
@@ -85,6 +88,8 @@ $("#disablePush").onclick=async()=>{
  const button=$("#disablePush"),enableButton=$("#enablePush"),status=$("#pushStatus");
  try{
   button.disabled=true;status.textContent="جارٍ إيقاف إشعارات هذا الهاتف…";
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  await pushModulePromise;
   await window.BadgePush.disable();
   button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
   enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
@@ -99,21 +104,31 @@ $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(b=>{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});$("#portraitPreview").src=URL.createObjectURL(b);$("#portraitPreview").hidden=false;},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=e=>{const f=e.target.files[0];if(f){window.portraitFile=f;$("#portraitPreview").src=URL.createObjectURL(f);$("#portraitPreview").hidden=false;}};
 async function sanitizePortrait(file) {
+ if(!file||!file.type.startsWith("image/"))throw Error("اختر ملف صورة صالحاً.");
+ if(file.size>15*1024*1024)throw Error("حجم الصورة الأصلية أكبر من 15 ميغابايت.");
  const bitmap=await createImageBitmap(file);
- const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
- const canvas=document.createElement("canvas");
- canvas.width=Math.max(1,Math.round(bitmap.width*scale));
- canvas.height=Math.max(1,Math.round(bitmap.height*scale));
- const ctx=canvas.getContext("2d",{alpha:false});
- ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
- const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",0.88));
- if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
- return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
+ try{
+  const memory=Number(navigator.deviceMemory)||4;
+  const cores=Number(navigator.hardwareConcurrency)||4;
+  const constrained=memory<=2||cores<=2||(navigator.connection&&navigator.connection.saveData);
+  const maxSide=constrained?1100:1500, quality=constrained?0.78:0.84;
+  const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const ctx=canvas.getContext("2d",{alpha:false});
+  if(!ctx)throw Error("المتصفح لا يدعم معالجة الصور.");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",quality));
+  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
+  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
+ }finally{bitmap.close();}
 }
 $("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{try{await api("/api/setup/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","X-Bootstrap-Secret":$("#bootstrapSecret").value},body:JSON.stringify({username:$("#firstAdminUser").value,display_name:$("#firstAdminName").value,password:$("#firstAdminPass").value})});msg("تم إنشاء مسؤول النظام الأول. سجّل الدخول الآن.",true);$("#bootstrapSecret").value="";}catch(e){msg("تعذرت التهيئة: تحقق من ربط قاعدة البيانات والسر وأن الجدول لا يحتوي مستخدمين.")}};
-$("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
+$("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
+if("serviceWorker" in navigator && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
