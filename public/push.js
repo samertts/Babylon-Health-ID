@@ -56,6 +56,26 @@
     return result;
   }
 
+  async function disable() {
+    const config = await loadConfig();
+    if (!config.enabled || !config.firebase) throw new Error("خدمة الإشعارات غير مهيأة حالياً.");
+    if (!window.firebase?.messaging) throw new Error("تعذر تحميل مكتبة الإشعارات.");
+    if (!firebase.apps.length) firebase.initializeApp(config.firebase);
+    const registration = await getRegistration();
+    const messaging = firebase.messaging();
+    const token = await messaging.getToken({ vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+    if (token) {
+      const response = await fetch("/api/employee/push/unregister", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fcm_token: token })
+      });
+      if (!response.ok) throw new Error("تعذر إيقاف تسجيل الجهاز في الخادم.");
+    }
+    await messaging.deleteToken();
+    return true;
+  }
+
   async function install() {
     if (!window.__badgeInstallPrompt) throw new Error("من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية أو تثبيت التطبيق.");
     const promptEvent = window.__badgeInstallPrompt;
@@ -64,7 +84,7 @@
     return promptEvent.userChoice;
   }
 
-  window.BadgePush = { enable, install, getRegistration };
+  window.BadgePush = { enable, disable, install, getRegistration };
   getRegistration().catch(() => {});
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
