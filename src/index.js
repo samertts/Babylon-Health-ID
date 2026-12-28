@@ -111,7 +111,7 @@ async function getFcmAccessToken(env) {
   if(fcmAccessTokenCache&&fcmAccessTokenCache.expiresAt>Date.now()+60000) return fcmAccessTokenCache.token;
   if(!env.FCM_SERVICE_ACCOUNT_JSON) throw new Error("fcm_sender_not_configured");
   const account=JSON.parse(env.FCM_SERVICE_ACCOUNT_JSON);
-  if(!account.client_email||!account.private_key||!account.project_id) throw new Error("invalid_fcm_service_account");
+  if(!account.client_email||!account.private_key||!account.project_id||account.project_id!==env.FIREBASE_PROJECT_ID) throw new Error("invalid_fcm_service_account");
   const now=Math.floor(Date.now()/1000);
   const encode=value=>b64url(new TextEncoder().encode(JSON.stringify(value)));
   const unsigned=encode({alg:"RS256",typ:"JWT"})+"."+encode({
@@ -173,7 +173,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
           await logPush(env,employeeId,eventType,"sent");
         } else {
           const code=result.error?.details?.[0]?.errorCode||result.error?.status||String(response.status);
-          if(response.status===404||code==="UNREGISTERED"||code==="INVALID_ARGUMENT") {
+          if(response.status===404||code==="UNREGISTERED") {
             await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
           }
           await logPush(env,employeeId,eventType,"failed",code);
@@ -306,7 +306,6 @@ async function route(req,env) {
     const id=crypto.randomUUID(), fcmHash=await digest(fcmToken);
     await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
       .bind(id,verified.employee_id,fcmHash,encrypted.ciphertext,encrypted.iv).run();
-    await audit(env,{id:verified.employee_id},"employee_push_registered","employee",verified.employee_id);
     return json({registered:true,channel:"fcm_web_push"},201);
   }
 
