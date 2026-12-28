@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import datetime,timedelta
 from functools import wraps
 from flask import Flask,request,redirect,url_for,render_template,session,flash,abort,send_from_directory,send_file
-from flask_sqlalchemy import SQLAlchemy
+from flask_sqlalchemy import SQLAlchemy\nfrom sqlalchemy import text
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash,generate_password_hash
@@ -127,7 +127,7 @@ def save_private(app,file,prefix):
   from botocore.config import Config
   client=boto3.client("s3",endpoint_url=endpoint,region_name=os.environ.get("S3_REGION","auto"),aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],config=Config(s3={"addressing_style":os.environ.get("S3_ADDRESSING_STYLE","path")}))
   key=f"{prefix}/{filename}"
-  client.upload_fileobj(file.stream,bucket,key,ExtraArgs={"ContentType":file.mimetype or "application/octet-stream","ServerSideEncryption":"AES256"})
+  client.upload_fileobj(file.stream,bucket,key,ExtraArgs={"ContentType":file.mimetype or "application/octet-stream"})
   return "s3:"+key
  dest=Path(app.config["PRIVATE_STORAGE"])/prefix
  dest.mkdir(parents=True,exist_ok=True)
@@ -223,7 +223,7 @@ def create_app():
    "Permissions-Policy":"camera=(self), microphone=(), geolocation=()","Cache-Control":"no-store",
    "Content-Security-Policy":"default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"}); return r
  @app.context_processor
- def inject_globals(): return {"csrf_token":csrf(),"official_logo":setting("official_logo"),"approved_design":setting("approved_design")}
+ def inject_globals(): return {"csrf_token":csrf(),"official_logo":setting("official_logo") or "static:babylon-health-logo.jpg","approved_design":setting("approved_design")}
  with app.app_context():
   db.create_all()
   if AdminUser.query.count()==0:
