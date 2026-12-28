@@ -55,6 +55,23 @@ async function validImage(file, allowed, maxBytes) {
   const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
   return (file.type==="image/jpeg"&&jpeg)||(file.type==="image/png"&&png)||(file.type==="image/webp"&&webp);
 }
+
+async function putPrivateFile(env,key,file) {
+  if(!env.BABYLON_HEALTH_FILES) throw new Error("Cloudflare KV binding BABYLON_HEALTH_FILES is required.");
+  await env.BABYLON_HEALTH_FILES.put(key,await file.arrayBuffer(),{metadata:{contentType:file.type}});
+}
+async function getPrivateFileResponse(env,key,{publicCache=false}={}) {
+  if(!env.BABYLON_HEALTH_FILES) return null;
+  const item=await env.BABYLON_HEALTH_FILES.getWithMetadata(key,{type:"arrayBuffer"});
+  if(!item||item.value===null) return null;
+  const contentType=typeof item.metadata?.contentType==="string" ? item.metadata.contentType : "application/octet-stream";
+  const headers=new Headers({"Content-Type":contentType,"X-Content-Type-Options":"nosniff","Cache-Control":publicCache?"public, max-age=300":"private, no-store"});
+  return new Response(item.value,{headers});
+}
+async function deletePrivateFile(env,key) {
+  if(env.BABYLON_HEALTH_FILES) await deletePrivateFile(env,key);
+}
+
 async function bodyJson(req) { try{return await req.json();}catch{return null;} }
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
@@ -88,7 +105,7 @@ async function rateLimit(env,req,scope="auth") {
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
-    return json({status:"ok",service:"babylon-health-id",database:!!env.DB,privateStorage:!!env.PRIVATE_FILES,mode:env.DB&&env.PRIVATE_FILES?"configured":"static-only"});
+    return json({status:"ok",service:"babylon-health-id",database:!!env.DB,privateStorage:!!env.BABYLON_HEALTH_FILES,storage:"Cloudflare KV",mode:env.DB&&env.BABYLON_HEALTH_FILES?"configured":"static-only"});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -148,14 +165,14 @@ async function route(req,env) {
   if(path==="/api/employee/request"&&method==="POST") {
     const requestLength=Number(req.headers.get("Content-Length")||0);
     if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
-    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
-    await env.PRIVATE_FILES.put(key,photo.stream(),{httpMetadata:{contentType:photo.type}});
+    await putPrivateFile(env,key,photo);
     const requestId=crypto.randomUUID();
     try {
       const now=Math.floor(Date.now()/1000);
@@ -164,10 +181,10 @@ async function route(req,env) {
         env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now)
       ]);
       if(!results[0]?.meta?.changes) {
-        await env.PRIVATE_FILES.delete(key);
+        await deletePrivateFile(env,key);
         return json({error:"verification_already_used_or_expired"},409);
       }
-    } catch(e) { await env.PRIVATE_FILES.delete(key); throw e; }
+    } catch(e) { await deletePrivateFile(env,key); throw e; }
     return json({submitted:true,request_id:requestId,status:"pending"},201);
   }
 
@@ -261,17 +278,13 @@ async function route(req,env) {
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
   if(photoMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
     if(!row) return json({error:"not_found"},404);
-    const object=await env.PRIVATE_FILES.get(row.portrait_key);
-    if(!object) return json({error:"photo_not_found"},404);
-    const headers=new Headers();
-    object.writeHttpMetadata(headers);
-    headers.set("Cache-Control","private, no-store");
-    headers.set("X-Content-Type-Options","nosniff");
-    headers.set("Content-Disposition","inline; filename=portrait");
-    return new Response(object.body,{headers});
+    const response=await getPrivateFileResponse(env,row.portrait_key);
+    if(!response) return json({error:"photo_not_found"},404);
+    const headers=new Headers(response.headers);headers.set("Content-Disposition","inline; filename=portrait");
+    return new Response(response.body,{headers});
   }
 
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
@@ -301,14 +314,13 @@ async function route(req,env) {
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const col=designFile[2]==="front"?"front_key":"back_key";
     const row=await env.DB.prepare("SELECT "+col+" AS object_key FROM badge_designs WHERE id=?").bind(designFile[1]).first();
     if(!row) return json({error:"not_found"},404);
-    const object=await env.PRIVATE_FILES.get(row.object_key);
-    if(!object) return json({error:"file_not_found"},404);
-    const headers=new Headers();object.writeHttpMetadata(headers);headers.set("Cache-Control","private, no-store");headers.set("X-Content-Type-Options","nosniff");
-    return new Response(object.body,{headers});
+    const response=await getPrivateFileResponse(env,row.object_key);
+    if(!response) return json({error:"file_not_found"},404);
+    return response;
   }
 
   if(path==="/api/admin/audit"&&method==="GET") {
@@ -346,32 +358,29 @@ async function route(req,env) {
   }
   if(path==="/api/public/logo"&&method==="GET") {
     const setting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
-    if(!setting||!env.PRIVATE_FILES) return json({error:"logo_not_configured"},404);
-    const object=await env.PRIVATE_FILES.get(setting.value);
-    if(!object) return json({error:"logo_not_found"},404);
-    const headers=new Headers(); object.writeHttpMetadata(headers);
-    headers.set("Cache-Control","public, max-age=300"); headers.set("X-Content-Type-Options","nosniff");
-    return new Response(object.body,{headers});
+    if(!setting||!env.BABYLON_HEALTH_FILES) return json({error:"logo_not_configured"},404);
+    const response=await getPrivateFileResponse(env,setting.value,{publicCache:true});
+    return response||json({error:"logo_not_found"},404);
   }
   if(path==="/api/admin/logo"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), file=form.get("logo");
     if(!(file instanceof File)||file.size<1||file.size>2*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type)) return json({error:"logo_must_be_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
-    await env.PRIVATE_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
+    await putPrivateFile(env,key,file);
     await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
     await audit(env,user,"official_logo_updated","setting","official_logo_key");
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    if(!env.PRIVATE_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await req.formData(), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
-    await env.PRIVATE_FILES.put(frontKey,front.stream(),{httpMetadata:{contentType:front.type}});
-    await env.PRIVATE_FILES.put(backKey,back.stream(),{httpMetadata:{contentType:back.type}});
+    await putPrivateFile(env,frontKey,front);
+    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
     await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
     await audit(env,user,"badge_design_uploaded","badge_design",id);
     return json({created:true,id,status:"pending_approval"},201);
