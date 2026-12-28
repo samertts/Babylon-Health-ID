@@ -41,11 +41,34 @@ class PushSchemaTests(unittest.TestCase):
             self.db.execute(insert, ("s2", "e1", "hash-1", "cipher-2", "iv-2"))
 
 
-    def test_legacy_fid_subscriptions_are_deactivated_by_upgrade(self):
-        active = self.db.execute(
-            "SELECT COUNT(*) FROM badge_push_subscriptions WHERE active=1"
-        ).fetchone()[0]
-        self.assertEqual(active, 0)
+    def test_legacy_fid_subscription_is_deactivated_by_upgrade(self):
+        upgrade_db = sqlite3.connect(":memory:")
+        upgrade_db.execute("PRAGMA foreign_keys = ON")
+        migrations = sorted(Path("migrations").glob("*.sql"))
+        for migration in migrations:
+            if migration.name == "0005_fcm_registration_tokens.sql":
+                break
+            upgrade_db.executescript(migration.read_text(encoding="utf-8"))
+        upgrade_db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('legacy-e1','200','Legacy Employee','legacyemployee','legacy-hash')"
+        )
+        upgrade_db.execute(
+            "INSERT INTO badge_push_subscriptions"
+            "(id,employee_id,fid_hash,fid_ciphertext,fid_iv,active) "
+            "VALUES('legacy-s1','legacy-e1','fid-hash','encrypted-fid','iv',1)"
+        )
+        upgrade = next(
+            path for path in migrations
+            if path.name == "0005_fcm_registration_tokens.sql"
+        )
+        upgrade_db.executescript(upgrade.read_text(encoding="utf-8"))
+        row = upgrade_db.execute(
+            "SELECT token_hash,token_ciphertext,token_iv,active "
+            "FROM badge_push_subscriptions WHERE id='legacy-s1'"
+        ).fetchone()
+        self.assertEqual(row, ("fid-hash", "encrypted-fid", "iv", 0))
+        upgrade_db.close()
 
     def test_old_fid_columns_are_removed(self):
         columns = {
