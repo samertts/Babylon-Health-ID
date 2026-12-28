@@ -26,6 +26,7 @@
 1. `migrations/0001_initial.sql` — المخطط الأساسي، على قاعدة فارغة فقط.
 2. `migrations/0002_badge_identity_phone.sql` — رقم الهاتف ورقم الباج وتاريخ النفاذ.
 3. `migrations/0003_badge_condition.sql` — حالات سليم/تالف/مفقود/مستبدل.
+4. `migrations/0004_push_subscriptions.sql` — تسجيل أجهزة الموظفين لإشعارات الويب وتخزين FID مشفراً. طبّقه فقط بعد التحقق من نجاح الترحيلات السابقة وأخذ نسخة احتياطية.
 
 لا تعِد تنفيذ أي migration سبق تطبيقه. أوامر ALTER TABLE ليست قابلة لإعادة التنفيذ بأمان. سجّل رقم كل migration وتاريخ تطبيقه.
 
@@ -44,8 +45,24 @@
 من Worker → Settings → Variables and Secrets، أضف كـEncrypted Secrets:
 - `BOOTSTRAP_SECRET`: قيمة عشوائية قوية لا تقل عن 32 بايت.
 - `NATIONAL_ID_PEPPER`: قيمة عشوائية مختلفة لا تقل عن 32 بايت.
+- `FCM_SERVICE_ACCOUNT_JSON`: ملف خدمة Firebase JSON كاملاً لإرسال إشعارات FCM؛ سر خاص لا يُرفع إلى GitHub.
+- `PUSH_TOKEN_ENCRYPTION_KEY`: مفتاح عشوائي مستقل بطول 32 بايت على الأقل لتشفير FID قبل تخزينه في D1.
 
 أنشئ القيم محلياً على جهازك. لا ترسلها في المحادثة ولا تضعها في GitHub. لا تستخدم كلمة مرورك الشخصية.
+
+### متغيرات Firebase العامة
+
+بعد إنشاء تطبيق Web في Firebase، أضف في Worker → Settings → Variables and Secrets كمتغيرات عامة:
+- `FIREBASE_API_KEY`
+- `FIREBASE_AUTH_DOMAIN`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_MESSAGING_SENDER_ID`
+- `FIREBASE_APP_ID`
+- `FIREBASE_VAPID_KEY`
+
+أضف مفاتيح الخدمة ومفتاح التشفير أعلاه كـEncrypted Secrets، وليس Plain Text Variables. استخدم مشروع Firebase منفصلاً لبيئة Preview، ولا تضع مفاتيح الإنتاج في Preview.
+
+التفاصيل خطوة بخطوة في `docs/PUSH-NOTIFICATIONS-SETUP.md`. لا ترسل ملف Service Account أو مفاتيح التشفير في المحادثة.
 
 ## 5. إنشاء مسؤول النظام الأول
 
