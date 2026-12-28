@@ -338,19 +338,32 @@ async function route(req,env) {
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
-    const employeePhone=await env.DB.prepare("UPDATE employees SET phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1").bind(phone,v.employee_id).run();
-    if(!employeePhone.meta.changes) return json({error:"employee_not_active"},409);
     await putPrivateFile(env,key,photo);
     const requestId=crypto.randomUUID();
     try {
       const now=Math.floor(Date.now()/1000);
+      // Keep request creation, one-time token consumption, and phone update in one D1 batch.
+      // A failed/expired token or inactive employee must not leave a partial phone update.
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(requestId,key,tokenHash,now),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now)
+        env.DB.prepare(
+          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) " +
+          "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' " +
+          "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
+          "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1"
+        ).bind(requestId,key,tokenHash,now),
+        env.DB.prepare(
+          "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
+          "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
+          "AND EXISTS (SELECT 1 FROM employees e WHERE e.id=verification_tokens.employee_id AND e.active=1)"
+        ).bind(tokenHash,now),
+        env.DB.prepare(
+          "UPDATE employees SET phone_number=?,updated_at=CURRENT_TIMESTAMP " +
+          "WHERE id=? AND active=1 AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.employee_id=employees.id)"
+        ).bind(phone,v.employee_id,requestId)
       ]);
-      if(!results[0]?.meta?.changes) {
+      if(!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes) {
         await deletePrivateFile(env,key);
-        return json({error:"verification_already_used_or_expired"},409);
+        return json({error:"verification_already_used_expired_or_employee_inactive"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
     await sendBadgePush(env,v.employee_id,"badge.request_submitted","تم استلام طلب الباج","استلمنا طلبك وهو بانتظار مراجعة الإدارة.");
