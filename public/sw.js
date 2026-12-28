@@ -89,6 +89,10 @@ async function initializeMessaging() {
   return ready;
 }
 
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "INIT_FCM") event.waitUntil(initializeMessaging());
+});
+
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     const messaging = await initializeMessaging();
