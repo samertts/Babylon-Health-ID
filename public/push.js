@@ -98,13 +98,13 @@ import {
 
   async function enable(verificationToken) {
     if (!verificationToken) throw new Error("انتهت جلسة التحقق. أعد مطابقة بياناتك.");
+    const config = await loadConfig();
+    if (!config.enabled) throw new Error("خدمة الإشعارات لم تُهيأ بعد من مسؤول النظام.");
     if (!("Notification" in window)) throw new Error("المتصفح لا يدعم الإشعارات.");
     const supported = await isSupported();
     if (!supported) throw new Error("إشعارات هذا المتصفح غير مدعومة حالياً. استخدم Chrome على Android.");
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error("لم تمنح إذن الإشعارات. يمكنك تفعيله من إعدادات المتصفح.");
-    const config = await loadConfig();
-    if (!config.enabled) throw new Error("خدمة الإشعارات لم تُهيأ بعد من مسؤول النظام.");
     const registration = await getRegistration();
     const instance = await getMessagingInstance(config);
     const fidPromise = waitForFid(verificationToken);
