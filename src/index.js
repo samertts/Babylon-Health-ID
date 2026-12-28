@@ -117,16 +117,28 @@ async function route(req,env) {
     return json({bootstrap_available:!count||count.n===0});
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
+    if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    const supplied=req.headers.get("X-Bootstrap-Secret")||"";
+    if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
-    if(!data||!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32||!safeEqual(req.headers.get("X-Bootstrap-Secret")||"",env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
+    if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
+    const username=String(data.username||"").trim();
+    const displayName=String(data.display_name||"").trim();
+    const password=String(data.password||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
     const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    if(count.n>0) return json({error:"bootstrap_already_used"},409);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3) return json({error:"invalid_admin_fields"},400);
-    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(data.password,salt);
+    if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
+    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(password,salt);
     try {
-      await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,data.username,data.display_name,hash,salt).run();
-    } catch { return json({error:"bootstrap_already_used"},409); }
-    await audit(env,{id},"bootstrap_admin_created","user",id);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,username,displayName,hash,salt),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
+      ]);
+    } catch(e) {
+      const after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      if(after&&after.n>0) return json({error:"bootstrap_already_used"},409);
+      throw e;
+    }
     return json({created:true},201);
   }
 
@@ -149,11 +161,11 @@ async function route(req,env) {
   if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
 
   if(path==="/api/employee/verify"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
