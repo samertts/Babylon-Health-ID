@@ -248,6 +248,56 @@ async function loadRequests(){try{
  }catch(e){msg(e.message)}}
 
 async function review(id,status,note=""){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
+
+let lastDeviceReport="";
+function formatMs(value){return Number.isFinite(value)&&value>=0?Math.round(value)+" مللي ثانية":"غير متاح";}
+function collectDeviceDiagnostics(){
+ const nav=performance.getEntriesByType("navigation")[0];
+ const memory=performance.memory;
+ const connection=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
+ const report={
+  capturedAt:new Date().toISOString(),
+  userAgent:navigator.userAgent,
+  deviceMemoryGB:Number.isFinite(navigator.deviceMemory)?navigator.deviceMemory:null,
+  logicalCores:Number.isFinite(navigator.hardwareConcurrency)?navigator.hardwareConcurrency:null,
+  connection:connection?{effectiveType:connection.effectiveType||null,downlinkMbps:Number.isFinite(connection.downlink)?connection.downlink:null,rttMs:Number.isFinite(connection.rtt)?connection.rtt:null,saveData:!!connection.saveData}:null,
+  pageTiming:nav?{dnsMs:nav.domainLookupEnd-nav.domainLookupStart,connectMs:nav.connectEnd-nav.connectStart,responseMs:nav.responseEnd-nav.responseStart,domInteractiveMs:nav.domInteractive,domContentLoadedMs:nav.domContentLoadedEventEnd,loadEventMs:nav.loadEventEnd,transferBytes:nav.transferSize||null}:null,
+  resourceCount:performance.getEntriesByType("resource").length,
+  jsHeap:memory?{usedBytes:memory.usedJSHeapSize,totalBytes:memory.totalJSHeapSize,limitBytes:memory.jsHeapSizeLimit}:null,
+  serviceWorker:"serviceWorker" in navigator?!!navigator.serviceWorker.controller:false,
+  imageWorkerSupported:"Worker" in window&&"OffscreenCanvas" in window&&"createImageBitmap" in window
+ };
+ return report;
+}
+function renderDeviceDiagnostics(report){
+ const lines=[
+  ["ذاكرة الجهاز المعلنة",report.deviceMemoryGB?report.deviceMemoryGB+" GB":"المتصفح لا يكشفها"],
+  ["أنوية المعالج المنطقية",report.logicalCores??"غير متاح"],
+  ["نوع الاتصال",report.connection?.effectiveType||"غير متاح"],
+  ["توفير البيانات",report.connection?report.connection.saveData?"مفعل":"غير مفعل":"غير متاح"],
+  ["موارد الصفحة المحملة",report.resourceCount],
+  ["زمن DNS",formatMs(report.pageTiming?.dnsMs)],
+  ["زمن الاتصال",formatMs(report.pageTiming?.connectMs)],
+  ["زمن استجابة الخادم",formatMs(report.pageTiming?.responseMs)],
+  ["زمن DOM التفاعلي",formatMs(report.pageTiming?.domInteractive)],
+  ["زمن تحميل الصفحة",formatMs(report.pageTiming?.loadEventMs)],
+  ["حجم النقل الأولي",report.pageTiming?.transferBytes!=null?(report.pageTiming.transferBytes/1024).toFixed(1)+" KB":"غير متاح"],
+  ["ذاكرة JavaScript",report.jsHeap?(report.jsHeap.usedBytes/1048576).toFixed(1)+" / "+(report.jsHeap.totalBytes/1048576).toFixed(1)+" MB":"المتصفح لا يكشفها"],
+  ["معالجة الصور في Worker",report.imageWorkerSupported?"مدعومة":"غير مدعومة؛ سيستخدم النظام المسار البديل"],
+  ["Service Worker",report.serviceWorker?"متحكم بالصفحة":"غير نشط حالياً"]
+ ];
+ $("#deviceDiagnosticsResult").innerHTML="<div class='table-wrap'><table><tbody>"+lines.map(([k,v])=>"<tr><th>"+esc(k)+"</th><td>"+esc(String(v))+"</td></tr>").join("")+"</tbody></table></div><p class='muted'>هذه قياسات متاحة من المتصفح وليست اختبار ضغط أو قياساً دقيقاً لاستهلاك RAM الكامل.</p>";
+}
+$("#runDeviceDiagnostics").onclick=()=>{
+ try{const report=collectDeviceDiagnostics();lastDeviceReport=JSON.stringify(report,null,2);renderDeviceDiagnostics(report);$("#copyDeviceDiagnostics").disabled=false;}
+ catch(error){msg("تعذر إكمال التشخيص: "+error.message);}
+};
+$("#copyDeviceDiagnostics").onclick=async()=>{
+ if(!lastDeviceReport)return;
+ try{await navigator.clipboard.writeText(lastDeviceReport);msg("تم نسخ التقرير محلياً. لم يُرسل إلى الخادم.",true);}
+ catch{msg("تعذر النسخ؛ استخدم أدوات المتصفح لنسخ التقرير يدوياً.");}
+};
+
 async function loadStats(){try{
  const d=await api("/api/admin/stats");
  const status=Object.fromEntries(d.requestsByStatus.map(x=>[x.status,x.n]));
