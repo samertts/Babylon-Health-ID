@@ -112,7 +112,7 @@ $("#excelFile").onchange=async e=>{try{
  renderExcelPreview();
  msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};
-$("#downloadExcelTemplate").onclick=()=>{if(!window.XLSX){msg("تعذر تحميل مكتبة Excel");return;}const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","العنوان الوظيفي"],["1001","اسم تجريبي","1234567890","موظف"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");};
+$("#downloadExcelTemplate").onclick=()=>{if(!window.XLSX){msg("تعذر تحميل مكتبة Excel");return;}const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","العنوان الوظيفي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");};
 $("#confirmExcelImport").onclick=async()=>{
  const rows=stagedExcelRows.filter(x=>x.valid);if(!rows.length)return;
  const btn=$("#confirmExcelImport");btn.disabled=true;let done=0,failed=0;
