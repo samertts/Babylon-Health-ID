@@ -302,8 +302,8 @@ async function route(req,env) {
     const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     if(!verified.active) return json({error:"employee_inactive"},403);
-    const fidHash=await digest(token);
-    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(fidHash).first();
+    const tokenHash=await digest(token);
+    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(tokenHash).first();
     if(!existing) {
       const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
       if(count.n>=5) return json({error:"device_limit_reached"},429);
@@ -311,7 +311,7 @@ async function route(req,env) {
     const encrypted=await encryptPushIdentifier(env,token);
     const id=crypto.randomUUID();
     await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
-      .bind(id,verified.employee_id,fidHash,encrypted.ciphertext,encrypted.iv).run();
+      .bind(id,verified.employee_id,tokenHash,encrypted.ciphertext,encrypted.iv).run();
     return json({registered:true,channel:"fcm_registration_token"},201);
   }
 
@@ -320,8 +320,8 @@ async function route(req,env) {
     const data=await bodyJson(req);
     const token=String(data?.token||"").trim();
     if(token.length<40||token.length>4096) return json({error:"invalid_push_identifier"},400);
-    const fidHash=await digest(token);
-    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(fidHash).run();
+    const tokenHash=await digest(token);
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
     return json({unregistered:true});
   }
 
