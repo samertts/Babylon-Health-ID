@@ -83,6 +83,112 @@ async function session(req,env) {
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
+
+function unb64url(value) {
+  const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
+  const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+  const raw=atob(padded), out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+  return out;
+}
+async function pushEncryptionKey(env) {
+  const secret=String(env.PUSH_TOKEN_ENCRYPTION_KEY||"");
+  if(secret.length<32) throw new Error("push_token_encryption_not_configured");
+  const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+}
+async function encryptPushToken(env,token) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env),new TextEncoder().encode(token));
+  return {iv:b64url(iv),ciphertext:b64url(cipher)};
+}
+async function decryptPushToken(env,iv,ciphertext) {
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env),unb64url(ciphertext));
+  return new TextDecoder().decode(plain);
+}
+let fcmAccessTokenCache=null;
+async function getFcmAccessToken(env) {
+  if(fcmAccessTokenCache&&fcmAccessTokenCache.expiresAt>Date.now()+60000) return fcmAccessTokenCache.token;
+  if(!env.FCM_SERVICE_ACCOUNT_JSON) throw new Error("fcm_sender_not_configured");
+  const account=JSON.parse(env.FCM_SERVICE_ACCOUNT_JSON);
+  if(!account.client_email||!account.private_key||!account.project_id) throw new Error("invalid_fcm_service_account");
+  const now=Math.floor(Date.now()/1000);
+  const encode=value=>b64url(new TextEncoder().encode(JSON.stringify(value)));
+  const unsigned=encode({alg:"RS256",typ:"JWT"})+"."+encode({
+    iss:account.client_email,
+    scope:"https://www.googleapis.com/auth/firebase.messaging",
+    aud:account.token_uri||"https://oauth2.googleapis.com/token",
+    iat:now,
+    exp:now+3600
+  });
+  const pem=account.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
+  const der=Uint8Array.from(atob(pem),c=>c.charCodeAt(0));
+  const key=await crypto.subtle.importKey("pkcs8",der,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned));
+  const assertion=unsigned+"."+b64url(signature);
+  const response=await fetch(account.token_uri||"https://oauth2.googleapis.com/token",{
+    method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.access_token) throw new Error("fcm_oauth_"+(data.error||response.status));
+  fcmAccessTokenCache={token:data.access_token,expiresAt:Date.now()+Number(data.expires_in||3600)*1000};
+  return data.access_token;
+}
+async function logPush(env,employeeId,eventType,status,errorCode=null) {
+  try {
+    await env.DB.prepare("INSERT INTO badge_push_logs(id,employee_id,event_type,status,error_code) VALUES(?,?,?,?,?)")
+      .bind(crypto.randomUUID(),employeeId,eventType,status,errorCode?String(errorCode).slice(0,100):null).run();
+  } catch {}
+}
+async function sendBadgePush(env,employeeId,eventType,title,body) {
+  try {
+    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
+      .bind(employeeId).all();
+    if(!rows.results?.length) return {sent:0};
+    if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!env.PUSH_TOKEN_ENCRYPTION_KEY) {
+      await logPush(env,employeeId,eventType,"skipped","sender_not_configured");
+      return {sent:0,skipped:true};
+    }
+    const accessToken=await getFcmAccessToken(env);
+    let sent=0;
+    for(const row of rows.results) {
+      try {
+        const token=await decryptPushToken(env,row.token_iv,row.token_ciphertext);
+        const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/messages:send",{
+          method:"POST",
+          headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
+          body:JSON.stringify({message:{
+            token,
+            notification:{title,body},
+            data:{url:"/"},
+            webpush:{notification:{title,body,icon:"/icons/icon.svg",badge:"/icons/icon.svg",dir:"rtl",lang:"ar"},fcmOptions:{link:"/"}}
+          }})
+        });
+        const result=await response.json().catch(()=>({}));
+        if(response.ok) {
+          sent++;
+          await env.DB.prepare("UPDATE badge_push_subscriptions SET last_success_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+          await logPush(env,employeeId,eventType,"sent");
+        } else {
+          const code=result.error?.details?.[0]?.errorCode||result.error?.status||String(response.status);
+          if(response.status===404||code==="UNREGISTERED"||code==="INVALID_ARGUMENT") {
+            await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(row.id).run();
+          }
+          await logPush(env,employeeId,eventType,"failed",code);
+        }
+      } catch(error) {
+        await logPush(env,employeeId,eventType,"failed",error?.message||"send_error");
+      }
+    }
+    return {sent};
+  } catch(error) {
+    await logPush(env,employeeId,eventType,"failed",error?.message||"push_error");
+    return {sent:0,failed:true};
+  }
+}
+
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
