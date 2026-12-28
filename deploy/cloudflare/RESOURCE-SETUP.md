@@ -1,56 +1,65 @@
-# Cloudflare resources and first administrator setup
+# إعداد موارد Cloudflare المجانية وتهيئة مسؤول النظام
 
-## A. Create the resources
-Open Cloudflare Dashboard → Workers & Pages → D1 SQL Database → Create database.
-- Database name: `babylon-health-id-db`
+هذه التعليمات تطابق الكود الحالي. لا تفعّل R2 ولا تدخل بطاقة دفع. التخزين المستخدم للصور هو Workers KV الموجود لديك.
 
-Then Workers & Pages → R2 Object Storage → Create bucket.
-- Bucket name: `babylon-health-id-private`
-- Keep it private. Do not enable public access.
+## 1. الموارد المطلوبة
 
-## B. Bind resources to the deployed Worker
-Open Workers & Pages → `babylon-health-id` → Settings → Bindings.
-Add:
-- D1 database binding: Variable name `DB`, select `babylon-health-id-db`.
-- R2 bucket binding: Variable name `PRIVATE_FILES`, select `babylon-health-id-private`.
-Save and redeploy.
+الموجود حسب إعدادات لوحة التحكم:
+- D1 database: `babylon-health-id-db`
+- KV namespace: `BABYLON_HEALTH_FILES`
 
-## C. Apply the SQL migration
-Open D1 → `babylon-health-id-db` → Console and paste the complete contents of `migrations/0001_initial.sql`, then execute it. Verify that tables `users`, `employees`, `badge_requests`, `sessions`, `audit_logs`, `verification_tokens`, and `login_attempts` exist.
+## 2. تأكد من Bindings في Worker
 
-## D. Add Worker secrets
-Open Worker → Settings → Variables and Secrets. Add these as encrypted secrets (not plain variables):
-- `BOOTSTRAP_SECRET`: a newly generated random secret of at least 32 random bytes.
-- `NATIONAL_ID_PEPPER`: a different newly generated random secret of at least 32 random bytes.
+افتح Cloudflare Dashboard → Workers & Pages → `babylon-health-id` → Settings → Bindings.
 
-Do not reuse account passwords. Do not send these values in chat or commit them to GitHub.
+يجب أن تظهر هذه الروابط:
+- D1 database: Variable name = `DB`, resource = `babylon-health-id-db`.
+- KV namespace: Variable name = `BABYLON_HEALTH_FILES`, resource = namespace الموجود `BABYLON_HEALTH_FILES`.
 
-## E. Create the first system administrator
-After the D1 binding and migration and secrets are active, run this request from your own trusted computer terminal. Replace placeholders locally; never paste the secret into GitHub or chat:
+إذا كان اسم Binding للـKV مختلفاً، عدّل الاسم إلى `BABYLON_HEALTH_FILES` أو غيّر الكود وفق الاسم؛ لا تضف R2. احفظ الإعدادات ثم أعد النشر بعد دمج التغيير.
+
+## 3. تطبيق مخطط D1
+
+افتح D1 → `babylon-health-id-db` → Console، ونفّذ محتوى الملف `migrations/0001_initial.sql` مرة واحدة فقط على قاعدة فارغة. إذا سبق تطبيقه، لا تعِد تنفيذه قبل فحص الجداول؛ أوامر CREATE TABLE ليست كلها قابلة لإعادة التشغيل.
+
+تحقق من وجود الجداول:
+`users`, `employees`, `org_units`, `badge_designs`, `badge_requests`, `sessions`, `audit_logs`, `verification_tokens`, `login_attempts`, `settings`.
+
+## 4. الأسرار
+
+من Worker → Settings → Variables and Secrets، أضف كـEncrypted Secrets:
+- `BOOTSTRAP_SECRET`: قيمة عشوائية قوية لا تقل عن 32 بايت.
+- `NATIONAL_ID_PEPPER`: قيمة عشوائية مختلفة لا تقل عن 32 بايت.
+
+أنشئ القيم محلياً على جهازك. لا ترسلها في المحادثة ولا تضعها في GitHub. لا تستخدم كلمة مرورك الشخصية.
+
+## 5. إنشاء مسؤول النظام الأول
+
+بعد ربط D1 وKV وتطبيق الترحيل وإضافة الأسرار، نفّذ الطلب من جهازك الموثوق محلياً مع استبدال القيم الوهمية. لا تشارك الأمر بعد إدخال السر الحقيقي:
 
 ```bash
 curl -X POST "https://babylon-health-id.fetphash.workers.dev/api/setup/bootstrap" \
   -H "Content-Type: application/json" \
   -H "X-Bootstrap-Secret: YOUR_BOOTSTRAP_SECRET" \
-  --data '{"username":"your-admin-user","display_name":"System Administrator","password":"USE_A_UNIQUE_PASSWORD_14_CHARS_OR_LONGER"}'
+  --data '{"username":"your-admin-user","display_name":"System Administrator","password":"UNIQUE_PASSWORD_AT_LEAST_14_CHARS"}'
 ```
 
-Bootstrap works only while the users table is empty. It cannot create a second first administrator.
+يعمل Bootstrap فقط عندما يكون جدول users فارغاً. لا يمكنه إنشاء مسؤول أول ثانٍ.
 
-## F. Verify
-- `GET /api/health` should report `database: true` and `privateStorage: true`.
-- Log in through the public page.
-- System administrator can create an HR manager.
-- HR manager can add employees manually or import XLSX/CSV.
-- Employee national ID is stored only as HMAC; the raw number is not stored.
-- Employee camera OCR runs in the browser; national-ID image is not uploaded.
-- Portrait uploads are private in R2 and visible only to system administrators for review.
+## 6. التحقق بعد النشر
 
-## Important limitations and release gate
-The current code is a functional pilot foundation, not yet production-approved. Before real employee data:
-- Add and test CAPTCHA / robust rate limiting, alerting, backup/restore, retention/deletion, and incident response.
-- Test Arabic OCR against approved Iraqi ID samples; OCR output is not proof of document authenticity or holder identity.
-- Add organization-unit administration and approved badge template/logo management, and print-layout QA.
-- Review privacy/legal authority for national-ID processing and obtain Directorate information-security approval.
-- Run end-to-end security tests, dependency pinning and operational recovery tests.
-Cloudflare free tier has no production SLA; do not promise 99% availability based on a free service.
+- افتح `/api/health`: يجب أن تكون `database: true` و`privateStorage: true` و`storage: "Cloudflare KV"`.
+- سجّل الدخول بمسؤول النظام.
+- أنشئ حساب مدير الموارد البشرية.
+- أضف موظفاً تجريبياً ببيانات وهمية، ثم اختبر مطابقة الاسم والرقم الوطني.
+- اختبر رفع صورة اختبار غير شخصية، معاينتها من حساب مسؤول النظام، ثم حذف بيانات الاختبار.
+- اختبر اعتماد طلب وطباعة الباج التجريبي.
+- لا تستخدم سجلات موظفين حقيقية قبل موافقة الدائرة.
+
+## 7. حدود الخطة المجانية
+
+Cloudflare Workers KV Free حالياً: 1 GB تخزين، 100,000 قراءة/يوم، 1,000 كتابة/يوم، وحجم قيمة أقصى 25 MiB. هذه الحدود تتغير؛ راجع صفحة Cloudflare الرسمية. KV ذو اتساق نهائي وقد يتأخر ظهور الملفات عبر المواقع الجغرافية. لذلك اعتبره تخزيناً تجريبياً منخفض الحجم فقط. لا توجد ضمانات SLA مؤسسية ولا تأكيد بأن البيانات مخزنة داخل العراق.
+
+## 8. بوابات إطلاق الإنتاج
+
+قبل اعتماد النظام رسمياً يجب إضافة/اختبار CAPTCHA، وتقوية تحديد المحاولات، وإعداد نسخ احتياطية واستعادة لـD1، وإدارة دورة حياة الملفات والحذف، واختبار أمني شامل، واختبار OCR على عينات مصرح بها، وموافقة أمن المعلومات والشؤون القانونية في دائرة صحة بابل. نجاح CI أو dry-run لا يعني أن الخدمة اجتازت اختباراً حياً.
