@@ -14,10 +14,22 @@ function loadScript(src,globalName){
 
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
 async function api(path,options={}) {
- const r=await fetch(path,{credentials:"same-origin",...options});
- const data=await r.json().catch(()=>({error:"invalid_response"}));
- if(!r.ok) throw new Error(data.error||"request_failed");
- return data;
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort("request_timeout"),20000);
+ try {
+  const r=await fetch(path,{credentials:"same-origin",...options,signal:options.signal||controller.signal});
+  const contentType=r.headers.get("content-type")||"";
+  const data=contentType.includes("application/json")
+   ? await r.json().catch(()=>({error:"invalid_json_response"}))
+   : {error:"non_json_response"};
+  if(!r.ok) throw new Error(data.error||("http_"+r.status));
+  if(!contentType.includes("application/json")) throw new Error("non_json_response");
+  return data;
+ } catch(error) {
+  if(error?.name==="AbortError"||controller.signal.aborted) throw new Error("request_timeout");
+  if(error instanceof TypeError) throw new Error("network_error");
+  throw error;
+ } finally { clearTimeout(timeout); }
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
 let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null, portraitPreviewUrl=null;
@@ -160,8 +172,9 @@ $("#bootstrapAdmin").onclick=async()=>{
   output.className="ok";$("#bootstrapSecret").value="";$("#firstAdminPass").value="";
   await refreshAuth();
  }catch(error){
-  const messages={unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر Production الحالي، وليس سر Preview.",bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",server_not_configured:"إعدادات الخادم غير مكتملة.",invalid_response:"استجابة الخادم غير صالحة.",request_failed:"فشل الطلب إلى الخادم."};
-  output.textContent=messages[error.message]||("فشل إنشاء الحساب: "+error.message);
+  const messages={unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر BOOTSTRAP_SECRET المحفوظ في Worker ضمن Production، وليس Preview.",bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",server_not_configured:"إعدادات الخادم غير مكتملة.",invalid_response:"استجابة الخادم غير صالحة.",invalid_json_response:"أعاد الخادم استجابة JSON غير مكتملة.",non_json_response:"الخادم لم يُرجع JSON؛ قد يكون هناك خطأ نشر أو خطأ داخلي في Worker.",network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",request_timeout:"لم يستجب الخادم خلال 20 ثانية. لم تُعد المنصة إرسال الطلب تلقائياً؛ افحص حالة التهيئة قبل المحاولة مجدداً.",request_failed:"فشل الطلب إلى الخادم."};
+  const detail=messages[error.message]||(/^http_\\d+$/.test(error.message)?("استجاب الخادم برمز "+error.message.slice(5)+". راجع سجلات Worker لمعرفة السبب."):("فشل إنشاء الحساب: "+error.message));
+  output.textContent=detail;
   output.className="error";
   console.error("Bootstrap failed:",error.message);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
