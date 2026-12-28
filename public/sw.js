@@ -1,7 +1,23 @@
 /* PWA shell + Firebase background messaging. API and private responses are never cached. */
+/* Register click handling before Firebase imports, as required by the FCM web SDK. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      const existing = clients.find((client) => client.url.startsWith(self.location.origin));
+      if (existing) {
+        existing.navigate(target);
+        return existing.focus();
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});
+
 importScripts(
-  "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
-  "https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"
+  "https://www.gstatic.com/firebasejs/13.0.0/firebase-app-compat.js",
+  "https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging-compat.js"
 );
 
 const CACHE_NAME = "babylon-health-id-shell-v2";
@@ -68,9 +84,9 @@ async function initializeMessaging() {
       if (!firebase.apps.length) firebase.initializeApp(config.firebase);
       const messaging = firebase.messaging();
       messaging.onBackgroundMessage((payload) => {
-        const title = payload.notification?.title || "منصة الهويات الوظيفية";
+        const title = payload.data?.title || payload.notification?.title || "منصة الهويات الوظيفية";
         const options = {
-          body: payload.notification?.body || "لديك تحديث جديد في طلب الباج.",
+          body: payload.data?.body || payload.notification?.body || "لديك تحديث جديد في طلب الباج.",
           icon: "/icons/icon.svg",
           badge: "/icons/icon.svg",
           data: { url: payload.data?.url || "/" },
@@ -109,17 +125,3 @@ self.addEventListener("push", (event) => {
   })());
 });
 
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      const existing = clients.find((client) => client.url.startsWith(self.location.origin));
-      if (existing) {
-        existing.navigate(target);
-        return existing.focus();
-      }
-      return self.clients.openWindow(target);
-    })
-  );
-});
