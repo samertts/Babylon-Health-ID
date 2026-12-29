@@ -236,7 +236,6 @@ async function route(req,env) {
     const username=String(data.username||"").trim();
     const password=String(data.password||"");
     if(username.length<1||username.length>40||password.length>1024) return json({error:"invalid_credentials"},401);
-    if(!await rateLimitAccount(env,username,60)) return json({error:"too_many_attempts"},429);
     if(!await rateLimitFailure(env,username)) return json({error:"too_many_attempts"},429);
     let user,valid=false;
     try {
@@ -251,7 +250,8 @@ async function route(req,env) {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}"),
-        env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(failedAccountKey)
+        env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(failedAccountKey),
+        env.DB.prepare("DELETE FROM sessions WHERE expires_at<?").bind(Math.floor(Date.now()/1000))
       ]);
     } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
@@ -277,7 +277,8 @@ async function route(req,env) {
     const verifyFailureKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
     await env.DB.batch([
       env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires),
-      env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(verifyFailureKey)
+      env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(verifyFailureKey),
+      env.DB.prepare("DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL").bind(Math.floor(Date.now()/1000))
     ]);
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
   }
@@ -381,10 +382,12 @@ async function route(req,env) {
   if(disableUser&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
-    const result=await env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]).run();
-    if(!result.meta.changes) return json({error:"hr_user_not_found"},404);
-    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]).run();
-    await audit(env,user,"hr_account_disabled","user",disableUser[1]);
+    const result=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_disabled","user",disableUser[1],"{}")
+    ]);
+    if(!result[0]?.meta?.changes) return json({error:"hr_user_not_found"},404);
     return json({disabled:true});
   }
   if(path==="/api/admin/users"&&method==="GET") {
