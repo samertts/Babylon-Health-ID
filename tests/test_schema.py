@@ -302,5 +302,24 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertNotIn('await audit(env,user,"badge_printed"', printed)
 
 
+    def test_audit_inserts_are_conditional_on_successful_employee_and_hr_transitions(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        edit = source.split('const employeeEdit=', 1)[1].split('const employeeStatus=', 1)[0]
+        status = source.split('const employeeStatus=', 1)[1].split('const disableUser=', 1)[0]
+        disable = source.split('const disableUser=', 1)[1].split('if(path==="/api/admin/users"', 1)[0]
+        self.assertIn("SELECT ?,?,'employee_updated'", edit)
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)", edit)
+        self.assertIn("SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS", status)
+        self.assertIn("SELECT ?,?,'hr_account_disabled'", disable)
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)", disable)
+
+    def test_state_audit_writes_are_conditional_for_badge_condition_and_design(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        condition = source.split('const conditionMatch=', 1)[1].split('const replacementMatch=', 1)[0]
+        design = source.split('const designApprove=', 1)[1].split('return json({error:"not_found"}', 1)[0]
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed'))", condition)
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_designs WHERE id=? AND approved=1 AND active=1)", design)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
