@@ -539,10 +539,23 @@ async function route(req,env) {
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await boundedFormData(req,3*1024*1024), file=form.get("logo");
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
+    const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
-    await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
-    await audit(env,user,"official_logo_updated","setting","official_logo_key");
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"official_logo_updated","setting","official_logo_key","{}")
+      ]);
+    } catch(e) {
+      try { await deletePrivateFile(env,key); } catch(cleanupError) { console.error("[storage] logo_compensation_failed",cleanupError?.name||"Error"); }
+      throw e;
+    }
+    if(previous?.value&&previous.value!==key) {
+      try { await deletePrivateFile(env,previous.value); }
+      catch(cleanupError) { console.error("[storage] old_logo_cleanup_failed",cleanupError?.name||"Error"); }
+    }
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
@@ -552,9 +565,24 @@ async function route(req,env) {
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
-    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
-    await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
-    await audit(env,user,"badge_design_uploaded","badge_design",id);
+    try { await putPrivateFile(env,backKey,back); }
+    catch(e) {
+      try { await deletePrivateFile(env,frontKey); } catch(cleanupError) { console.error("[storage] design_front_compensation_failed",cleanupError?.name||"Error"); }
+      throw e;
+    }
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"badge_design_uploaded","badge_design",id,"{}")
+      ]);
+    } catch(e) {
+      for(const key of [frontKey,backKey]) {
+        try { await deletePrivateFile(env,key); }
+        catch(cleanupError) { console.error("[storage] design_compensation_failed",cleanupError?.name||"Error"); }
+      }
+      throw e;
+    }
     return json({created:true,id,status:"pending_approval"},201);
   }
   if(path==="/api/admin/designs"&&method==="GET") {
