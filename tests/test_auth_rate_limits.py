@@ -51,6 +51,10 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
         self.assertIn('DELETE FROM sessions WHERE expires_at<?', self.source)
         self.assertIn('DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL', self.source)
 
+    def test_internal_exception_details_are_never_returned_to_clients(self):
+        self.assertNotIn("env.DEBUG_ERRORS", self.source)
+        self.assertIn('error:"service_temporarily_unavailable"', self.source)
+
     def test_rate_limit_keys_are_hmac_derived(self):
         self.assertIn('hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER)', self.source)
         self.assertIn('hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER)', self.source)
