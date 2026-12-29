@@ -107,7 +107,7 @@ async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
   const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
-  if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
+  if(!row||!row.active||row.expires_at<=Math.floor(Date.now()/1000)) return null;
   return row;
 }
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
@@ -270,8 +270,10 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}")
       ]);
-      await clearFailureLimits(env,req,username,"login");
     } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
+    // Counter cleanup is best-effort: it must never strand a valid session without returning its cookie.
+    try { await clearFailureLimits(env,req,username,"login"); }
+    catch(e) { console.error("[auth] failure_counter_cleanup_failed",e?.name||"Error"); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
   }
   if(path==="/api/auth/logout"&&method==="POST") {
@@ -293,7 +295,8 @@ async function route(req,env) {
       if(!await rateLimitIdentityFailure(env,req,national,name)) return json({error:"too_many_failed_attempts"},429);
       return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
     }
-    await clearEmployeeFailureLimit(env,req,national,name);
+    try { await clearEmployeeFailureLimit(env,req,national,name); }
+    catch(e) { console.error("[employee] failure_counter_cleanup_failed",e?.name||"Error"); }
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     await env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires).run();
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
