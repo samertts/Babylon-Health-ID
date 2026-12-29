@@ -33,7 +33,7 @@ async function api(path,options={}) {
   const data=contentType.includes("application/json")
    ? await r.json().catch(()=>({error:"invalid_json_response"}))
    : {error:"non_json_response"};
-  if(!r.ok) throw new Error(data.error||("http_"+r.status));
+  if(!r.ok){const failure=new Error(data.error||("http_"+r.status));failure.requestId=data.request_id||null;throw failure;}
   if(!contentType.includes("application/json")) throw new Error("non_json_response");
   return data;
  } catch(error) {
@@ -211,7 +211,8 @@ $("#bootstrapAdmin").onclick=async()=>{
    invalid_json_response:"أعاد الخادم استجابة JSON غير مكتملة."
   };
   const detail=messages[error.message]||(/^http_\d+$/.test(error.message)?("استجاب الخادم برمز "+error.message.slice(5)+". راجع سجلات Worker لمعرفة السبب."):("فشل إنشاء الحساب: "+error.message));
-  output.textContent=detail;output.className="error";msg(detail);
+  const trace=error.requestId?" رقم التتبع: "+error.requestId:"";
+  output.textContent=detail+trace;output.className="error";msg(detail+trace);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
