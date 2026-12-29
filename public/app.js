@@ -91,7 +91,13 @@ $("#bootstrapAdmin").onclick=async()=>{
    identity_verification_not_configured:"لم يتم إعداد NATIONAL_ID_PEPPER في بيئة Worker الحالية. لا يمكن إنشاء المسؤول قبل إعداده لأن تسجيل الدخول يعتمد عليه.",
    private_storage_not_configured:"ربط التخزين الخاص BABYLON_HEALTH_FILES غير متاح في بيئة Worker الحالية.",
    invalid_admin_fields:"رفض الخادم بيانات المسؤول؛ راجع اسم المستخدم والاسم الظاهر وكلمة المرور (400).",
-   bootstrap_already_used:"سبق إنشاء مستخدم في قاعدة البيانات؛ لا يمكن استخدام التهيئة الأولى مجدداً (409)."
+   bootstrap_already_used:"سبق إنشاء مستخدم في قاعدة البيانات؛ لا يمكن استخدام التهيئة الأولى مجدداً (409).",
+   too_many_attempts:"تم إيقاف المحاولات مؤقتاً بسبب كثرتها. انتظر 10 دقائق قبل إعادة المحاولة.",
+   bootstrap_database_check_failed:"تعذر فحص قاعدة البيانات أثناء التهيئة. راجع سجلات Worker.",
+   bootstrap_password_hash_failed:"تعذر إنشاء تجزئة كلمة المرور داخل Worker. راجع سجلات Worker.",
+   bootstrap_account_write_failed:"فشل حفظ حساب المسؤول في قاعدة البيانات. لم يتم تأكيد إنشاء الحساب؛ راجع سجلات Worker.",
+   bootstrap_recovery_check_failed:"تعذر التحقق من نتيجة محاولة الإنشاء. لا تعاود المحاولة حتى مراجعة قاعدة البيانات.",
+   bootstrap_conflict:"حدث تعارض أثناء إنشاء الحساب. تحقق من حالة التهيئة قبل إعادة المحاولة."
   };
   msg(detail[e.message]||("فشلت التهيئة: "+e.message+" — أعد المحاولة بعد مراجعة تفاصيل الخطأ."));
  }finally{btn.disabled=false;btn.textContent="إنشاء مسؤول النظام الأول";}
