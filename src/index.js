@@ -196,7 +196,7 @@ const REQUIRED_DATABASE_COLUMNS={
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token"];
+const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
   try {
@@ -212,7 +212,8 @@ async function databaseReadiness(env) {
       const columns=new Set((info.results||[]).map(row=>row.name));
       if(!requiredColumns.every(name=>columns.has(name))) return {database,schemaReady:false};
     }
-    const indexRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN (?,?,?)")
+    const indexPlaceholders=REQUIRED_DATABASE_INDEXES.map(() => "?").join(",");
+    const indexRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ("+indexPlaceholders+")")
       .bind(...REQUIRED_DATABASE_INDEXES).all();
     const indexes=new Set((indexRows.results||[]).map(row=>row.name));
     schemaReady=REQUIRED_DATABASE_INDEXES.every(name=>indexes.has(name));
