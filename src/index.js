@@ -101,6 +101,18 @@ async function rateLimit(env,req,scope="auth") {
     RETURNING attempts`).bind(ipHash,now,window,window).first();
   return !!row&&row.attempts<=10;
 }
+
+async function rateLimitAccount(env,username) {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
+  const key=await hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER);
+  const now=Math.floor(Date.now()/1000), window=600;
+  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
+      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
+    RETURNING attempts`).bind(key,now,window,window).first();
+  return !!row&&row.attempts<=10;
+}
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
@@ -180,11 +192,23 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"login")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(String(data.username||"")).first();
-    if(!user||String(data.password||"").length>1024||!safeEqual(await passwordHash(String(data.password||""),user.password_salt),user.password_hash)) return json({error:"invalid_credentials"},401);
+    const username=String(data.username||"").trim();
+    const password=String(data.password||"");
+    if(username.length<1||username.length>40||password.length>1024) return json({error:"invalid_credentials"},401);
+    if(!await rateLimitAccount(env,username)) return json({error:"too_many_attempts"},429);
+    let user,valid=false;
+    try {
+      user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(username).first();
+      if(user) valid=safeEqual(await passwordHash(password,user.password_salt),user.password_hash);
+    } catch(e) { console.error("[auth] login_verification_failed",e?.name||"Error"); return json({error:"authentication_temporarily_unavailable"},503); }
+    if(!user||!valid) return json({error:"invalid_credentials"},401);
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
-    await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires).run();
-    await audit(env,{id:user.id},"login","user",user.id);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}")
+      ]);
+    } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
   }
   if(path==="/api/auth/logout"&&method==="POST") {
@@ -257,12 +281,23 @@ async function route(req,env) {
 
   if(path==="/api/admin/users"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(data.username||"")||String(data.password||"").length<14||String(data.password||"").length>256||String(data.display_name||"").length<3||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
-    const id=crypto.randomUUID(),salt=randomToken(),hash=await passwordHash(data.password,salt);
-    try { await env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,data.username,data.display_name,hash,salt).run(); }
-    catch { return json({error:"username_already_exists"},409); }
-    await audit(env,user,"hr_account_created","user",id);
+    const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
+    const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    const id=crypto.randomUUID(),salt=randomToken();
+    let hash;
+    try { hash=await passwordHash(password,salt); }
+    catch(e) { console.error("[admin] hr_password_hash_failed",e?.name||"Error"); return json({error:"account_creation_temporarily_unavailable"},503); }
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}")
+      ]);
+    } catch(e) {
+      console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"username_already_exists"},409);
+      return json({error:"account_creation_temporarily_unavailable"},503);
+    }
     return json({created:true,id},201);
   }
 
