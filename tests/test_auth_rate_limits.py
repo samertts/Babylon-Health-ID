@@ -1,0 +1,35 @@
+from pathlib import Path
+import unittest
+
+
+class AuthenticationRateLimitContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = Path("src/index.js").read_text(encoding="utf-8")
+
+    def test_normal_request_throttle_is_separate_from_failed_attempts(self):
+        self.assertIn('async function rateLimit(env,req,scope="auth",limit=60)', self.source)
+        self.assertIn('async function rateLimitFailure(env,req,username,scope)', self.source)
+        self.assertIn('incrementRateLimit(env,ipKey,10)', self.source)
+
+    def test_successful_login_clears_only_failed_attempt_counters(self):
+        self.assertIn('ipRateLimitKey(env,req,"login|failed")', self.source)
+        self.assertIn('accountRateLimitKey(env,"failed|"+username)', self.source)
+        self.assertIn('DELETE FROM login_attempts WHERE ip_hash IN (?,?)', self.source)
+
+    def test_successful_employee_verification_clears_failed_ip_counter(self):
+        self.assertIn('ipRateLimitKey(env,req,"employee_verify|failed")', self.source)
+
+    def test_failed_login_increments_ip_and_account_buckets(self):
+        self.assertIn('rateLimitFailure(env,req,username,"login")', self.source)
+
+    def test_employee_failures_are_not_globally_account_locked(self):
+        self.assertIn('rateLimitFailure(env,req,null,"employee_verify")', self.source)
+
+    def test_rate_limit_keys_are_hmac_derived(self):
+        self.assertIn('hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER)', self.source)
+        self.assertIn('hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER)', self.source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
