@@ -41,6 +41,11 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
         self.assertIn("boundedFormData(req,11*1024*1024)", self.source)
         self.assertNotIn("req.formData()", self.source)
 
+    def test_successful_authentication_does_not_depend_on_counter_cleanup(self):
+        self.assertIn("// Counter cleanup is best-effort", self.source)
+        self.assertIn('failure_counter_cleanup_failed', self.source)
+        self.assertIn('session_creation_failed', self.source)
+
     def test_hr_account_disable_revokes_sessions_and_audits_atomically(self):
         self.assertIn('DELETE FROM sessions WHERE user_id=?', self.source)
         self.assertIn('"hr_account_disabled"', self.source)
