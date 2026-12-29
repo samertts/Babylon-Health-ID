@@ -409,8 +409,9 @@ async function route(req,env) {
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
-          "AND EXISTS (SELECT 1 FROM employees e WHERE e.id=verification_tokens.employee_id AND e.active=1)"
-        ).bind(tokenHash,now),
+          "AND EXISTS (SELECT 1 FROM employees e WHERE e.id=verification_tokens.employee_id AND e.active=1) " +
+          "AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.employee_id=verification_tokens.employee_id)"
+        ).bind(tokenHash,now,requestId),
         env.DB.prepare(
           "UPDATE employees SET phone_number=?,updated_at=CURRENT_TIMESTAMP " +
           "WHERE id=? AND active=1 AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.employee_id=employees.id)"
