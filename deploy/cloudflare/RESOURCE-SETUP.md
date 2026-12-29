@@ -23,7 +23,9 @@
 - موارد الجذر في `wrangler.toml` مخصصة للإنتاج: D1 باسم `babylon-health-id-db` وKV الإنتاج.
 - موارد `env.preview` مخصصة للمعاينة: D1 باسم `babylon-health-id-staging` وKV منفصل.
 - لا تنسخ معرّفات Preview إلى موارد الجذر. ولا تستخدم قاعدة الإنتاج لاختبارات Preview.
-- تأكد من أن GitHub/Cloudflare Preview deploy يستخدم بيئة `preview`، وأن Production deploy يستخدم الجذر فقط.
+- إعداد `[[previews.*]]` يخص أمر Wrangler Preview التقليدي. إعداد `env.preview` يخص بيئة النشر المسماة التي نستعملها عبر `wrangler deploy --env preview`.
+- أمر Cloudflare الحالي في المشروع يجب أن يكون `npx wrangler deploy --env preview`، وليس `npx wrangler preview`. لا تستخدم أمر `wrangler preview` التجريبي في Build command.
+- موارد `previews` و`env.preview` تشير إلى D1 staging وKV staging نفسيهما، ولا تشير إلى موارد Production.
 - يختبر `tests/test_worker_binding_isolation.py` أن معرفات D1 وKV مختلفة بين البيئتين.
 
 ## 3. تطبيق مخطط D1 بأمان
