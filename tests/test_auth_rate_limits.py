@@ -58,7 +58,7 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
         self.assertIn('async scheduled(_event,env,ctx)', self.source)
 
     def test_employee_mutations_and_audit_events_are_atomic(self):
-        self.assertIn('"employee_created","employee","id,JSON.stringify({employee_number:employeeNo})', self.source)
+        self.assertIn('"employee_created","employee",id,JSON.stringify({employee_number:employeeNo})', self.source)
         self.assertIn('"employee_updated","employee",employeeEdit[1]', self.source)
         self.assertIn('"employee_reactivated":"employee_deactivated"', self.source)
         self.assertIn('env.DB.batch([', self.source)
