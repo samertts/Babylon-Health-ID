@@ -553,7 +553,7 @@ async function route(req,env) {
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
-    if(!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition))
+    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<new Date().toISOString().slice(0,10))
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
       "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
@@ -568,7 +568,8 @@ async function route(req,env) {
         "FROM badge_requests original WHERE original.id=? AND original.status IN ('approved','printed') " +
         "AND original.badge_condition IN ('damaged','lost') " +
         "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
-        "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending')"
+        "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending') " +
+        "AND original.valid_until>=date('now') AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
       ).bind(newRequestId,reason,original.id).run();
       if(!result.meta.changes) {
         const pending=await env.DB.prepare(
@@ -602,9 +603,11 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
-      "SELECT employee_id,replacement_of_request_id,replacement_reason FROM badge_requests WHERE id=? AND status='pending'"
+      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active " +
+      "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=? AND r.status='pending'"
     ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
+    if(data.status==="approved"&&!target.employee_active) return json({error:"employee_inactive"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
     if(data.status==="approved"&&target.replacement_of_request_id) {
@@ -619,13 +622,15 @@ async function route(req,env) {
           "condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND badge_condition IN ('damaged','lost') " +
           "AND status IN ('approved','printed') AND EXISTS (" +
           "SELECT 1 FROM badge_requests r WHERE r.id=? AND r.status='pending' " +
-          "AND r.replacement_of_request_id=badge_requests.id)"
+          "AND r.replacement_of_request_id=badge_requests.id) AND EXISTS (" +
+          "SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1)"
         ).bind(("تم اعتماد طلب الاستبدال: "+(target.replacement_reason||"")).slice(0,500),original.id,review[1]),
         env.DB.prepare(
           "UPDATE badge_requests SET status='approved',badge_number=?,valid_until='2027-12-31'," +
           "reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending' " +
           "AND EXISTS (SELECT 1 FROM badge_requests old WHERE old.id=badge_requests.replacement_of_request_id " +
-          "AND old.badge_condition='replaced')"
+          "AND old.badge_condition='replaced') AND EXISTS (" +
+          "SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1)"
         ).bind(badgeNumber,user.id,note,review[1])
       ]);
       if(!results[0]?.meta?.changes||!results[1]?.meta?.changes)
@@ -633,8 +638,9 @@ async function route(req,env) {
     } else {
       const result=await env.DB.prepare(
         "UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until='2027-12-31'," +
-        "reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'"
-      ).bind(data.status,badgeNumber,user.id,note,review[1]).run();
+        "reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending' " +
+        "AND (?='rejected' OR EXISTS (SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1))"
+      ).bind(data.status,badgeNumber,user.id,note,review[1],data.status).run();
       if(!result.meta.changes) return json({error:"request_not_pending"},409);
     }
     await audit(env,user,"badge_request_"+data.status,"badge_request",review[1],{
