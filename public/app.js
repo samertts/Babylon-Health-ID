@@ -203,6 +203,8 @@ $("#bootstrapAdmin").onclick=async()=>{
 
    invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",
    server_not_configured:"إعداد BOOTSTRAP_SECRET غير موجود أو أقصر من 32 حرفاً في Worker الحالي.",
+   identity_verification_not_configured:"لم يتم إعداد NATIONAL_ID_PEPPER في بيئة Worker الحالية. لا يمكن إنشاء المسؤول قبل إعداده لأن تسجيل الدخول يعتمد عليه.",
+   private_storage_not_configured:"ربط التخزين الخاص BABYLON_HEALTH_FILES غير متاح في بيئة Worker الحالية.",
    database_schema_not_ready:"قاعدة D1 غير مهيأة بالكامل. طبّق جميع ملفات migrations بالترتيب ثم أعد تحميل الصفحة.",
    origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",
    network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",
