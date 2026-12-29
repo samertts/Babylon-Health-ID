@@ -167,6 +167,11 @@ class InitialMigrationTests(unittest.TestCase):
                 "VALUES('active-r2','active-e1','portrait-2','pending')"
             )
 
+    def test_runtime_readiness_requires_integrity_triggers(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("trg_badge_request_no_existing_active_badge", source)
+        self.assertIn("trg_badge_approval_no_duplicate_active_badge", source)
+
     def test_badge_number_lookup_supports_legacy_and_stronger_ids(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn("BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})", source)
