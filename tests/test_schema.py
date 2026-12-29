@@ -167,6 +167,18 @@ class InitialMigrationTests(unittest.TestCase):
                 "VALUES('active-r2','active-e1','portrait-2','pending')"
             )
 
+    def test_login_has_account_level_rate_limit_and_atomic_audit(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("async function rateLimitAccount(env,username)", source)
+        self.assertIn("session_transaction_failed", source)
+        self.assertIn("authentication_temporarily_unavailable", source)
+
+    def test_hr_account_creation_is_atomic_with_audit(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("hr_account_transaction_failed", source)
+        self.assertIn("account_creation_temporarily_unavailable", source)
+        self.assertIn("hr_account_created", source)
+
     def test_runtime_readiness_requires_integrity_triggers(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn("trg_badge_request_no_existing_active_badge", source)
