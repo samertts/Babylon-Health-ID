@@ -236,15 +236,14 @@ async function route(req,env) {
     const password=String(data.password||"");
     if(username.length<1||username.length>40||password.length>1024) return json({error:"invalid_credentials"},401);
     if(!await rateLimitAccount(env,username,60)) return json({error:"too_many_attempts"},429);
+    if(!await rateLimitFailure(env,req,username,"login")) return json({error:"too_many_attempts"},429);
     let user,valid=false;
     try {
       user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(username).first();
-      if(user) valid=safeEqual(await passwordHash(password,user.password_salt),user.password_hash);
+      const candidateHash=await passwordHash(password,user?.password_salt||"invalid-account-salt");
+      valid=!!user&&safeEqual(candidateHash,user.password_hash);
     } catch(e) { console.error("[auth] login_verification_failed",e?.name||"Error"); return json({error:"authentication_temporarily_unavailable"},503); }
-    if(!user||!valid) {
-      if(!await rateLimitFailure(env,req,username,"login")) return json({error:"too_many_attempts"},429);
-      return json({error:"invalid_credentials"},401);
-    }
+    if(!user||!valid) return json({error:"invalid_credentials"},401);
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
     try {
       const [failedIpKey,failedAccountKey]=await Promise.all([ipRateLimitKey(env,req,"login|failed"),accountRateLimitKey(env,"failed|"+username)]);
@@ -269,12 +268,10 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
+    if(!await rateLimitFailure(env,req,null,"employee_verify")) return json({error:"too_many_attempts"},429);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
-    if(!employee) {
-      if(!await rateLimitFailure(env,req,null,"employee_verify")) return json({error:"too_many_attempts"},429);
-      return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
-    }
+    if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     const verifyFailureKey=await ipRateLimitKey(env,req,"employee_verify|failed");
     await env.DB.batch([
