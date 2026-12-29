@@ -23,8 +23,12 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def test_successful_employee_verification_clears_failed_ip_counter(self):
         self.assertIn('ipRateLimitKey(env,req,"employee_verify|failed")', self.source)
 
-    def test_failed_login_increments_ip_and_account_buckets(self):
-        self.assertIn('rateLimitFailure(env,req,username,"login")', self.source)
+    def test_login_throttle_runs_before_password_hash_and_equalizes_unknown_users(self):
+        self.assertIn('if(!await rateLimitFailure(env,req,username,"login"))', self.source)
+        self.assertIn('passwordHash(password,user?.password_salt||"invalid-account-salt")', self.source)
+
+    def test_employee_throttle_runs_before_identity_lookup(self):
+        self.assertIn('if(!await rateLimitFailure(env,req,null,"employee_verify"))', self.source)
 
     def test_employee_failures_are_not_globally_account_locked(self):
         self.assertIn('rateLimitFailure(env,req,null,"employee_verify")', self.source)
