@@ -587,11 +587,19 @@ async function route(req,env) {
     if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields_or_phone"},400);
     try {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
-      const result=await env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),phone,employeeEdit[1]).run();
-      if(!result.meta.changes) return json({error:"employee_not_found"},404);
-    } catch { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_updated","employee",employeeEdit[1],{employee_number:employeeNo});
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),phone,employeeEdit[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}))
+      ]);
+      if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+    } catch(e) {
+      const message=String(e?.message||"");
+      if(/unique|constraint|foreign key/i.test(message)) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      console.error("employee_update_transaction_failed",{error_name:e?.name||"Error"});
+      return json({error:"employee_update_temporarily_unavailable"},503);
+    }
     return json({updated:true});
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
@@ -599,20 +607,26 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const result=await env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]).run();
-    if(!result.meta.changes) return json({error:"employee_not_found"},404);
-    if(!data.active) await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=?").bind(employeeStatus[1]).run();
-    await audit(env,user,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1]);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
+      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=?").bind(employeeStatus[1])]:[]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],"{}")
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
-    const result=await env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]).run();
-    if(!result.meta.changes) return json({error:"hr_user_not_found"},404);
-    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]).run();
-    await audit(env,user,"hr_account_disabled","user",disableUser[1]);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"hr_account_disabled","user",disableUser[1],"{}")
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"hr_user_not_found"},404);
     return json({disabled:true});
   }
   if(path==="/api/admin/users"&&method==="GET") {
@@ -634,9 +648,13 @@ async function route(req,env) {
     if(!current) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
-    const result=await env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')").bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]).run();
-    if(!result.meta.changes) return json({error:"badge_condition_not_updated"},409);
-    await audit(env,user,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],{reason:String(data.note).trim().slice(0,200)});
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')")
+        .bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}))
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
     return json({updated:true,condition:data.condition});
   }
   const replacementMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/replace$/i);
@@ -921,11 +939,13 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id FROM badge_designs WHERE id=?").bind(designApprove[1]).first();
     if(!target) return json({error:"design_not_found"},404);
-    await env.DB.batch([
+    const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
-      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1])
+      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"badge_design_approved","badge_design",designApprove[1],"{}")
     ]);
-    await audit(env,user,"badge_design_approved","badge_design",designApprove[1]);
+    if(!results[1]?.meta?.changes) return json({error:"design_not_found"},404);
     return json({approved:true});
   }
 
