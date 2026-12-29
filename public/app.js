@@ -14,7 +14,7 @@ async function refreshAuth(){
   $("#bootstrapPanel").hidden=!(setup.bootstrap_available||!setup.database_schema_ready);
   if(setup.bootstrap_available||!setup.database_schema_ready){
    const missing=[];
-   if(!setup.database_schema_ready)missing.push("قاعدة D1 غير مهيأة أو لم تُطبّق عليها ترحيلات الجداول؛ لا يمكن إنشاء المسؤول قبل تهيئة المخطط.");
+   if(!setup.database_schema_ready)missing.push("مخطط D1 أو الفهارس التشغيلية غير مكتملة؛ طبّق جميع ملفات الترحيل قبل إنشاء المسؤول.");
    if(!setup.bootstrap_configured)missing.push("BOOTSTRAP_SECRET غير متاح في بيئة Worker الحالية؛ احفظ السر ثم نفّذ Deploy.");
    if(!setup.identity_verification_configured)missing.push("NATIONAL_ID_PEPPER غير مضبوط؛ يلزم قبل التحقق من الموظفين.");
    if(!setup.private_storage_configured)missing.push("ربط التخزين BABYLON_HEALTH_FILES غير متاح.");
@@ -144,3 +144,8 @@ async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRow
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 refreshAuth();
+
+// Cache only the public application shell. API requests and personal data are never stored offline.
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+ navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

@@ -115,6 +115,22 @@ async function audit(env,user,action,type,id,details={}) {
   await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
+const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
+const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status"];
+async function schemaReadiness(env) {
+  try {
+    const [tables,indexes]=await Promise.all([
+      env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
+      env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index'").all()
+    ]);
+    const tableNames=new Set((tables.results||[]).map(row=>row.name));
+    const indexNames=new Set((indexes.results||[]).map(row=>row.name));
+    return {
+      tables_ready:REQUIRED_TABLES.every(name=>tableNames.has(name)),
+      indexes_ready:REQUIRED_INDEXES.every(name=>indexNames.has(name))
+    };
+  } catch { return {tables_ready:false,indexes_ready:false}; }
+}
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
@@ -176,17 +192,13 @@ async function clearEmployeeFailureLimit(env,req,national,name) {
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
-    let database=false, schemaReady=false;
-    try {
-      await env.DB.prepare("SELECT 1 AS ok").first();
-      database=true;
-      const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts')").all();
-      const names=new Set((tables.results||[]).map(row=>row.name));
-      schemaReady=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"].every(name=>names.has(name));
-    } catch {}
+    let database=false;
+    try { await env.DB.prepare("SELECT 1 AS ok").first(); database=true; } catch {}
+    const schema=database?await schemaReadiness(env):{tables_ready:false,indexes_ready:false};
     const privateStorage=!!env.BABYLON_HEALTH_FILES;
+    const schemaReady=schema.tables_ready&&schema.indexes_ready;
     const ready=database&&schemaReady&&privateStorage;
-    return json({status:ready?"ok":"degraded",service:"babylon-health-id",database,database_schema_ready:schemaReady,private_storage:privateStorage,storage:"Cloudflare KV",mode:ready?"ready":"setup_required"},ready?200:503);
+    return json({status:ready?"ok":"degraded",service:"babylon-health-id",database,database_tables_ready:schema.tables_ready,database_indexes_ready:schema.indexes_ready,database_schema_ready:schemaReady,private_storage:privateStorage,storage:"Cloudflare KV",mode:ready?"ready":"setup_required"},ready?200:503);
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -194,15 +206,14 @@ async function route(req,env) {
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
   if(path==="/api/setup/status"&&method==="GET") {
-    let count, schemaReady=false;
-    try {
-      const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts')").all();
-      const names=new Set((tables.results||[]).map(row=>row.name));
-      schemaReady=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"].every(name=>names.has(name));
-      if(schemaReady) count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    } catch {}
+    const schema=await schemaReadiness(env);
+    const schemaReady=schema.tables_ready&&schema.indexes_ready;
+    let count;
+    try { if(schemaReady) count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); } catch {}
     return json({
       bootstrap_available:schemaReady&&!!count&&count.n===0,
+      database_tables_ready:schema.tables_ready,
+      database_indexes_ready:schema.indexes_ready,
       database_schema_ready:schemaReady,
       bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
       identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,

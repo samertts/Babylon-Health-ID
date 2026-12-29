@@ -57,6 +57,13 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
         self.assertIn('DELETE FROM login_attempts WHERE window_started<?', self.source)
         self.assertIn('async scheduled(_event,env,ctx)', self.source)
 
+    def test_readiness_requires_operational_indexes_before_bootstrap(self):
+        self.assertIn("async function schemaReadiness(env)", self.source)
+        self.assertIn('"idx_login_attempts_window"', self.source)
+        self.assertIn('"idx_audit_actor_created"', self.source)
+        self.assertIn('"idx_badge_requests_employee_status"', self.source)
+        self.assertIn("database_indexes_ready:schema.indexes_ready", self.source)
+
     def test_internal_exception_details_are_never_returned_to_clients(self):
         self.assertNotIn("env.DEBUG_ERRORS", self.source)
         self.assertIn('error:"service_temporarily_unavailable"', self.source)
