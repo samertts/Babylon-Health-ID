@@ -42,6 +42,15 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
         self.assertIn("boundedFormData(req,3*1024*1024)", self.source)
         self.assertIn("boundedFormData(req,11*1024*1024)", self.source)
 
+    def test_hr_account_disable_revokes_sessions_and_audits_atomically(self):
+        self.assertIn('await env.DB.batch([', self.source)
+        self.assertIn('DELETE FROM sessions WHERE user_id=?', self.source)
+        self.assertIn('"hr_account_disabled"', self.source)
+
+    def test_expired_sessions_and_verification_tokens_are_cleaned(self):
+        self.assertIn('DELETE FROM sessions WHERE expires_at<?', self.source)
+        self.assertIn('DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL', self.source)
+
     def test_rate_limit_keys_are_hmac_derived(self):
         self.assertIn('hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER)', self.source)
         self.assertIn('hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER)', self.source)
