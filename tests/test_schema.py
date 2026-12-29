@@ -136,6 +136,41 @@ class InitialMigrationTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_condition) VALUES('r1','e1','p1','approved','unknown')")
 
+    def test_one_pending_request_per_employee_is_enforced(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('pending-e1','300','Pending Employee','pendingemployee','pending-hash')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status) "
+            "VALUES('pending-r1','pending-e1','portrait-1','pending')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status) "
+                "VALUES('pending-r2','pending-e1','portrait-2','pending')"
+            )
+
+    def test_active_badge_prevents_duplicate_request(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('active-e1','301','Active Employee','activeemployee','active-hash')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,valid_until) "
+            "VALUES('active-r1','active-e1','portrait-1','printed','BHID-2027-ABCDEF1234567890ABCD','2027-12-31')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status) "
+                "VALUES('active-r2','active-e1','portrait-2','pending')"
+            )
+
+    def test_badge_number_lookup_supports_legacy_and_stronger_ids(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})", source)
+        self.assertIn("slice(0,20).toUpperCase()", source)
+
     def test_only_one_system_admin_is_allowed(self):
         self.db.execute(
             "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
