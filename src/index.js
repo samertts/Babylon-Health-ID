@@ -72,7 +72,39 @@ async function deletePrivateFile(env,key) {
   if(env.BABYLON_HEALTH_FILES) await env.BABYLON_HEALTH_FILES.delete(key);
 }
 
-async function bodyJson(req) { try{return await req.json();}catch{return null;} }
+async function readBoundedBody(req,maxBytes) {
+  const declared=Number(req.headers.get("Content-Length")||0);
+  if(declared>maxBytes||!req.body) return null;
+  const reader=req.body.getReader(),chunks=[];
+  let total=0;
+  try {
+    while(true) {
+      const part=await reader.read();
+      if(part.done) break;
+      total+=part.value.byteLength;
+      if(total>maxBytes) { await reader.cancel(); return null; }
+      chunks.push(part.value);
+    }
+  } catch { return null; }
+  const bytes=new Uint8Array(total);
+  let offset=0;
+  for(const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.byteLength; }
+  return bytes;
+}
+async function bodyJson(req,maxBytes=64*1024) {
+  const bytes=await readBoundedBody(req,maxBytes);
+  if(!bytes) return null;
+  try { return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)); }
+  catch { return null; }
+}
+async function boundedFormData(req,maxBytes) {
+  const bytes=await readBoundedBody(req,maxBytes);
+  if(!bytes) return null;
+  try {
+    const copy=new Request(req.url,{method:req.method,headers:req.headers,body:bytes});
+    return await copy.formData();
+  } catch { return null; }
+}
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
@@ -264,10 +296,10 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
-    const requestLength=Number(req.headers.get("Content-Length")||0);
-    if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
+    const form=await boundedFormData(req,6*1024*1024);
+    if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
+    const token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
@@ -477,7 +509,9 @@ async function route(req,env) {
   if(path==="/api/admin/logo"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), file=form.get("logo");
+    const form=await boundedFormData(req,3*1024*1024);
+    if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
+    const file=form.get("logo");
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
@@ -488,7 +522,9 @@ async function route(req,env) {
   if(path==="/api/admin/designs"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
+    const form=await boundedFormData(req,11*1024*1024);
+    if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
+    const name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
