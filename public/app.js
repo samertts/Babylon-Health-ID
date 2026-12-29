@@ -53,10 +53,11 @@ async function refreshAuth(){
    const missing=[];
    if(!setup.database_schema_ready)missing.push("قاعدة D1 غير مهيأة أو لم تُطبّق عليها ترحيلات الجداول؛ لا يمكن إنشاء المسؤول قبل تهيئة المخطط.");
    if(!setup.bootstrap_configured)missing.push("BOOTSTRAP_SECRET غير متاح في بيئة Worker الحالية؛ احفظ السر ثم نفّذ Deploy.");
-   if(!setup.identity_verification_configured)missing.push("NATIONAL_ID_PEPPER غير مضبوط؛ يلزم قبل التحقق من الموظفين.");
-   if(!setup.private_storage_configured)missing.push("ربط التخزين BABYLON_HEALTH_FILES غير متاح.");
-   $("#bootstrapReadiness").textContent=missing.length?missing.join(" "):"موارد التهيئة الأساسية متاحة. يمكنك إنشاء مسؤول النظام.";
-   $("#bootstrapReadiness").className=missing.length?"error":"ok";
+   const optional=[];
+   if(!setup.identity_verification_configured)optional.push("بعد إنشاء المسؤول، أضف NATIONAL_ID_PEPPER لتفعيل مطابقة هوية الموظفين.");
+   if(!setup.private_storage_configured)optional.push("اربط BABYLON_HEALTH_FILES قبل رفع الصور والتصاميم.");
+   $("#bootstrapReadiness").textContent=missing.length?missing.join(" "):"يمكن إنشاء مسؤول النظام الآن. "+optional.join(" ");
+   $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
  try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
@@ -197,14 +198,14 @@ $("#bootstrapAdmin").onclick=async()=>{
   await refreshAuth();
  }catch(error){
   const messages={
-   unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر BOOTSTRAP_SECRET المحفوظ في بيئة Production، وليس Preview.",
+   unauthorized:"سر التهيئة لا يطابق BOOTSTRAP_SECRET في بيئة Worker الحالية. يجب أن يتطابق السر مع البيئة التي فتحتها: Preview أو Production.",
    bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",
    bootstrap_failed:"تعذر إكمال معاملة إنشاء المسؤول في قاعدة البيانات. لم نعد المحاولة تلقائياً؛ راجع سجل Worker باستخدام رقم التتبع الظاهر.",
 
    invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",
    server_not_configured:"إعداد BOOTSTRAP_SECRET غير موجود أو أقصر من 32 حرفاً في Worker الحالي.",
-   identity_verification_not_configured:"لم يتم إعداد NATIONAL_ID_PEPPER في بيئة Worker الحالية. لا يمكن إنشاء المسؤول قبل إعداده لأن تسجيل الدخول يعتمد عليه.",
-   private_storage_not_configured:"ربط التخزين الخاص BABYLON_HEALTH_FILES غير متاح في بيئة Worker الحالية.",
+   identity_verification_not_configured:"لم يتم إعداد NATIONAL_ID_PEPPER. يلزم هذا السر لمطابقة هوية الموظفين، وليس لإنشاء مسؤول النظام أو تسجيل دخوله.",
+   private_storage_not_configured:"ربط BABYLON_HEALTH_FILES مطلوب لرفع الصور والتصاميم، وليس لإنشاء مسؤول النظام.",
    database_schema_not_ready:"قاعدة D1 غير مهيأة بالكامل. طبّق جميع ملفات migrations بالترتيب ثم أعد تحميل الصفحة.",
    origin_not_allowed:"رفض الخادم مصدر الطلب. أعد فتح المنصة من عنوانها الرسمي.",
    network_error:"تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.",
