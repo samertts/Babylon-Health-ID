@@ -2,62 +2,67 @@ from pathlib import Path
 import unittest
 
 
-class AuthenticationRateLimitContractTests(unittest.TestCase):
+class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = Path("src/index.js").read_text(encoding="utf-8")
 
-    def test_no_separate_successful_request_account_lockout_exists(self):
-        self.assertNotIn("async function rateLimitAccount", self.source)
-
-    def test_normal_request_throttle_is_separate_from_failed_attempts(self):
+    def test_request_throttle_is_not_a_failed_login_counter(self):
         self.assertIn('async function rateLimit(env,req,scope="auth",limit=60)', self.source)
-        self.assertIn('async function rateLimitFailure(env,req,username,scope)', self.source)
-        self.assertIn('incrementRateLimit(env,ipKey,10)', self.source)
+        self.assertIn("return incrementRateLimit(env,ipKey,limit)", self.source)
+        self.assertIn("async function incrementRateLimit(env,key,limit,windowSeconds=600)", self.source)
 
-    def test_successful_login_clears_only_failed_attempt_counters(self):
+    def test_failed_attempts_are_separate_and_cleared_after_success(self):
+        self.assertIn("async function rateLimitFailure(env,req,username,scope)", self.source)
         self.assertIn('accountRateLimitKey(env,"failed|"+username)', self.source)
+        self.assertIn('async function clearFailureLimits(env,req,username,scope)', self.source)
         self.assertIn('DELETE FROM login_attempts WHERE ip_hash=?', self.source)
 
-    def test_successful_employee_verification_clears_failed_ip_counter(self):
+    def test_account_failures_are_partitioned_by_source_ip(self):
+        self.assertIn('accountBase+"|"+requestIp(req)', self.source)
+        self.assertIn("prevent attackers locking out an account globally", self.source)
+
+    def test_employee_verification_uses_identity_specific_failure_key(self):
+        self.assertIn("async function rateLimitIdentityFailure(env,req,national,name)", self.source)
         self.assertIn('hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER)', self.source)
+        self.assertIn("async function clearEmployeeFailureLimit(env,req,national,name)", self.source)
+        self.assertIn("incrementRateLimit(env,ipKey,10)", self.source)
 
-    def test_login_throttle_runs_before_password_hash_and_equalizes_unknown_users(self):
-        self.assertIn('if(!await rateLimitFailure(env,username))', self.source)
+    def test_login_equalizes_unknown_account_password_work(self):
         self.assertIn('passwordHash(password,user?.password_salt||"invalid-account-salt")', self.source)
-
-    def test_employee_throttle_runs_before_identity_lookup(self):
-        self.assertIn('if(!await rateLimitFailure(env,req,null,"employee_verify"))', self.source)
-
-    def test_employee_failures_are_not_globally_account_locked(self):
-        self.assertIn('rateLimitIdentityFailure(env,national,name)', self.source)
-        self.assertIn('async function rateLimitFailure(env,username)', self.source)
-
 
     def test_json_and_multipart_bodies_are_stream_bounded(self):
         self.assertIn("async function readBoundedBody(req,maxBytes)", self.source)
         self.assertIn("if(total>maxBytes)", self.source)
         self.assertIn("async function bodyJson(req,maxBytes=64*1024)", self.source)
+        self.assertIn("async function boundedFormData(req,maxBytes)", self.source)
         self.assertIn("boundedFormData(req,6*1024*1024)", self.source)
         self.assertIn("boundedFormData(req,3*1024*1024)", self.source)
         self.assertIn("boundedFormData(req,11*1024*1024)", self.source)
+        self.assertNotIn("req.formData()", self.source)
+
+    def test_successful_authentication_does_not_depend_on_counter_cleanup(self):
+        self.assertIn("// Counter cleanup is best-effort", self.source)
+        self.assertIn('failure_counter_cleanup_failed', self.source)
+        self.assertIn('session_creation_failed', self.source)
 
     def test_hr_account_disable_revokes_sessions_and_audits_atomically(self):
-        self.assertIn('await env.DB.batch([', self.source)
         self.assertIn('DELETE FROM sessions WHERE user_id=?', self.source)
         self.assertIn('"hr_account_disabled"', self.source)
+        self.assertIn('await env.DB.batch([', self.source)
 
-    def test_expired_sessions_and_verification_tokens_are_cleaned(self):
-        self.assertIn('DELETE FROM sessions WHERE expires_at<?', self.source)
-        self.assertIn('DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL', self.source)
+    def test_expired_sessions_tokens_and_rate_limits_are_cleaned(self):
+        self.assertIn('DELETE FROM sessions WHERE expires_at<=?', self.source)
+        self.assertIn('DELETE FROM verification_tokens WHERE expires_at<=? OR used_at IS NOT NULL', self.source)
+        self.assertIn('DELETE FROM login_attempts WHERE window_started<?', self.source)
+        self.assertIn('async scheduled(_event,env,ctx)', self.source)
 
     def test_internal_exception_details_are_never_returned_to_clients(self):
         self.assertNotIn("env.DEBUG_ERRORS", self.source)
         self.assertIn('error:"service_temporarily_unavailable"', self.source)
 
-    def test_rate_limit_keys_are_hmac_derived(self):
-        self.assertIn('hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER)', self.source)
-        self.assertIn('hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER)', self.source)
+    def test_account_names_are_normalized_case_insensitively(self):
+        self.assertIn('String(data.username||"").trim().toLowerCase()', self.source)
 
 
 if __name__ == "__main__":

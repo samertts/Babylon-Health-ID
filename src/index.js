@@ -72,12 +72,42 @@ async function deletePrivateFile(env,key) {
   if(env.BABYLON_HEALTH_FILES) await env.BABYLON_HEALTH_FILES.delete(key);
 }
 
-async function bodyJson(req) { try{return await req.json();}catch{return null;} }
+class PayloadTooLargeError extends Error { constructor(){super("request_too_large");this.status=413;} }
+async function readBoundedBody(req,maxBytes) {
+  const declared=Number(req.headers.get("Content-Length")||0);
+  if(Number.isFinite(declared)&&declared>maxBytes) throw new PayloadTooLargeError();
+  if(!req.body) return new Uint8Array();
+  const reader=req.body.getReader(),chunks=[];let total=0;
+  try {
+    while(true) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      total+=value.byteLength;
+      if(total>maxBytes) { await reader.cancel(); throw new PayloadTooLargeError(); }
+      chunks.push(value);
+    }
+  } finally { try { reader.releaseLock(); } catch {} }
+  const body=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){body.set(chunk,offset);offset+=chunk.byteLength;}
+  return body;
+}
+async function bodyJson(req,maxBytes=64*1024) {
+  try {
+    const bytes=await readBoundedBody(req,maxBytes);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch(e) { if(e instanceof PayloadTooLargeError) throw e; return null; }
+}
+async function boundedFormData(req,maxBytes) {
+  const bytes=await readBoundedBody(req,maxBytes);
+  const headers=new Headers(req.headers);
+  headers.delete("content-length");headers.delete("transfer-encoding");
+  return new Request(req.url,{method:"POST",headers,body:bytes}).formData();
+}
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
   const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
-  if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
+  if(!row||!row.active||row.expires_at<=Math.floor(Date.now()/1000)) return null;
   return row;
 }
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
@@ -88,30 +118,60 @@ async function audit(env,user,action,type,id,details={}) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-async function rateLimit(env,req,scope="auth") {
-  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
-  const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  const ipHash=await hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
-  const now=Math.floor(Date.now()/1000), window=600;
-  // One atomic UPSERT avoids concurrent requests bypassing the attempt limit.
+async function incrementRateLimit(env,key,limit,windowSeconds=600) {
+  const now=Math.floor(Date.now()/1000);
   const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
     ON CONFLICT(ip_hash) DO UPDATE SET
-      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
-      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
-    RETURNING attempts`).bind(ipHash,now,window,window).first();
-  return !!row&&row.attempts<=10;
+      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>=? THEN excluded.window_started ELSE login_attempts.window_started END,
+      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>=? THEN 1 ELSE login_attempts.attempts+1 END
+    RETURNING attempts`).bind(key,now,windowSeconds,windowSeconds).first();
+  return !!row&&row.attempts<=limit;
 }
-
-async function rateLimitAccount(env,username) {
+function requestIp(req) { return req.headers.get("CF-Connecting-IP")||"unknown"; }
+async function rateLimit(env,req,scope="auth",limit=60) {
   if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
-  const key=await hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER);
-  const now=Math.floor(Date.now()/1000), window=600;
-  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
-    ON CONFLICT(ip_hash) DO UPDATE SET
-      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
-      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
-    RETURNING attempts`).bind(key,now,window,window).first();
-  return !!row&&row.attempts<=10;
+  const ipKey=await hmac("request|"+scope+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  return incrementRateLimit(env,ipKey,limit);
+}
+async function accountRateLimitKey(env,scope) {
+  return hmac("account-rate|"+String(scope||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER);
+}
+async function rateLimitFailure(env,req,username,scope) {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
+  const ipKey=await hmac("failed-ip|"+scope+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  if(!await incrementRateLimit(env,ipKey,10)) return false;
+  if(username) {
+    // Account counters are partitioned by source IP to prevent attackers locking out an account globally.
+    const accountBase=await accountRateLimitKey(env,"failed|"+username);
+    const accountIpKey=await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+    if(!await incrementRateLimit(env,accountIpKey,10)) return false;
+  }
+  return true;
+}
+async function rateLimitIdentityFailure(env,req,national,name) {
+  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
+  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  if(!await incrementRateLimit(env,ipKey,10)) return false;
+  const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
+  const key=await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  return incrementRateLimit(env,key,5);
+}
+async function clearFailureLimits(env,req,username,scope) {
+  const keys=[await hmac("failed-ip|"+scope+"|"+requestIp(req),env.NATIONAL_ID_PEPPER)];
+  if(username) {
+    const accountBase=await accountRateLimitKey(env,"failed|"+username);
+    keys.push(await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
+  }
+  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
+}
+async function clearEmployeeFailureLimit(env,req,national,name) {
+  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  const keys=[ipKey];
+  if(national&&name) {
+    const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
+    keys.push(await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
+  }
+  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -154,18 +214,19 @@ async function route(req,env) {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured"},503);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    if(!await rateLimit(env,req,"bootstrap")) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"bootstrap",30)) return json({error:"too_many_requests"},429);
+    if(!await rateLimitFailure(env,req,null,"bootstrap")) return json({error:"too_many_failed_attempts"},429);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
     if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim();
+    const username=String(data.username||"").trim().toLowerCase();
     const displayName=String(data.display_name||"").trim();
     const password=String(data.password||"");
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
     let count;
     try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
-    catch(e) { console.error("[bootstrap] count_failed",e?.name||"Error",e?.message||""); return json({error:"bootstrap_database_check_failed"},503); }
+    catch(e) { console.error("[bootstrap] count_failed",e?.name||"Error"); return json({error:"bootstrap_database_check_failed"},503); }
     if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
     const id=crypto.randomUUID(), salt=randomToken();
     let hash;
@@ -177,7 +238,7 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
       ]);
     } catch(e) {
-      console.error("[bootstrap] account_transaction_failed",e?.name||"Error",e?.message||"");
+      console.error("[bootstrap] account_transaction_failed",e?.name||"Error");
       let after;
       try { after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
       catch(readError) { console.error("[bootstrap] recovery_check_failed",readError?.name||"Error"); return json({error:"bootstrap_recovery_check_failed"},503); }
@@ -190,16 +251,17 @@ async function route(req,env) {
 
   if(path==="/api/auth/login"&&method==="POST") {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
-    if(!await rateLimit(env,req,"login")) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"login",60)) return json({error:"too_many_requests"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim();
+    const username=String(data.username||"").trim().toLowerCase();
     const password=String(data.password||"");
-    if(username.length<1||username.length>40||password.length>1024) return json({error:"invalid_credentials"},401);
-    if(!await rateLimitAccount(env,username)) return json({error:"too_many_attempts"},429);
+    if(username.length<1||username.length>40||new TextEncoder().encode(password).length>1024) return json({error:"invalid_credentials"},401);
+    if(!await rateLimitFailure(env,req,username,"login")) return json({error:"too_many_failed_attempts"},429);
     let user,valid=false;
     try {
       user=await env.DB.prepare("SELECT * FROM users WHERE username=? AND active=1").bind(username).first();
-      if(user) valid=safeEqual(await passwordHash(password,user.password_salt),user.password_hash);
+      const candidate=await passwordHash(password,user?.password_salt||"invalid-account-salt");
+      valid=!!user&&safeEqual(candidate,user.password_hash);
     } catch(e) { console.error("[auth] login_verification_failed",e?.name||"Error"); return json({error:"authentication_temporarily_unavailable"},503); }
     if(!user||!valid) return json({error:"invalid_credentials"},401);
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
@@ -209,6 +271,9 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}")
       ]);
     } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
+    // Counter cleanup is best-effort: it must never strand a valid session without returning its cookie.
+    try { await clearFailureLimits(env,req,username,"login"); }
+    catch(e) { console.error("[auth] failure_counter_cleanup_failed",e?.name||"Error"); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
   }
   if(path==="/api/auth/logout"&&method==="POST") {
@@ -220,13 +285,18 @@ async function route(req,env) {
 
   if(path==="/api/employee/verify"&&method==="POST") {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
-    if(!await rateLimit(env,req,"employee_verify")) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"employee_verify",60)) return json({error:"too_many_requests"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
     if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
-    if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
+    if(!employee) {
+      if(!await rateLimitIdentityFailure(env,req,national,name)) return json({error:"too_many_failed_attempts"},429);
+      return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
+    }
+    try { await clearEmployeeFailureLimit(env,req,national,name); }
+    catch(e) { console.error("[employee] failure_counter_cleanup_failed",e?.name||"Error"); }
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     await env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires).run();
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
@@ -236,7 +306,7 @@ async function route(req,env) {
     const requestLength=Number(req.headers.get("Content-Length")||0);
     if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), token=String(form.get("verification_token")||""), photo=form.get("portrait");
+    const form=await boundedFormData(req,6*1024*1024), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
@@ -282,7 +352,7 @@ async function route(req,env) {
   if(path==="/api/admin/users"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
+    const username=String(data.username||"").trim().toLowerCase(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
     const id=crypto.randomUUID(),salt=randomToken();
     let hash;
@@ -331,10 +401,13 @@ async function route(req,env) {
   if(disableUser&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
-    const result=await env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]).run();
-    if(!result.meta.changes) return json({error:"hr_user_not_found"},404);
-    await env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]).run();
-    await audit(env,user,"hr_account_disabled","user",disableUser[1]);
+    const target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='hr_manager' AND active=1").bind(disableUser[1]).first();
+    if(!target) return json({error:"hr_user_not_found"},404);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_disabled","user",disableUser[1],"{}")
+    ]);
     return json({disabled:true});
   }
   if(path==="/api/admin/users"&&method==="GET") {
@@ -446,7 +519,7 @@ async function route(req,env) {
   if(path==="/api/admin/logo"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), file=form.get("logo");
+    const form=await boundedFormData(req,3*1024*1024), file=form.get("logo");
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
@@ -457,7 +530,7 @@ async function route(req,env) {
   if(path==="/api/admin/designs"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await req.formData(), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
+    const form=await boundedFormData(req,11*1024*1024), name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
@@ -502,13 +575,30 @@ function secureResponse(response,request) {
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
 
+async function scheduledMaintenance(env) {
+  if(!env.DB) return;
+  const now=Math.floor(Date.now()/1000);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at<=?").bind(now),
+    env.DB.prepare("DELETE FROM verification_tokens WHERE expires_at<=? OR used_at IS NOT NULL").bind(now),
+    env.DB.prepare("DELETE FROM login_attempts WHERE window_started<?").bind(now-86400)
+  ]);
+}
 export default {
   async fetch(request,env) {
     let response;
     try { response=await route(request,env); }
     catch(e) {
-      response=json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
+      const requestId=crypto.randomUUID();
+      if(e instanceof PayloadTooLargeError) response=json({error:"request_too_large",request_id:requestId},413);
+      else {
+        console.error("[worker] request_failed",requestId,e?.name||"Error");
+        response=json({error:"service_temporarily_unavailable",request_id:requestId},503);
+      }
     }
     return secureResponse(response,request);
+  },
+  async scheduled(_event,env,ctx) {
+    ctx.waitUntil(scheduledMaintenance(env));
   }
 };
