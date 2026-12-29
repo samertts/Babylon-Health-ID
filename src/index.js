@@ -342,8 +342,11 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
       ]);
-    } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
+    } catch(e) {
+      if(/unique|constraint|foreign key/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      console.error("[hr] employee_create_failed",e?.name||"Error");
+      return json({error:"employee_creation_temporarily_unavailable"},503);
+    }
     return json({created:true,id},201);
   }
 
