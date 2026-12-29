@@ -190,16 +190,32 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
+const REQUIRED_DATABASE_COLUMNS={
+  employees:["phone_number"],
+  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
+  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"]
+};
+const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
   try {
     await env.DB.prepare("SELECT 1 AS ok").first();
     database=true;
-    const placeholders=REQUIRED_DATABASE_TABLES.map(()=>"?").join(",");
+    const placeholders=REQUIRED_DATABASE_TABLES.map(()=>" ?").join(",").trim();
     const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+placeholders+")").bind(...REQUIRED_DATABASE_TABLES).all();
     const names=new Set((tables.results||[]).map(row=>row.name));
-    schemaReady=REQUIRED_DATABASE_TABLES.every(name=>names.has(name));
+    if(!REQUIRED_DATABASE_TABLES.every(name=>names.has(name))) return {database,schemaReady:false};
+
+    for(const [table,requiredColumns] of Object.entries(REQUIRED_DATABASE_COLUMNS)) {
+      const info=await env.DB.prepare("PRAGMA table_info("+table+")").all();
+      const columns=new Set((info.results||[]).map(row=>row.name));
+      if(!requiredColumns.every(name=>columns.has(name))) return {database,schemaReady:false};
+    }
+    const indexRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN (?,?,?)")
+      .bind(...REQUIRED_DATABASE_INDEXES).all();
+    const indexes=new Set((indexRows.results||[]).map(row=>row.name));
+    schemaReady=REQUIRED_DATABASE_INDEXES.every(name=>indexes.has(name));
   } catch {}
   return {database,schemaReady};
 }
