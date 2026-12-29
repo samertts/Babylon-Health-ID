@@ -657,7 +657,7 @@ async function route(req,env) {
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
         "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed')) " +
         "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)")
-        .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}),conditionMatch[1],data.condition,"badge_condition_"+data.condition,conditionMatch[1])
+        .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}),conditionMatch[1],data.condition)
     ]);
     if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
     return json({updated:true,condition:data.condition});
@@ -755,8 +755,7 @@ async function route(req,env) {
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,?,'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='approved' AND reviewed_by=?) " +
-          "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)"
-        ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id}),review[1],user.id,action,review[1])
+          ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id}),review[1],user.id,action,review[1])
       ]);
       if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"replacement_approval_conflict"},409);
     } else {
