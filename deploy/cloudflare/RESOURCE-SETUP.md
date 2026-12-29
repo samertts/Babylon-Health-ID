@@ -84,16 +84,43 @@
 
 ## 5. إنشاء مسؤول النظام الأول
 
-بعد ربط D1 وKV وتطبيق الترحيل وإضافة الأسرار، نفّذ الطلب من جهازك الموثوق محلياً مع استبدال القيم الوهمية. لا تشارك الأمر بعد إدخال السر الحقيقي:
+إنشاء المسؤول الأول يحتاج فقط إلى:
+- قاعدة D1 جاهزة بجميع الجداول المطلوبة.
+- سر `BOOTSTRAP_SECRET` بطول 32 حرفاً على الأقل.
+- أن يكون جدول `users` فارغاً.
 
-```bash
-curl -X POST "https://babylon-health-id.fetphash.workers.dev/api/setup/bootstrap" \
-  -H "Content-Type: application/json" \
-  -H "X-Bootstrap-Secret: YOUR_BOOTSTRAP_SECRET" \
-  --data '{"username":"your-admin-user","display_name":"System Administrator","password":"UNIQUE_PASSWORD_AT_LEAST_14_CHARS"}'
+لا يعتمد إنشاء المسؤول أو تسجيل دخوله على `NATIONAL_ID_PEPPER` أو KV؛ فهما مطلوبان لاحقاً لمطابقة هوية الموظفين وتخزين الصور والتصاميم. يستخدم تحديد محاولات الدخول مفتاحاً مشتقاً من `BOOTSTRAP_SECRET` حتى لا تتعطل إدارة النظام عند إعداد أسرار التحقق لاحقاً.
+
+### توليد سر قوي على Windows PowerShell 5.1
+
+نفّذ الكتلة التالية مرتين، واحفظ كل نتيجة في مكان آمن باسم مختلف. لا ترسل القيم في المحادثة ولا تضعها في GitHub:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 48
+$rng.GetBytes($bytes)
+[Convert]::ToBase64String($bytes)
+$rng.Dispose()
 ```
 
-يعمل Bootstrap فقط عندما يكون جدول users فارغاً. لا يمكنه إنشاء مسؤول أول ثانٍ.
+استخدم نتيجة أولى لـ `BOOTSTRAP_SECRET` ونتيجة ثانية مستقلة لـ `NATIONAL_ID_PEPPER`. لا تستخدم `[RandomNumberGenerator]::GetBytes()` لأنها غير مدعومة بهذه الصيغة في Windows PowerShell 5.1.
+
+### حفظ الأسرار حسب البيئة
+
+في Cloudflare Worker → Settings → Variables and Secrets:
+- اختر **Previews Base** وأضف `BOOTSTRAP_SECRET` و`NATIONAL_ID_PEPPER` كـEncrypted Secrets لبيئة Preview.
+- اختر **Production** وأضف القيم المستقلة الخاصة بالإنتاج كـEncrypted Secrets.
+- بعد الحفظ، أعد نشر Preview حتى يلتقط الإصدار الجديد إعدادات البيئة. لا تستخدم سر Preview في Production أو العكس.
+
+### إنشاء الحساب
+
+افتح واجهة Preview نفسها، وأدخل:
+- اسم المستخدم: `systemadmin`
+- الاسم الظاهر: `مسؤول منصة الهويات الوظيفية`
+- كلمة مرور فريدة لا تقل عن 14 حرفاً.
+- قيمة `BOOTSTRAP_SECRET` الخاصة ببيئة Preview في حقل سر التهيئة.
+
+لا تشارك كلمة المرور أو السر في المحادثة. لا تنفذ الطلب على Production أثناء الاختبار. يعمل Bootstrap مرة واحدة فقط عندما يكون جدول `users` فارغاً.
 
 ## 6. التحقق بعد النشر
 
