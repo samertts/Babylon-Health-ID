@@ -253,5 +253,32 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertNotIn('await audit(env,user,"org_unit_created"', handler)
 
 
+    def test_employee_edit_and_status_changes_are_atomic_with_audit(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        employee_edit = source.split('const employeeEdit=', 1)[1].split('const employeeStatus=', 1)[0]
+        employee_status = source.split('const employeeStatus=', 1)[1].split('const disableUser=', 1)[0]
+        self.assertIn("await env.DB.batch([", employee_edit)
+        self.assertIn('"employee_updated"', employee_edit)
+        self.assertIn("await env.DB.batch([", employee_status)
+        self.assertIn('"employee_deactivated"', employee_status)
+        self.assertIn("badge_push_subscriptions SET active=0", employee_status)
+
+    def test_hr_user_disable_revokes_sessions_and_audits_atomically(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        block = source.split('const disableUser=', 1)[1].split('if(path==="/api/admin/users"', 1)[0]
+        self.assertIn("await env.DB.batch([", block)
+        self.assertIn("DELETE FROM sessions WHERE user_id=?", block)
+        self.assertIn('"hr_account_disabled"', block)
+
+    def test_badge_condition_and_design_approval_are_atomic_with_audit(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        condition = source.split('const conditionMatch=', 1)[1].split('const replacementMatch=', 1)[0]
+        design = source.split('const designApprove=', 1)[1].split('return json({error:"not_found"}', 1)[0]
+        self.assertIn("await env.DB.batch([", condition)
+        self.assertIn('"badge_condition_"+data.condition', condition)
+        self.assertIn("await env.DB.batch([", design)
+        self.assertIn('"badge_design_approved"', design)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
