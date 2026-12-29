@@ -280,5 +280,27 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn('"badge_design_approved"', design)
 
 
+    def test_badge_replacement_creation_and_review_are_atomic_with_audit(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        replacement = source.split('const replacementMatch=', 1)[1].split('const review=', 1)[0]
+        review = source.split('const review=', 1)[1].split('const photoMatch=', 1)[0]
+        self.assertIn("await env.DB.batch([", replacement)
+        self.assertIn("badge_replacement_requested", replacement)
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='pending')", replacement)
+        self.assertNotIn('await audit(env,user,"badge_replacement_requested"', replacement)
+        self.assertIn("await env.DB.batch([", review)
+        self.assertIn("badge_request_approved", review)
+        self.assertIn("badge_request_"+ "data.status", review)
+        self.assertNotIn('await audit(env,user,"badge_request_"', review)
+
+    def test_print_transition_and_audit_are_atomic_and_idempotent(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        printed = source.split('const printedMatch=', 1)[1].split('const cardMatch=', 1)[0]
+        self.assertIn("await env.DB.batch([", printed)
+        self.assertIn("badge_printed", printed)
+        self.assertIn("NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='badge_printed'", printed)
+        self.assertNotIn('await audit(env,user,"badge_printed"', printed)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
