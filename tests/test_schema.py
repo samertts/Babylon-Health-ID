@@ -51,6 +51,7 @@ class InitialMigrationTests(unittest.TestCase):
             "idx_badge_requests_number",
             "idx_badge_replacement_once",
             "idx_badge_push_token",
+            "idx_badge_one_pending_per_employee",
         }.issubset(indexes))
 
     def test_bootstrap_failure_is_logged_and_logo_has_nonbroken_fallback(self):
