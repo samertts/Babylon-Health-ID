@@ -321,5 +321,19 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_designs WHERE id=? AND approved=1 AND active=1)", design)
 
 
+
+    def test_admin_bootstrap_and_login_do_not_depend_on_employee_identity_pepper_or_private_storage(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        app = (Path(__file__).resolve().parents[1] / "public" / "app.js").read_text(encoding="utf-8")
+        bootstrap = source.split('if(path==="/api/setup/bootstrap"&&method==="POST") {', 1)[1].split('if(path==="/api/auth/login"&&method==="POST") {', 1)[0]
+        login = source.split('if(path==="/api/auth/login"&&method==="POST") {', 1)[1].split('if(path==="/api/auth/logout"', 1)[0]
+        self.assertNotIn("NATIONAL_ID_PEPPER", bootstrap)
+        self.assertNotIn("BABYLON_HEALTH_FILES", bootstrap)
+        self.assertNotIn("NATIONAL_ID_PEPPER", login)
+        self.assertIn("authRateLimitSecret(env)", source)
+        self.assertIn("const secret=env.BOOTSTRAP_SECRET", source)
+        self.assertIn("يلزم هذا السر لمطابقة هوية الموظفين، وليس لإنشاء مسؤول النظام", app)
+        self.assertIn("Preview أو Production", app)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
