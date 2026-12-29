@@ -222,7 +222,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","user_access_profiles","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
 const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
@@ -570,7 +570,7 @@ async function route(req,env) {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
         env.DB.prepare("INSERT INTO user_access_profiles(user_id,profile,assigned_by) VALUES(?,?,?)").bind(id,profile,user.id),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"delegated_account_created","user",id,JSON.stringify({profile}))
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,JSON.stringify({profile}))
       ]);
     } catch(e) {
       console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
@@ -625,7 +625,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager' AND EXISTS (SELECT 1 FROM user_access_profiles WHERE user_id=users.id)").bind(disableUser[1]),
+      env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
       env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND active=0)").bind(disableUser[1],disableUser[1]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
         "SELECT ?,?,'delegated_account_disabled','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)")
