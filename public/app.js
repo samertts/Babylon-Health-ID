@@ -88,6 +88,8 @@ $("#bootstrapAdmin").onclick=async()=>{
   const detail={
    unauthorized:"رفض الخادم سر التهيئة (401). تحقق من تطابق السر في Production دون إرسال السر لأي جهة.",
    server_not_configured:"الخادم لا يرى BOOTSTRAP_SECRET أو أن طوله أقل من 32 حرفاً (503).",
+   identity_verification_not_configured:"لم يتم إعداد NATIONAL_ID_PEPPER في بيئة Worker الحالية. لا يمكن إنشاء المسؤول قبل إعداده لأن تسجيل الدخول يعتمد عليه.",
+   private_storage_not_configured:"ربط التخزين الخاص BABYLON_HEALTH_FILES غير متاح في بيئة Worker الحالية.",
    invalid_admin_fields:"رفض الخادم بيانات المسؤول؛ راجع اسم المستخدم والاسم الظاهر وكلمة المرور (400).",
    bootstrap_already_used:"سبق إنشاء مستخدم في قاعدة البيانات؛ لا يمكن استخدام التهيئة الأولى مجدداً (409)."
   };
