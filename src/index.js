@@ -715,11 +715,6 @@ async function route(req,env) {
     return json({created:true,request_id:newRequestId,status:"pending",replacement_of:original.id},201);
   }
 
-    await sendBadgePush(env,original.employee_id,"badge.replacement_requested",
-      "تم تسجيل طلب استبدال الباج","تم تسجيل طلب استبدال الباج وهو بانتظار مراجعة الإدارة.");
-    return json({created:true,request_id:newRequestId,status:"pending",replacement_of:original.id},201);
-  }
-
   const review=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/review$/i);
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
