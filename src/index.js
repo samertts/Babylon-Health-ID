@@ -150,6 +150,8 @@ async function rateLimitFailure(env,req,username,scope) {
 }
 async function rateLimitIdentityFailure(env,req,national,name) {
   if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
+  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  if(!await incrementRateLimit(env,ipKey,10)) return false;
   const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
   const key=await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
   return incrementRateLimit(env,key,5);
@@ -162,9 +164,14 @@ async function clearFailureLimits(env,req,username,scope) {
   }
   await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
 }
-async function clearEmployeeFailureLimit(env,req) {
-  const key=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
-  await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key).run();
+async function clearEmployeeFailureLimit(env,req,national,name) {
+  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  const keys=[ipKey];
+  if(national&&name) {
+    const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
+    keys.push(await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
+  }
+  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -286,7 +293,7 @@ async function route(req,env) {
       if(!await rateLimitIdentityFailure(env,req,national,name)) return json({error:"too_many_failed_attempts"},429);
       return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
     }
-    await clearEmployeeFailureLimit(env,req);
+    await clearEmployeeFailureLimit(env,req,national,name);
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     await env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires).run();
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
