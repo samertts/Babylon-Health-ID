@@ -26,6 +26,15 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def test_employee_failures_are_not_globally_account_locked(self):
         self.assertIn('rateLimitFailure(env,req,null,"employee_verify")', self.source)
 
+
+    def test_json_and_multipart_bodies_are_stream_bounded(self):
+        self.assertIn("async function readBoundedBody(req,maxBytes)", self.source)
+        self.assertIn("if(total>maxBytes)", self.source)
+        self.assertIn("async function bodyJson(req,maxBytes=64*1024)", self.source)
+        self.assertIn("boundedFormData(req,6*1024*1024)", self.source)
+        self.assertIn("boundedFormData(req,3*1024*1024)", self.source)
+        self.assertIn("boundedFormData(req,11*1024*1024)", self.source)
+
     def test_rate_limit_keys_are_hmac_derived(self):
         self.assertIn('hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER)', self.source)
         self.assertIn('hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER)', self.source)
