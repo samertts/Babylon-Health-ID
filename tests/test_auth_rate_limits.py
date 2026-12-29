@@ -46,6 +46,15 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
         self.assertIn('error:"invalid_credentials"', self.source)
         self.assertIn('error:"authentication_temporarily_unavailable"', self.source)
 
+    def test_debug_errors_are_never_returned_to_clients(self):
+        self.assertNotIn("env.DEBUG_ERRORS", self.source)
+        self.assertIn('error:"service_temporarily_unavailable"', self.source)
+
+    def test_logo_and_design_storage_failures_compensate_uploaded_objects(self):
+        self.assertIn("old_logo_cleanup_failed", self.source)
+        self.assertIn("await deletePrivateFile(env,frontKey)", self.source)
+        self.assertIn("await deletePrivateFile(env,backKey)", self.source)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
