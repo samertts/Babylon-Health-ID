@@ -295,9 +295,23 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
       ]);
     } catch(error) {
-      const after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      const requestId=crypto.randomUUID();
+      console.error("bootstrap_transaction_failed",{
+        request_id:requestId,
+        error_name:error?.name||"Error",
+        error_message:String(error?.message||"unknown").slice(0,240)
+      });
+      let after=null;
+      try { after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
+      catch(readError) {
+        console.error("bootstrap_recovery_check_failed",{
+          request_id:requestId,
+          error_name:readError?.name||"Error",
+          error_message:String(readError?.message||"unknown").slice(0,240)
+        });
+      }
       if(after&&after.n>0) return json({error:"bootstrap_already_used"},409);
-      throw error;
+      return json({error:"bootstrap_failed",request_id:requestId},503);
     }
     return json({created:true},201);
   }
@@ -805,7 +819,15 @@ export default {
     let response;
     try { response=await route(request,env); }
     catch(e) {
-      response=json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
+      const requestId=crypto.randomUUID();
+      console.error("worker_request_failed",{
+        request_id:requestId,
+        path:new URL(request.url).pathname,
+        method:request.method,
+        error_name:e?.name||"Error",
+        error_message:String(e?.message||"unknown").slice(0,240)
+      });
+      response=json({error:"service_not_configured_or_internal_error",request_id:requestId,message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
     }
     return secureResponse(response,request);
   }
