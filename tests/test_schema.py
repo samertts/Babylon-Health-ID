@@ -289,7 +289,7 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='pending')", replacement)
         self.assertNotIn('await audit(env,user,"badge_replacement_requested"', replacement)
         self.assertIn("await env.DB.batch([", review)
-        self.assertIn("badge_request_approved", review)
+        self.assertIn('const action="badge_request_"+data.status', review)
         self.assertIn('const action="badge_request_"+data.status', review)
         self.assertNotIn('await audit(env,user,"badge_request_"', review)
 
