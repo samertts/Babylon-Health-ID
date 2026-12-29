@@ -197,6 +197,7 @@ const REQUIRED_DATABASE_COLUMNS={
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"]
 };
 const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee"];
+const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
   try {
@@ -216,7 +217,11 @@ async function databaseReadiness(env) {
     const indexRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ("+indexPlaceholders+")")
       .bind(...REQUIRED_DATABASE_INDEXES).all();
     const indexes=new Set((indexRows.results||[]).map(row=>row.name));
-    schemaReady=REQUIRED_DATABASE_INDEXES.every(name=>indexes.has(name));
+    const triggerPlaceholders=REQUIRED_DATABASE_TRIGGERS.map(() => "?").join(",");
+    const triggerRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ("+triggerPlaceholders+")")
+      .bind(...REQUIRED_DATABASE_TRIGGERS).all();
+    const triggers=new Set((triggerRows.results||[]).map(row=>row.name));
+    schemaReady=REQUIRED_DATABASE_INDEXES.every(name=>indexes.has(name))&&REQUIRED_DATABASE_TRIGGERS.every(name=>triggers.has(name));
   } catch {}
   return {database,schemaReady};
 }
