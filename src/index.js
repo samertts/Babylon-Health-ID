@@ -844,8 +844,18 @@ async function route(req,env) {
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()).run();
-    await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"org_unit_created","org_unit",id,JSON.stringify({kind:data.kind}))
+      ]);
+    } catch(error) {
+      const message=String(error?.message||"");
+      if(/unique|constraint|foreign key/i.test(message)) return json({error:"org_unit_conflict_or_invalid_parent"},409);
+      console.error("org_unit_create_transaction_failed",{error_name:error?.name||"Error"});
+      return json({error:"org_unit_creation_temporarily_unavailable"},503);
+    }
     return json({created:true,id},201);
   }
   if(path==="/api/public/logo"&&method==="GET") {
