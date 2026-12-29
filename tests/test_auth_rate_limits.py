@@ -57,6 +57,30 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
         self.assertIn('DELETE FROM login_attempts WHERE window_started<?', self.source)
         self.assertIn('async scheduled(_event,env,ctx)', self.source)
 
+    def test_employee_mutations_and_audit_events_are_atomic(self):
+        self.assertIn('"employee_created","employee","id,JSON.stringify({employee_number:employeeNo})', self.source)
+        self.assertIn('"employee_updated","employee",employeeEdit[1]', self.source)
+        self.assertIn('"employee_reactivated":"employee_deactivated"', self.source)
+        self.assertIn('env.DB.batch([', self.source)
+
+    def test_badge_review_and_print_state_are_atomic_with_audit(self):
+        self.assertIn('"badge_request_"+data.status,"badge_request",review[1]', self.source)
+        self.assertIn('"badge_printed","badge_request",printedMatch[1]', self.source)
+
+    def test_design_approval_and_org_unit_creation_are_atomic_with_audit(self):
+        self.assertIn('"badge_design_approved","badge_design",designApprove[1]', self.source)
+        self.assertIn('"org_unit_created","org_unit",id,JSON.stringify({kind:data.kind})', self.source)
+
+    def test_file_uploads_compensate_when_database_commit_fails(self):
+        self.assertIn('logo_compensation_failed', self.source)
+        self.assertIn('design_compensation_failed', self.source)
+        self.assertIn('old_logo_cleanup_failed', self.source)
+        self.assertIn('await deletePrivateFile(env,key)', self.source)
+
+    def test_employee_creation_has_no_duplicate_audit_write(self):
+        self.assertEqual(self.source.count('await audit(env,user,"employee_created"'), 0)
+        self.assertIn('employee_creation_temporarily_unavailable', self.source)
+
     def test_internal_exception_details_are_never_returned_to_clients(self):
         self.assertNotIn("env.DEBUG_ERRORS", self.source)
         self.assertIn('error:"service_temporarily_unavailable"', self.source)
