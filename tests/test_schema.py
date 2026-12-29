@@ -30,6 +30,29 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("phone_number", employee_columns)
         self.assertTrue({"badge_number", "valid_until", "badge_condition", "condition_note", "condition_updated_at"}.issubset(badge_columns))
 
+    def test_runtime_readiness_schema_contracts_exist(self):
+        employee_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(employees)")}
+        badge_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_requests)")}
+        push_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_push_subscriptions)")}
+        self.assertIn("phone_number", employee_columns)
+        self.assertTrue({
+            "badge_number", "valid_until", "badge_condition",
+            "replacement_of_request_id", "replacement_reason",
+        }.issubset(badge_columns))
+        self.assertTrue({
+            "employee_id", "token_hash", "token_ciphertext", "token_iv", "active",
+        }.issubset(push_columns))
+        indexes = {
+            row["name"] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        self.assertTrue({
+            "idx_badge_requests_number",
+            "idx_badge_replacement_once",
+            "idx_badge_push_token",
+        }.issubset(indexes))
+
     def test_replacement_migration_links_one_replacement_and_allows_retry_after_rejection(self):
         self.db.execute(
             "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
