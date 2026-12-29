@@ -38,7 +38,7 @@ KV مخزن موزع ذو اتساق نهائي وليس مخزناً معامل
 - `public/index.html` و`public/app.js`: الواجهة والكاميرا وOCR.
 - `public/manifest.webmanifest` و`public/sw.js` و`public/push.js`: تثبيت PWA وإشعارات FCM للموظف دون تطبيق منفصل.
 - `docs/PUSH-NOTIFICATIONS-SETUP.md`: إعداد Firebase وCloudflare وإضافة أسرار الإشعارات.
-- `migrations/0001_initial.sql`: مخطط D1.
+- `migrations/0001_initial.sql` إلى `migrations/0008_badge_integrity_guards.sql`: مخطط D1 وترحيلات سلامة إصدار الباجات.
 - `tests/`: اختبارات مخطط البيانات وعقد التخزين.
 - `deploy/cloudflare/RESOURCE-SETUP.md`: ربط الموارد وتهيئة مسؤول النظام.
 - `.github/workflows/worker-validation.yml`: فحوصات CI.
