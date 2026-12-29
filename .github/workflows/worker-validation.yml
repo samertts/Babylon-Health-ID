@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/delegated-badge-roles]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
           for migration in migrations:
               db.executescript(migration.read_text(encoding="utf-8"))
               print(f"Applied validation migration: {migration}")
-          expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts", "badge_push_subscriptions", "badge_push_logs"}
+          expected = {"users", "sessions", "user_access_profiles", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts", "badge_push_subscriptions", "badge_push_logs"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           if missing:
