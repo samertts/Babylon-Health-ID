@@ -53,6 +53,16 @@ class InitialMigrationTests(unittest.TestCase):
             "idx_badge_push_token",
         }.issubset(indexes))
 
+    def test_bootstrap_failure_is_logged_and_logo_has_nonbroken_fallback(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        app = (Path(__file__).resolve().parents[1] / "public" / "app.js").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[1] / "public" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("bootstrap_transaction_failed", source)
+        self.assertIn('error:"bootstrap_failed"', source)
+        self.assertIn('id="officialLogo"', html)
+        self.assertIn('id="logoFallback"', html)
+        self.assertIn("bootstrap_failed:", app)
+
     def test_request_transaction_consumes_verification_only_after_request_insert(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn(
