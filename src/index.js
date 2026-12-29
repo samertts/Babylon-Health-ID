@@ -138,9 +138,11 @@ async function route(req,env) {
     });
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
-    if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    if(!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
+    if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured"},503);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
+    if(!await rateLimit(env,req,"bootstrap")) return json({error:"too_many_attempts"},429);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
@@ -148,19 +150,28 @@ async function route(req,env) {
     const username=String(data.username||"").trim();
     const displayName=String(data.display_name||"").trim();
     const password=String(data.password||"");
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
-    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
+    let count;
+    try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
+    catch(e) { console.error("[bootstrap] count_failed",e?.name||"Error",e?.message||""); return json({error:"bootstrap_database_check_failed"},503); }
     if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
-    const id=crypto.randomUUID(), salt=randomToken(), hash=await passwordHash(password,salt);
+    const id=crypto.randomUUID(), salt=randomToken();
+    let hash;
+    try { hash=await passwordHash(password,salt); }
+    catch(e) { console.error("[bootstrap] password_hash_failed",e?.name||"Error",e?.message||""); return json({error:"bootstrap_password_hash_failed"},503); }
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,username,displayName,hash,salt),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
       ]);
     } catch(e) {
-      const after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+      console.error("[bootstrap] account_transaction_failed",e?.name||"Error",e?.message||"");
+      let after;
+      try { after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
+      catch(readError) { console.error("[bootstrap] recovery_check_failed",readError?.name||"Error"); return json({error:"bootstrap_recovery_check_failed"},503); }
       if(after&&after.n>0) return json({error:"bootstrap_already_used"},409);
-      throw e;
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"bootstrap_conflict"},409);
+      return json({error:"bootstrap_account_write_failed"},503);
     }
     return json({created:true},201);
   }
