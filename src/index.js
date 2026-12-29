@@ -153,17 +153,6 @@ async function rateLimitFailure(env,req,username,scope) {
   return ipAllowed&&accountAllowed;
 }
 
-async function rateLimitAccount(env,username) {
-  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
-  const key=await hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER);
-  const now=Math.floor(Date.now()/1000), window=600;
-  const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
-    ON CONFLICT(ip_hash) DO UPDATE SET
-      window_started=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN excluded.window_started ELSE login_attempts.window_started END,
-      attempts=CASE WHEN excluded.window_started-login_attempts.window_started>? THEN 1 ELSE login_attempts.attempts+1 END
-    RETURNING attempts`).bind(key,now,window,window).first();
-  return !!row&&row.attempts<=10;
-}
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
   if(path==="/api/health"&&method==="GET") {
