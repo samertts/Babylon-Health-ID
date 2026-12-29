@@ -850,7 +850,7 @@ async function route(req,env) {
       env.DB.prepare("SELECT status,COUNT(*) AS n FROM badge_requests GROUP BY status").all(),
       env.DB.prepare("SELECT badge_condition,COUNT(*) AS n FROM badge_requests WHERE status IN ('approved','printed') GROUP BY badge_condition").all(),
       env.DB.prepare("SELECT kind,COUNT(*) AS n FROM org_units WHERE active=1 GROUP BY kind").all(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users u LEFT JOIN user_access_profiles p ON p.user_id=u.id WHERE u.role='hr_manager' AND COALESCE(p.profile,'hr_manager')='hr_manager' AND u.active=1").first()
     ]);
     return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,badgeConditions:byCondition.results,orgUnits:units.results,activeHrManagers:users.n});
   }
