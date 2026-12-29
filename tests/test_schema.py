@@ -18,7 +18,7 @@ class InitialMigrationTests(unittest.TestCase):
             )
         }
         expected = {
-            "users", "sessions", "org_units", "employees", "badge_designs",
+            "users", "sessions", "user_access_profiles", "org_units", "employees", "badge_designs",
             "badge_requests", "settings", "audit_logs",
             "verification_tokens", "login_attempts",
         }
@@ -179,6 +179,8 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("hr_account_transaction_failed", source)
         self.assertIn("account_creation_temporarily_unavailable", source)
         self.assertIn("hr_account_created", source)
+        self.assertIn("user_access_profiles(user_id,profile,assigned_by)", source)
+        self.assertIn('"badge_reviewer","badge_printer"', source)
 
     def test_runtime_readiness_requires_integrity_triggers(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
@@ -319,6 +321,42 @@ class InitialMigrationTests(unittest.TestCase):
         design = source.split('const designApprove=', 1)[1].split('return json({error:"not_found"}', 1)[0]
         self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed'))", condition)
         self.assertIn("WHERE EXISTS (SELECT 1 FROM badge_designs WHERE id=? AND approved=1 AND active=1)", design)
+
+
+    def test_delegated_profiles_are_constrained_and_reference_existing_users(self):
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+            "VALUES('admin','admin1','Admin','hash','salt','system_admin')"
+        )
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+            "VALUES('reviewer','review1','Reviewer','hash','salt','hr_manager')"
+        )
+        self.db.execute(
+            "INSERT INTO user_access_profiles(user_id,profile,assigned_by) "
+            "VALUES('reviewer','badge_reviewer','admin')"
+        )
+        profile = self.db.execute(
+            "SELECT profile FROM user_access_profiles WHERE user_id='reviewer'"
+        ).fetchone()[0]
+        self.assertEqual(profile, "badge_reviewer")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO user_access_profiles(user_id,profile,assigned_by) "
+                "VALUES('reviewer','root','admin')"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO user_access_profiles(user_id,profile,assigned_by) "
+                "VALUES('missing','badge_printer','admin')"
+            )
+
+    def test_delegated_role_guards_are_applied_to_review_and_print_endpoints(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('COALESCE(p.profile,u.role) AS role', source)
+        self.assertIn('["system_admin","badge_reviewer"]', source)
+        self.assertIn('["system_admin","badge_printer"]', source)
+        self.assertIn('["system_admin","badge_reviewer","badge_printer"]', source)
 
 
 if __name__ == "__main__":
