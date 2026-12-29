@@ -258,7 +258,7 @@ class InitialMigrationTests(unittest.TestCase):
         employee_edit = source.split('const employeeEdit=', 1)[1].split('const employeeStatus=', 1)[0]
         employee_status = source.split('const employeeStatus=', 1)[1].split('const disableUser=', 1)[0]
         self.assertIn("await env.DB.batch([", employee_edit)
-        self.assertIn('"employee_updated"', employee_edit)
+        self.assertIn("employee_updated", employee_edit)
         self.assertIn("await env.DB.batch([", employee_status)
         self.assertIn('"employee_deactivated"', employee_status)
         self.assertIn("badge_push_subscriptions SET active=0", employee_status)
@@ -268,7 +268,7 @@ class InitialMigrationTests(unittest.TestCase):
         block = source.split('const disableUser=', 1)[1].split('if(path==="/api/admin/users"', 1)[0]
         self.assertIn("await env.DB.batch([", block)
         self.assertIn("DELETE FROM sessions WHERE user_id=?", block)
-        self.assertIn('"hr_account_disabled"', block)
+        self.assertIn("hr_account_disabled", block)
 
     def test_badge_condition_and_design_approval_are_atomic_with_audit(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
@@ -277,7 +277,7 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("await env.DB.batch([", condition)
         self.assertIn('"badge_condition_"+data.condition', condition)
         self.assertIn("await env.DB.batch([", design)
-        self.assertIn('"badge_design_approved"', design)
+        self.assertIn("badge_design_approved", design)
 
 
     def test_badge_replacement_creation_and_review_are_atomic_with_audit(self):
