@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/delegated-badge-roles]
   pull_request:
-    branches: [main]
+    branches: [main, feature/arabic-admin-ui-refresh]
   workflow_dispatch:
 
 permissions:
