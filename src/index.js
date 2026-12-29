@@ -655,8 +655,7 @@ async function route(req,env) {
       env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')")
         .bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed')) " +
-        "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)")
+        "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed'))")
         .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}),conditionMatch[1],data.condition)
     ]);
     if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
