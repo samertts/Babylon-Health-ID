@@ -234,5 +234,24 @@ class InitialMigrationTests(unittest.TestCase):
             )
 
 
+    def test_employee_creation_and_audit_are_atomic(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('if(path==="/api/hr/employees"&&method==="POST")')
+        end = source.index('if(path==="/api/hr/employees"&&method==="GET")', start)
+        handler = source[start:end]
+        self.assertIn("await env.DB.batch([", handler)
+        self.assertIn('"employee_created","employee",id', handler)
+        self.assertNotIn('await audit(env,user,"employee_created"', handler)
+
+    def test_org_unit_creation_and_audit_are_atomic(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('if(path==="/api/admin/org-units"&&method==="POST")')
+        end = source.index('if(path==="/api/public/logo"&&method==="GET")', start)
+        handler = source[start:end]
+        self.assertIn("await env.DB.batch([", handler)
+        self.assertIn('"org_unit_created","org_unit",id', handler)
+        self.assertNotIn('await audit(env,user,"org_unit_created"', handler)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
