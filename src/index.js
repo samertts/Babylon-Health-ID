@@ -122,14 +122,16 @@ async function route(req,env) {
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
   if(path==="/api/setup/status"&&method==="GET") {
-    let count;
-    try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
-    catch {
-      return json({bootstrap_available:false,database_schema_ready:false,bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,private_storage_configured:!!env.BABYLON_HEALTH_FILES});
-    }
+    let count, schemaReady=false;
+    try {
+      const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts')").all();
+      const names=new Set((tables.results||[]).map(row=>row.name));
+      schemaReady=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"].every(name=>names.has(name));
+      if(schemaReady) count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    } catch {}
     return json({
-      bootstrap_available:!!count&&count.n===0,
-      database_schema_ready:true,
+      bootstrap_available:schemaReady&&!!count&&count.n===0,
+      database_schema_ready:schemaReady,
       bootstrap_configured:!!env.BOOTSTRAP_SECRET&&env.BOOTSTRAP_SECRET.length>=32,
       identity_verification_configured:!!env.NATIONAL_ID_PEPPER&&env.NATIONAL_ID_PEPPER.length>=32,
       private_storage_configured:!!env.BABYLON_HEALTH_FILES
@@ -137,6 +139,8 @@ async function route(req,env) {
   }
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
