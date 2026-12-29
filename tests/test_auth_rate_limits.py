@@ -7,6 +7,9 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = Path("src/index.js").read_text(encoding="utf-8")
 
+    def test_only_one_account_limiter_implementation_exists(self):
+        self.assertEqual(self.source.count("async function rateLimitAccount"), 1)
+
     def test_normal_request_throttle_is_separate_from_failed_attempts(self):
         self.assertIn('async function rateLimit(env,req,scope="auth",limit=60)', self.source)
         self.assertIn('async function rateLimitFailure(env,req,username,scope)', self.source)
