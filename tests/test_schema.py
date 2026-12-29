@@ -169,7 +169,8 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_login_has_account_level_rate_limit_and_atomic_audit(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("async function rateLimitAccount(env,username)", source)
+        self.assertIn("async function rateLimitFailure(env,username)", source)
+        self.assertIn("async function accountRateLimitKey(env,username)", source)
         self.assertIn("session_transaction_failed", source)
         self.assertIn("authentication_temporarily_unavailable", source)
 
