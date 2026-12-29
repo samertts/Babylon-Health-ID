@@ -590,8 +590,9 @@ async function route(req,env) {
       const results=await env.DB.batch([
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),phone,employeeEdit[1]),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}))
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+          "SELECT ?,?,'employee_updated','employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)")
+          .bind(crypto.randomUUID(),user.id,employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1],employeeNo)
       ]);
       if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch(e) {
@@ -609,9 +610,10 @@ async function route(req,env) {
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
-      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=?").bind(employeeStatus[1])]:[]),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],"{}")
+      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+        "SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],data.active?1:0)
     ]);
     if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
@@ -622,9 +624,10 @@ async function route(req,env) {
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(disableUser[1]),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),user.id,"hr_account_disabled","user",disableUser[1],"{}")
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND active=0)").bind(disableUser[1],disableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+        "SELECT ?,?,'hr_account_disabled','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)")
+        .bind(crypto.randomUUID(),user.id,disableUser[1],disableUser[1])
     ]);
     if(!results[0]?.meta?.changes) return json({error:"hr_user_not_found"},404);
     return json({disabled:true});
@@ -651,8 +654,10 @@ async function route(req,env) {
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')")
         .bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,"badge_request",conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}))
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+        "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed')) " +
+        "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)")
+        .bind(crypto.randomUUID(),user.id,"badge_condition_"+data.condition,conditionMatch[1],JSON.stringify({reason:String(data.note).trim().slice(0,200)}),conditionMatch[1],data.condition,"badge_condition_"+data.condition,conditionMatch[1])
     ]);
     if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
     return json({updated:true,condition:data.condition});
@@ -957,8 +962,9 @@ async function route(req,env) {
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
       env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1]),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),user.id,"badge_design_approved","badge_design",designApprove[1],"{}")
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+        "SELECT ?,?,'badge_design_approved','badge_design',?,'{}' WHERE EXISTS (SELECT 1 FROM badge_designs WHERE id=? AND approved=1 AND active=1)")
+        .bind(crypto.randomUUID(),user.id,designApprove[1],designApprove[1])
     ]);
     if(!results[1]?.meta?.changes) return json({error:"design_not_found"},404);
     return json({approved:true});
