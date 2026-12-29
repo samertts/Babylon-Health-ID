@@ -21,6 +21,7 @@ jobs:
         run: |
           node --check src/index.js
           node --check public/app.js
+          node --check public/sw.js
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
@@ -36,6 +37,8 @@ jobs:
               raise SystemExit(f"Missing tables: {sorted(missing)}")
           print(f"Migration OK: {len(actual)} tables")
           PY
+      - name: Validate PWA manifest
+        run: python -c "import json; json.load(open('public/manifest.webmanifest', encoding='utf-8'))"
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
