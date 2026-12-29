@@ -202,7 +202,7 @@ async function databaseReadiness(env) {
   try {
     await env.DB.prepare("SELECT 1 AS ok").first();
     database=true;
-    const placeholders=REQUIRED_DATABASE_TABLES.map(()=>" ?").join(",").trim();
+    const placeholders=REQUIRED_DATABASE_TABLES.map(() => "?").join(",");
     const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+placeholders+")").bind(...REQUIRED_DATABASE_TABLES).all();
     const names=new Set((tables.results||[]).map(row=>row.name));
     if(!REQUIRED_DATABASE_TABLES.every(name=>names.has(name))) return {database,schemaReady:false};
