@@ -535,10 +535,18 @@ async function route(req,env) {
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20||!validPhone(phone)) return json({error:"invalid_employee_fields_or_phone"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
-      await env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number) VALUES(?,?,?,?,?,?,?,?)")
-        .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||""),phone).run();
-    } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||""),phone),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
+      ]);
+    } catch(e) {
+      const message=String(e?.message||"");
+      if(/unique|constraint|foreign key/i.test(message)) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      console.error("employee_create_transaction_failed",{error_name:e?.name||"Error"});
+      return json({error:"employee_creation_temporarily_unavailable"},503);
+    }
     return json({created:true,id},201);
   }
 
