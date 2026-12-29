@@ -4,13 +4,11 @@ import unittest
 
 
 class InitialMigrationTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.db = sqlite3.connect(":memory:")
-        cls.db.row_factory = sqlite3.Row
-        cls.db.executescript(
-            Path("migrations/0001_initial.sql").read_text(encoding="utf-8")
-        )
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            self.db.executescript(migration.read_text(encoding="utf-8"))
 
     def test_required_tables_exist(self):
         actual = {
@@ -25,6 +23,108 @@ class InitialMigrationTests(unittest.TestCase):
             "verification_tokens", "login_attempts",
         }
         self.assertTrue(expected.issubset(actual))
+
+    def test_badge_identity_migration_columns_exist(self):
+        employee_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(employees)")}
+        badge_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_requests)")}
+        self.assertIn("phone_number", employee_columns)
+        self.assertTrue({"badge_number", "valid_until", "badge_condition", "condition_note", "condition_updated_at"}.issubset(badge_columns))
+
+    def test_runtime_readiness_schema_contracts_exist(self):
+        employee_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(employees)")}
+        badge_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_requests)")}
+        push_columns = {row["name"] for row in self.db.execute("PRAGMA table_info(badge_push_subscriptions)")}
+        self.assertIn("phone_number", employee_columns)
+        self.assertTrue({
+            "badge_number", "valid_until", "badge_condition",
+            "replacement_of_request_id", "replacement_reason",
+        }.issubset(badge_columns))
+        self.assertTrue({
+            "employee_id", "token_hash", "token_ciphertext", "token_iv", "active",
+        }.issubset(push_columns))
+        indexes = {
+            row["name"] for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        self.assertTrue({
+            "idx_badge_requests_number",
+            "idx_badge_replacement_once",
+            "idx_badge_push_token",
+        }.issubset(indexes))
+
+    def test_request_transaction_consumes_verification_only_after_request_insert(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.employee_id=verification_tokens.employee_id)",
+            source,
+        )
+        self.assertIn(
+            ").bind(tokenHash,now,requestId),",
+            source,
+        )
+
+    def test_replacement_migration_links_one_replacement_and_allows_retry_after_rejection(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Employee','employee','hash-1')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,badge_condition) "
+            "VALUES('old','e1','portrait-old','printed','BHID-2027-ABCDEF1234','lost')"
+        )
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id,replacement_reason) "
+            "VALUES('new','e1','portrait-old','pending','old','Damaged badge')"
+        )
+        row = self.db.execute(
+            "SELECT replacement_of_request_id,replacement_reason,status "
+            "FROM badge_requests WHERE id='new'"
+        ).fetchone()
+        self.assertEqual(tuple(row), ("old", "Damaged badge", "pending"))
+        old_condition = self.db.execute(
+            "SELECT badge_condition FROM badge_requests WHERE id='old'"
+        ).fetchone()[0]
+        self.assertEqual(old_condition, "lost")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('duplicate','e1','portrait-old','pending','old')"
+            )
+        self.db.execute("UPDATE badge_requests SET status='rejected' WHERE id='new'")
+        self.db.execute(
+            "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+            "VALUES('retry','e1','portrait-old','pending','old')"
+        )
+        self.db.execute("UPDATE badge_requests SET status='approved' WHERE id='retry'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('duplicate-approved','e1','portrait-old','pending','old')"
+            )
+
+
+    def test_replacement_link_enforces_foreign_key(self):
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
+            "VALUES('e1','100','Employee','employee','hash-1')"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id) "
+                "VALUES('new','e1','portrait','pending','missing-original')"
+            )
+
+    def test_badge_number_is_unique(self):
+        self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
+        self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r1','e1','p1','approved','BHID-2027-ABCDEF1234')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r2','e1','p2','approved','BHID-2027-ABCDEF1234')")
+
+    def test_badge_condition_constraint_rejects_unknown_values(self):
+        self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_condition) VALUES('r1','e1','p1','approved','unknown')")
 
     def test_only_one_system_admin_is_allowed(self):
         self.db.execute(
