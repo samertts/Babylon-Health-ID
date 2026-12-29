@@ -290,7 +290,7 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertNotIn('await audit(env,user,"badge_replacement_requested"', replacement)
         self.assertIn("await env.DB.batch([", review)
         self.assertIn("badge_request_approved", review)
-        self.assertIn("badge_request_"+ "data.status", review)
+        self.assertIn('const action="badge_request_"+data.status', review)
         self.assertNotIn('await audit(env,user,"badge_request_"', review)
 
     def test_print_transition_and_audit_are_atomic_and_idempotent(self):
