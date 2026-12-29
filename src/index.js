@@ -108,7 +108,7 @@ async function boundedFormData(req,maxBytes) {
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
-  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,COALESCE(p.profile,u.role) AS role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_access_profiles p ON p.user_id=u.id WHERE s.token_hash=?").bind(hash).first();
   if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
   return row;
 }
@@ -222,7 +222,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","user_access_profiles","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
 const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
@@ -560,7 +560,8 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
     const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    const profile=String(data.role||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||!["hr_manager","badge_reviewer","badge_printer"].includes(profile)) return json({error:"invalid_delegated_account"},400);
     const id=crypto.randomUUID(),salt=randomToken();
     let hash;
     try { hash=await passwordHash(password,salt); }
@@ -568,7 +569,8 @@ async function route(req,env) {
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}")
+        env.DB.prepare("INSERT INTO user_access_profiles(user_id,profile,assigned_by) VALUES(?,?,?)").bind(id,profile,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,JSON.stringify({profile}))
       ]);
     } catch(e) {
       console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
@@ -626,19 +628,19 @@ async function route(req,env) {
       env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
       env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND active=0)").bind(disableUser[1],disableUser[1]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,'hr_account_disabled','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)")
+        "SELECT ?,?,'delegated_account_disabled','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)")
         .bind(crypto.randomUUID(),user.id,disableUser[1],disableUser[1])
     ]);
-    if(!results[0]?.meta?.changes) return json({error:"hr_user_not_found"},404);
+    if(!results[0]?.meta?.changes) return json({error:"delegated_user_not_found"},404);
     return json({disabled:true});
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
+    const rows=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.active,u.created_at,COALESCE(p.profile,'hr_manager') AS profile FROM users u LEFT JOIN user_access_profiles p ON p.user_id=u.id WHERE u.role='hr_manager' ORDER BY u.display_name").all();
     return json({users:rows.results});
   }
   if(path==="/api/admin/requests"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_reviewer","badge_printer"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
   }
@@ -721,7 +723,7 @@ async function route(req,env) {
 
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_reviewer"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
@@ -780,7 +782,7 @@ async function route(req,env) {
 
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
   if(photoMatch&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_reviewer","badge_printer"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
     if(!row) return json({error:"not_found"},404);
@@ -792,7 +794,7 @@ async function route(req,env) {
 
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_printer"])) return json({error:"forbidden"},403);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=date('now')").bind(printedMatch[1]),
       env.DB.prepare(
@@ -815,7 +817,7 @@ async function route(req,env) {
 
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_printer"])) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -829,7 +831,7 @@ async function route(req,env) {
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!requireRole(user,["system_admin","badge_printer"])) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const col=designFile[2]==="front"?"front_key":"back_key";
     const row=await env.DB.prepare("SELECT "+col+" AS object_key FROM badge_designs WHERE id=?").bind(designFile[1]).first();
@@ -848,7 +850,7 @@ async function route(req,env) {
       env.DB.prepare("SELECT status,COUNT(*) AS n FROM badge_requests GROUP BY status").all(),
       env.DB.prepare("SELECT badge_condition,COUNT(*) AS n FROM badge_requests WHERE status IN ('approved','printed') GROUP BY badge_condition").all(),
       env.DB.prepare("SELECT kind,COUNT(*) AS n FROM org_units WHERE active=1 GROUP BY kind").all(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users u LEFT JOIN user_access_profiles p ON p.user_id=u.id WHERE u.role='hr_manager' AND COALESCE(p.profile,'hr_manager')='hr_manager' AND u.active=1").first()
     ]);
     return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,badgeConditions:byCondition.results,orgUnits:units.results,activeHrManagers:users.n});
   }
