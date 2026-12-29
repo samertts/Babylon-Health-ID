@@ -18,20 +18,64 @@
 
 إذا كان اسم Binding للـKV مختلفاً، عدّل الاسم إلى `BABYLON_HEALTH_FILES` أو غيّر الكود وفق الاسم؛ لا تضف R2. احفظ الإعدادات ثم أعد النشر بعد دمج التغيير.
 
-## 3. تطبيق مخطط D1
+### فصل Production عن Preview
 
-افتح D1 → `babylon-health-id-db` → Console، ونفّذ محتوى الملف `migrations/0001_initial.sql` مرة واحدة فقط على قاعدة فارغة. إذا سبق تطبيقه، لا تعِد تنفيذه قبل فحص الجداول؛ أوامر CREATE TABLE ليست كلها قابلة لإعادة التشغيل.
+- موارد الجذر في `wrangler.toml` مخصصة للإنتاج: D1 باسم `babylon-health-id-db` وKV الإنتاج.
+- موارد `env.preview` مخصصة للمعاينة: D1 باسم `babylon-health-id-staging` وKV منفصل.
+- لا تنسخ معرّفات Preview إلى موارد الجذر. ولا تستخدم قاعدة الإنتاج لاختبارات Preview.
+- تأكد من أن GitHub/Cloudflare Preview deploy يستخدم بيئة `preview`، وأن Production deploy يستخدم الجذر فقط.
+- يختبر `tests/test_worker_binding_isolation.py` أن معرفات D1 وKV مختلفة بين البيئتين.
 
-تحقق من وجود الجداول:
-`users`, `employees`, `org_units`, `badge_designs`, `badge_requests`, `sessions`, `audit_logs`, `verification_tokens`, `login_attempts`, `settings`.
+## 3. تطبيق مخطط D1 بأمان
+
+افتح D1 → `babylon-health-id-db`، وخذ نسخة احتياطية أولاً. افحص الجداول وسجل الترحيلات الحالية؛ لا تنفذ ملفاً سبق تطبيقه.
+
+طبّق الملفات غير المطبقة فقط وبالترتيب:
+1. `migrations/0001_initial.sql` — المخطط الأساسي، على قاعدة فارغة فقط.
+2. `migrations/0002_badge_identity_phone.sql` — رقم الهاتف ورقم الباج وتاريخ النفاذ.
+3. `migrations/0003_badge_condition.sql` — حالات سليم/تالف/مفقود/مستبدل.
+4. `migrations/0004_push_subscriptions.sql` — إنشاء سجل اشتراكات الإشعارات القديم (FID).
+5. `migrations/0005_fcm_registration_tokens.sql` — ترقية الأعمدة إلى رموز FCM الحقيقية وتعطيل تسجيلات FID القديمة كي يعيد كل جهاز التسجيل.
+6. `migrations/0006_badge_replacement_workflow.sql` — ربط طلب الاستبدال بالباج الأصلي.
+7. `migrations/0007_replacement_approval_semantics.sql` — عدم إبطال الباج القديم نهائياً إلا بعد اعتماد البديل، والسماح بإعادة الطلب بعد الرفض.
+
+طبّق الملفات غير المطبقة بالترتيب بعد نسخة احتياطية؛ لا تعدّل أو تعِد تشغيل migration سبق تطبيقه.
+
+لا تعِد تنفيذ أي migration سبق تطبيقه. أوامر ALTER TABLE ليست قابلة لإعادة التنفيذ بأمان. سجّل رقم كل migration وتاريخ تطبيقه.
+
+تحقق من وجود الجداول الأساسية، ومن الأعمدة:
+- `employees.phone_number`
+- `badge_requests.badge_number`
+- `badge_requests.valid_until`
+- `badge_requests.badge_condition`
+- `badge_requests.condition_note`
+- `badge_requests.condition_updated_at`
+
+وتحقق من وجود الفهرس الفريد `idx_badge_requests_number` لضمان عدم تكرار رقم الباج.
 
 ## 4. الأسرار
 
 من Worker → Settings → Variables and Secrets، أضف كـEncrypted Secrets:
 - `BOOTSTRAP_SECRET`: قيمة عشوائية قوية لا تقل عن 32 بايت.
 - `NATIONAL_ID_PEPPER`: قيمة عشوائية مختلفة لا تقل عن 32 بايت.
+- `FCM_SERVICE_ACCOUNT_JSON`: ملف خدمة Firebase JSON كاملاً لإرسال إشعارات FCM؛ سر خاص لا يُرفع إلى GitHub.
+- `PUSH_TOKEN_ENCRYPTION_KEY`: مفتاح عشوائي مستقل بطول 32 بايت على الأقل لتشفير رمز تسجيل FCM قبل تخزينه في D1.
 
 أنشئ القيم محلياً على جهازك. لا ترسلها في المحادثة ولا تضعها في GitHub. لا تستخدم كلمة مرورك الشخصية.
+
+### متغيرات Firebase العامة
+
+بعد إنشاء تطبيق Web في Firebase، أضف في Worker → Settings → Variables and Secrets كمتغيرات عامة:
+- `FIREBASE_API_KEY`
+- `FIREBASE_AUTH_DOMAIN`
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_MESSAGING_SENDER_ID`
+- `FIREBASE_APP_ID`
+- `FIREBASE_VAPID_KEY`
+
+أضف مفاتيح الخدمة ومفتاح التشفير أعلاه كـEncrypted Secrets، وليس Plain Text Variables. استخدم مشروع Firebase منفصلاً لبيئة Preview، ولا تضع مفاتيح الإنتاج في Preview.
+
+التفاصيل خطوة بخطوة في `docs/PUSH-NOTIFICATIONS-SETUP.md`. لا ترسل ملف Service Account أو مفاتيح التشفير في المحادثة.
 
 ## 5. إنشاء مسؤول النظام الأول
 
@@ -48,7 +92,7 @@ curl -X POST "https://babylon-health-id.fetphash.workers.dev/api/setup/bootstrap
 
 ## 6. التحقق بعد النشر
 
-- افتح `/api/health`: يجب أن تكون `database: true` و`privateStorage: true` و`storage: "Cloudflare KV"`.
+- افتح `/api/health`: يجب أن تكون `status: "ok"` و`database: true` و`database_schema_ready: true` و`private_storage: true` و`mode: "ready"`. إذا أعاد `503` فراجع ربط D1 وKV وتطبيق جميع migrations.
 - سجّل الدخول بمسؤول النظام.
 - أنشئ حساب مدير الموارد البشرية.
 - أضف موظفاً تجريبياً ببيانات وهمية، ثم اختبر مطابقة الاسم والرقم الوطني.
