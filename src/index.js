@@ -340,7 +340,7 @@ async function route(req,env) {
   if(path==="/api/public/badge-status"&&method==="GET") {
     if(!await rateLimit(env,req,"badge_status")) return json({error:"too_many_attempts"},429);
     const number=String(url.searchParams.get("number")||"").trim().toUpperCase();
-    if(!/^BHID-2027-[A-F0-9]{10}$/.test(number)) return json({valid:false,status:"invalid_number"},400);
+    if(!/^BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})$/.test(number)) return json({valid:false,status:"invalid_number"},400);
     const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE badge_number=?").bind(number).first();
     if(!badge) return json({valid:false,status:"not_found"});
     const today=new Date().toISOString().slice(0,10);
@@ -420,7 +420,8 @@ async function route(req,env) {
           "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' " +
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending')"
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=date('now'))"
         ).bind(requestId,key,tokenHash,now),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
@@ -437,8 +438,11 @@ async function route(req,env) {
         const pending=await env.DB.prepare(
           "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
         ).bind(v.employee_id).first();
+        const activeBadge=await env.DB.prepare(
+          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') LIMIT 1"
+        ).bind(v.employee_id).first();
         await deletePrivateFile(env,key);
-        return json({error:pending?"request_already_pending":"verification_already_used_expired_or_employee_inactive"},409);
+        return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
     await sendBadgePush(env,v.employee_id,"badge.request_submitted","تم استلام طلب الباج","استلمنا طلبك وهو بانتظار مراجعة الإدارة.");
@@ -545,8 +549,8 @@ async function route(req,env) {
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
     const original=await env.DB.prepare(
-      "SELECT id,employee_id,portrait_key,design_id,status,badge_condition,valid_until " +
-      "FROM badge_requests WHERE id=?"
+      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active " +
+      "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition))
@@ -601,7 +605,7 @@ async function route(req,env) {
       "SELECT employee_id,replacement_of_request_id,replacement_reason FROM badge_requests WHERE id=? AND status='pending'"
     ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
-    const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase():null;
+    const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
     if(data.status==="approved"&&target.replacement_of_request_id) {
       const original=await env.DB.prepare(
