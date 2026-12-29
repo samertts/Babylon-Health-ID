@@ -25,7 +25,7 @@ class PwaPrivacyContractTests(unittest.TestCase):
     def test_app_registers_service_worker_only_over_https(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
         self.assertIn('navigator.serviceWorker.register("/sw.js")', app)
-        self.assertIn('location.protocol === "https:"', app)
+        self.assertIn('location.protocol==="https:"', app)
 
 
 if __name__ == "__main__":
