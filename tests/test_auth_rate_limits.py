@@ -25,7 +25,8 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
     def test_employee_verification_uses_identity_specific_failure_key(self):
         self.assertIn("async function rateLimitIdentityFailure(env,req,national,name)", self.source)
         self.assertIn('hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER)', self.source)
-        self.assertIn("async function clearEmployeeFailureLimit(env,req)", self.source)
+        self.assertIn("async function clearEmployeeFailureLimit(env,req,national,name)", self.source)
+        self.assertIn("incrementRateLimit(env,ipKey,10)", self.source)
 
     def test_login_equalizes_unknown_account_password_work(self):
         self.assertIn('passwordHash(password,user?.password_salt||"invalid-account-salt")', self.source)
