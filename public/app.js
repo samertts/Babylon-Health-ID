@@ -144,3 +144,8 @@ async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRow
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 refreshAuth();
+
+// Cache only the public application shell. API requests and personal data are never stored offline.
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+ navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
