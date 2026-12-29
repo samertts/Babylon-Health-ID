@@ -1,0 +1,7 @@
+# This config is used only for applying migrations to the isolated Preview D1 database.
+# Verify the target database ID before every remote migration operation.
+[[d1_databases]]
+binding = "PREVIEW_DB"
+database_name = "babylon-health-id-staging"
+database_id = "2632546b-0256-42eb-b236-051c1b5b1cf5"
+migrations_dir = "migrations"
