@@ -141,9 +141,6 @@ async function incrementRateLimit(env,key,limit=10) {
 async function rateLimit(env,req,scope="auth",limit=60) {
   return incrementRateLimit(env,await ipRateLimitKey(env,req,scope),limit);
 }
-async function rateLimitAccount(env,username,limit=60) {
-  return incrementRateLimit(env,await accountRateLimitKey(env,username),limit);
-}
 async function rateLimitFailure(env,username) {
   const accountKey=await accountRateLimitKey(env,"failed|"+username);
   return incrementRateLimit(env,accountKey,10);
