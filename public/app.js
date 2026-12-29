@@ -13,6 +13,17 @@ function loadScript(src,globalName){
 }
 
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
+function refreshOfficialLogo(){
+ const logo=$("#officialLogo"),fallback=$("#logoFallback");
+ if(!logo||!fallback)return;
+ logo.addEventListener("load",()=>{logo.hidden=false;fallback.hidden=true;},{once:true});
+ logo.addEventListener("error",()=>{logo.hidden=true;fallback.hidden=false;},{once:true});
+ if(logo.complete){
+  if(logo.naturalWidth>0){logo.hidden=false;fallback.hidden=true;}
+  else{logo.hidden=true;fallback.hidden=false;}
+ }
+}
+refreshOfficialLogo();
 async function api(path,options={}) {
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort("request_timeout"),20000);
@@ -188,6 +199,8 @@ $("#bootstrapAdmin").onclick=async()=>{
   const messages={
    unauthorized:"رفض الخادم سر التهيئة. تأكد أنه سر BOOTSTRAP_SECRET المحفوظ في بيئة Production، وليس Preview.",
    bootstrap_already_used:"التهيئة مستخدمة بالفعل أو يوجد حساب في قاعدة البيانات المرتبطة بهذا النشر.",
+   bootstrap_failed:"تعذر إكمال معاملة إنشاء المسؤول في قاعدة البيانات. لم نعد المحاولة تلقائياً؛ راجع سجل Worker باستخدام رقم التتبع الظاهر.",
+
    invalid_admin_fields:"بيانات الحساب غير مطابقة للشروط.",
    server_not_configured:"إعداد BOOTSTRAP_SECRET غير موجود أو أقصر من 32 حرفاً في Worker الحالي.",
    database_schema_not_ready:"قاعدة D1 غير مهيأة بالكامل. طبّق جميع ملفات migrations بالترتيب ثم أعد تحميل الصفحة.",
@@ -276,7 +289,7 @@ $("#confirmExcelImport").onclick=async()=>{
  }catch(err){msg("توقف الاستيراد: "+err.message)}finally{btn.textContent="تأكيد استيراد السجلات الصالحة";btn.disabled=!stagedExcelRows.some(x=>x.valid);}
 };
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
-$("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
+$("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
 async function loadRequests(){try{
