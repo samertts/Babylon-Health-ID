@@ -1,0 +1,89 @@
+/* Babylon Health ID — Arabic administration UI refresh
+   CSS-only enhancement: no runtime dependency, no external font, no tracking.
+   Designed for RTL, low-end phones, reduced motion, and print-safe controls. */
+:root{
+  color-scheme:light;
+  --bh-navy:#0b2f55;--bh-blue:#17588c;--bh-blue-soft:#eaf2f9;
+  --bh-gold:#c9a044;--bh-red:#bd3038;--bh-ink:#172b40;
+  --bh-muted:#64778a;--bh-line:#dce5ee;--bh-bg:#f3f6fa;
+  --bh-card:#fff;--bh-shadow:0 10px 28px rgba(9,42,75,.07);
+}
+body{background:linear-gradient(145deg,#edf3f9 0,#f7f9fc 45%,#eef3f8 100%);color:var(--bh-ink)}
+header{position:relative;overflow:hidden;background:linear-gradient(115deg,#071d35 0%,#0b3158 56%,#1a5b8d 100%);box-shadow:0 8px 24px rgba(4,25,46,.16)}
+header:after{content:"";position:absolute;inset:auto -8% -68px auto;width:260px;height:180px;border:1px solid rgba(255,255,255,.09);border-radius:50%;transform:rotate(-18deg);pointer-events:none}
+header .brand{position:relative;z-index:1}
+.logo,.logo-fallback{border-radius:18px!important;border:2px solid rgba(201,160,68,.85)!important;box-shadow:0 5px 18px #0003}
+header h1{letter-spacing:-.35px}
+header p{opacity:.9}
+main.wrap{padding-top:24px}
+#message{position:sticky;top:8px;z-index:50;max-width:100%;backdrop-filter:blur(8px)}
+.card{background:var(--bh-card);border:1px solid var(--bh-line);border-radius:18px;box-shadow:var(--bh-shadow);transition:box-shadow .18s,border-color .18s}
+.card:hover{border-color:#cbd9e7}
+#staff{border-top:4px solid var(--bh-gold);overflow:hidden}
+#staff>.actions{align-items:center;padding-bottom:16px;border-bottom:1px solid var(--bh-line)}
+#who{display:flex;align-items:center;gap:9px;color:var(--bh-navy)}
+#who:before{content:"";display:inline-block;width:9px;height:28px;border-radius:9px;background:var(--bh-gold)}
+#adminPanel,#hrPanel{gap:17px}
+.dashboard-nav{position:sticky;top:0;z-index:25;display:flex;flex-wrap:nowrap;gap:8px;padding:12px 4px;background:rgba(243,246,250,.94);border-bottom:1px solid var(--bh-line);backdrop-filter:blur(12px);scrollbar-width:thin}
+.dashboard-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:7px 14px;border:1px solid #d7e2ed;border-radius:12px;background:#fff;color:var(--bh-navy);font-size:13px;font-weight:800;text-decoration:none;white-space:nowrap;box-shadow:0 2px 7px #0b2f5509;transition:background .15s,border-color .15s,transform .15s}
+.dashboard-nav a:hover{background:var(--bh-blue-soft);border-color:#a9c2d9;transform:translateY(-1px)}
+.dashboard-section{display:flex;align-items:center;gap:10px;margin:15px 0 5px!important;padding:13px 15px!important;border:1px solid var(--bh-line);border-right:4px solid var(--bh-gold)!important;border-radius:13px!important;background:linear-gradient(90deg,#fff,#f5f8fb)!important;color:var(--bh-navy);font-size:1.08rem!important}
+#hrPanel>h3:not(.dashboard-section),#adminPanel>h3:not(.dashboard-section){margin-top:20px}
+#statsCards{grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:11px}
+#statsCards>.card{position:relative;min-height:106px;padding:16px 17px;border-radius:15px;border-top:3px solid #9bb8d0;box-shadow:0 5px 16px #0b2f5509}
+#statsCards>.card:nth-child(4n+1){border-top-color:var(--bh-navy)}
+#statsCards>.card:nth-child(4n+2){border-top-color:var(--bh-gold)}
+#statsCards>.card:nth-child(4n+3){border-top-color:#4c8b78}
+#statsCards>.card:nth-child(4n){border-top-color:#b45a60}
+#statsCards .muted{font-size:12px;font-weight:700;color:var(--bh-muted)}
+#statsCards .card div:last-child{font-size:1.8rem!important;line-height:1.35;margin-top:7px}
+input,textarea,select{min-height:46px;border:1px solid #cbd8e4;border-radius:11px;background:#fff;color:var(--bh-ink);box-shadow:inset 0 1px 2px #102d4708}
+textarea{resize:vertical}
+input:hover,textarea:hover,select:hover{border-color:#9eb4c8}
+input:focus,textarea:focus,select:focus{outline:3px solid rgba(23,88,140,.14);border-color:var(--bh-blue)}
+label{font-size:13px;color:#344e67}
+button,.btn{min-height:42px;border-radius:11px;background:linear-gradient(135deg,var(--bh-navy),#174e7b);box-shadow:0 3px 9px rgba(9,46,87,.13);font-size:13px;font-weight:800;letter-spacing:0}
+button.secondary{background:#edf3f8;color:var(--bh-navy);border:1px solid #d6e1eb;box-shadow:none}
+button.danger{background:#a9232b}
+button:hover,.btn:hover{filter:brightness(1.06);box-shadow:0 5px 13px rgba(9,46,87,.16)}
+button:disabled{filter:grayscale(.25);box-shadow:none}
+.notice{border-radius:12px}
+.table-wrap{border:1px solid var(--bh-line);border-radius:13px;box-shadow:0 3px 12px #0b2f5508}
+table{font-size:13px}
+th{background:#edf3f8;color:#173e62;padding:12px 10px}
+td{padding:10px;border-bottom:1px solid #e9eef3}
+tbody tr:nth-child(even){background:#fbfcfe}
+tbody tr:hover{background:#f0f6fb}
+#deviceDiagnostics{background:#f8fafc;border-style:dashed}
+#loginBox{background:linear-gradient(150deg,#fff,#f5f8fb)}
+#badgeStatusPanel{background:linear-gradient(150deg,#fff,#fffcf4)}
+#verifyPanel{background:linear-gradient(150deg,#fff,#f9fbfd)}
+#requestPanel,#bootstrapPanel{box-shadow:0 12px 32px rgba(9,46,87,.09)}
+#portraitPreview{border:1px solid var(--bh-line);background:#f5f7fa}
+footer{background:#fff;border-top:1px solid var(--bh-line);margin-top:12px}
+@media(min-width:900px){
+  #staff{padding:26px}
+  #adminPanel{gap:20px}
+  #adminPanel .grid{gap:14px}
+  #adminPanel .dashboard-nav{margin-inline:-8px;padding-inline:8px}
+}
+@media(max-width:700px){
+  main.wrap{padding-top:13px}
+  #staff{padding:13px}
+  #staff>.actions{gap:10px}
+  #who{font-size:1rem}
+  .dashboard-nav{margin-inline:-5px;padding:9px 5px;gap:6px}
+  .dashboard-nav a{min-height:38px;padding:6px 11px;font-size:12px}
+  #statsCards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #statsCards>.card{min-height:92px;padding:12px}
+  #statsCards .card div:last-child{font-size:1.5rem!important}
+  .table-wrap{border-radius:10px}
+  .actions button,.actions .btn{flex:0 0 auto}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
+@media print{
+  header,footer,#message,.dashboard-nav,button,.btn,#loginBox,#badgeStatusPanel{box-shadow:none!important}
+  body{background:#fff}
+}
