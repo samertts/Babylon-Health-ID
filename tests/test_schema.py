@@ -9,7 +9,7 @@ class InitialMigrationTests(unittest.TestCase):
         cls.db = sqlite3.connect(":memory:")
         cls.db.row_factory = sqlite3.Row
         cls.db.executescript(
-            Path("migrations/0001_initial.sql").read_text(encoding="utf-8")
+            "\n".join(p.read_text(encoding="utf-8") for p in sorted(Path("migrations").glob("*.sql")))
         )
 
     def test_required_tables_exist(self):
@@ -45,6 +45,12 @@ class InitialMigrationTests(unittest.TestCase):
             self.db.execute(
                 "INSERT INTO badge_designs(id,name,approved,active) VALUES('d2','Design 2',1,1)"
             )
+
+    def test_auth_and_audit_maintenance_indexes_exist(self):
+        indexes = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        self.assertIn("idx_login_attempts_window", indexes)
+        self.assertIn("idx_audit_actor_created", indexes)
+        self.assertIn("idx_badge_requests_employee_status", indexes)
 
     def test_employee_identifiers_are_unique(self):
         self.db.execute(
