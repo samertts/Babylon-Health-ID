@@ -212,7 +212,7 @@ async function route(req,env) {
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
     if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim();
+    const username=String(data.username||"").trim().toLowerCase();
     const displayName=String(data.display_name||"").trim();
     const password=String(data.password||"");
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
@@ -245,7 +245,7 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"login",60)) return json({error:"too_many_requests"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim();
+    const username=String(data.username||"").trim().toLowerCase();
     const password=String(data.password||"");
     if(username.length<1||username.length>40||new TextEncoder().encode(password).length>1024) return json({error:"invalid_credentials"},401);
     if(!await rateLimitFailure(env,req,username,"login")) return json({error:"too_many_failed_attempts"},429);
@@ -341,7 +341,7 @@ async function route(req,env) {
   if(path==="/api/admin/users"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
-    const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
+    const username=String(data.username||"").trim().toLowerCase(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
     const id=crypto.randomUUID(),salt=randomToken();
     let hash;
