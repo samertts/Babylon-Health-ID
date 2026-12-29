@@ -715,7 +715,7 @@ async function route(req,env) {
     return json({created:true,request_id:newRequestId,status:"pending",replacement_of:original.id},201);
   }
 
-  const review=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/review$/i);
+  const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
@@ -786,7 +786,7 @@ async function route(req,env) {
     return new Response(response.body,{headers});
   }
 
-  const printedMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/printed$/i);
+  const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const results=await env.DB.batch([
