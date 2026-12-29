@@ -207,7 +207,8 @@ async function route(req,env) {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured"},503);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    if(!await rateLimit(env,req,"bootstrap")) return json({error:"too_many_attempts"},429);
+    if(!await rateLimit(env,req,"bootstrap",30)) return json({error:"too_many_requests"},429);
+    if(!await rateLimitFailure(env,req,null,"bootstrap")) return json({error:"too_many_failed_attempts"},429);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
@@ -218,7 +219,7 @@ async function route(req,env) {
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120) return json({error:"invalid_admin_fields"},400);
     let count;
     try { count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
-    catch(e) { console.error("[bootstrap] count_failed",e?.name||"Error",e?.message||""); return json({error:"bootstrap_database_check_failed"},503); }
+    catch(e) { console.error("[bootstrap] count_failed",e?.name||"Error"); return json({error:"bootstrap_database_check_failed"},503); }
     if(!count||count.n>0) return json({error:"bootstrap_already_used"},409);
     const id=crypto.randomUUID(), salt=randomToken();
     let hash;
@@ -230,7 +231,7 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
       ]);
     } catch(e) {
-      console.error("[bootstrap] account_transaction_failed",e?.name||"Error",e?.message||"");
+      console.error("[bootstrap] account_transaction_failed",e?.name||"Error");
       let after;
       try { after=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(); }
       catch(readError) { console.error("[bootstrap] recovery_check_failed",readError?.name||"Error"); return json({error:"bootstrap_recovery_check_failed"},503); }
