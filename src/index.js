@@ -277,6 +277,8 @@ async function route(req,env) {
 
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req);
