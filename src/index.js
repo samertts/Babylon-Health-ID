@@ -564,7 +564,8 @@ export default {
     let response;
     try { response=await route(request,env); }
     catch(e) {
-      response=json({error:"service_not_configured_or_internal_error",message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
+      console.error("[worker] request_failed",e?.name||"Error");
+      response=json({error:"service_temporarily_unavailable"},503);
     }
     return secureResponse(response,request);
   }
