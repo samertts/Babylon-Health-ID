@@ -53,6 +53,17 @@ class InitialMigrationTests(unittest.TestCase):
             "idx_badge_push_token",
         }.issubset(indexes))
 
+    def test_request_transaction_consumes_verification_only_after_request_insert(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "AND EXISTS (SELECT 1 FROM badge_requests r WHERE r.id=? AND r.employee_id=verification_tokens.employee_id)",
+            source,
+        )
+        self.assertIn(
+            ").bind(tokenHash,now,requestId),",
+            source,
+        )
+
     def test_replacement_migration_links_one_replacement_and_allows_retry_after_rejection(self):
         self.db.execute(
             "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) "
