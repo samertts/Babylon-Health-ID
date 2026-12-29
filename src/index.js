@@ -257,14 +257,17 @@ async function databaseReadiness(env) {
   } catch {}
   return {database,schemaReady};
 }
+function authRateLimitSecret(env) {
+  const secret=env.BOOTSTRAP_SECRET;
+  if(typeof secret!=="string"||secret.length<32) throw new Error("BOOTSTRAP_SECRET must be configured for authentication rate limiting.");
+  return secret;
+}
 async function ipRateLimitKey(env,req,scope) {
-  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
   const ip=req.headers.get("CF-Connecting-IP")||"unknown";
-  return hmac(scope+"|"+ip,env.NATIONAL_ID_PEPPER);
+  return hmac(scope+"|"+ip,authRateLimitSecret(env));
 }
 async function accountRateLimitKey(env,username) {
-  if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) throw new Error("NATIONAL_ID_PEPPER is not configured.");
-  return hmac("login-account|"+String(username||"").trim().toLowerCase(),env.NATIONAL_ID_PEPPER);
+  return hmac("login-account|"+String(username||"").trim().toLowerCase(),authRateLimitSecret(env));
 }
 async function incrementRateLimit(env,key,limit=10) {
   const now=Math.floor(Date.now()/1000), window=600;
@@ -330,8 +333,6 @@ async function route(req,env) {
 
   if(path==="/api/setup/bootstrap"&&method==="POST") {
     if(!env.BOOTSTRAP_SECRET||env.BOOTSTRAP_SECRET.length<32) return json({error:"server_not_configured",detail:"BOOTSTRAP_SECRET is missing or shorter than 32 characters in this Worker environment."},503);
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"identity_verification_not_configured"},503);
-    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     if(!await rateLimit(env,req,"bootstrap",5)) return json({error:"too_many_attempts"},429);
     const supplied=req.headers.get("X-Bootstrap-Secret")||"";
     if(!safeEqual(supplied,env.BOOTSTRAP_SECRET)) return json({error:"unauthorized"},401);
@@ -373,7 +374,6 @@ async function route(req,env) {
   }
 
   if(path==="/api/auth/login"&&method==="POST") {
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"login",60)) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const username=String(data.username||"").trim();
