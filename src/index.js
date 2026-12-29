@@ -113,14 +113,11 @@ async function rateLimitAccount(env,username,limit=60) {
   return incrementRateLimit(env,await accountRateLimitKey(env,username),limit);
 }
 async function rateLimitFailure(env,req,username,scope) {
-  const [ipKey,accountKey]=await Promise.all([
-    ipRateLimitKey(env,req,scope+"|failed"),
-    accountRateLimitKey(env,"failed|"+username)
-  ]);
-  const [ipAllowed,accountAllowed]=await Promise.all([
-    incrementRateLimit(env,ipKey,10),
-    incrementRateLimit(env,accountKey,10)
-  ]);
+  const ipKey=await ipRateLimitKey(env,req,scope+"|failed");
+  const ipAllowed=await incrementRateLimit(env,ipKey,10);
+  if(!username) return ipAllowed;
+  const accountKey=await accountRateLimitKey(env,"failed|"+username);
+  const accountAllowed=await incrementRateLimit(env,accountKey,10);
   return ipAllowed&&accountAllowed;
 }
 
@@ -194,11 +191,9 @@ async function route(req,env) {
     try { hash=await passwordHash(password,salt); }
     catch(e) { console.error("[bootstrap] password_hash_failed",e?.name||"Error",e?.message||""); return json({error:"bootstrap_password_hash_failed"},503); }
     try {
-      const bootstrapIpKey=await ipRateLimitKey(env,req,"bootstrap");
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'system_admin')").bind(id,username,displayName,hash,salt),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}"),
-        env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(bootstrapIpKey)
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),id,"bootstrap_admin_created","user",id,"{}")
       ]);
     } catch(e) {
       console.error("[bootstrap] account_transaction_failed",e?.name||"Error",e?.message||"");
@@ -231,9 +226,11 @@ async function route(req,env) {
     }
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
     try {
+      const [failedIpKey,failedAccountKey]=await Promise.all([ipRateLimitKey(env,req,"login|failed"),accountRateLimitKey(env,"failed|"+username)]);
       await env.DB.batch([
         env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),user.id,expires),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}")
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"login","user",user.id,"{}"),
+        env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash IN (?,?)").bind(failedIpKey,failedAccountKey)
       ]);
     } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
@@ -254,11 +251,15 @@ async function route(req,env) {
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) {
-      if(!await rateLimitFailure(env,req,"employee-identity","employee_verify")) return json({error:"too_many_attempts"},429);
+      if(!await rateLimitFailure(env,req,null,"employee_verify")) return json({error:"too_many_attempts"},429);
       return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
     }
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
-    await env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires).run();
+    const verifyFailureKey=await ipRateLimitKey(env,req,"employee_verify|failed");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires),
+      env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(verifyFailureKey)
+    ]);
     return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
   }
 
