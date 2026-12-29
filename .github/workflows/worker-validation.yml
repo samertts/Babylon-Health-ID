@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main]
   pull_request:
     branches: [main]
   workflow_dispatch:
