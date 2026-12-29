@@ -855,8 +855,20 @@ async function route(req,env) {
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
     await putPrivateFile(env,key,file);
-    await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
-    await audit(env,user,"official_logo_updated","setting","official_logo_key");
+    const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"official_logo_updated","setting","official_logo_key","{}")
+      ]);
+    } catch(error) {
+      await deletePrivateFile(env,key);
+      throw error;
+    }
+    if(previous?.value&&previous.value!==key) {
+      try { await deletePrivateFile(env,previous.value); }
+      catch(error) { console.error("old_logo_cleanup_failed",error?.name||"Error"); }
+    }
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
@@ -869,8 +881,16 @@ async function route(req,env) {
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
     try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
-    await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
-    await audit(env,user,"badge_design_uploaded","badge_design",id);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"badge_design_uploaded","badge_design",id,"{}")
+      ]);
+    } catch(error) {
+      await deletePrivateFile(env,frontKey);
+      await deletePrivateFile(env,backKey);
+      throw error;
+    }
     return json({created:true,id,status:"pending_approval"},201);
   }
   if(path==="/api/admin/designs"&&method==="GET") {
@@ -932,7 +952,7 @@ export default {
         error_name:e?.name||"Error",
         error_message:String(e?.message||"unknown").slice(0,240)
       });
-      response=json({error:"service_not_configured_or_internal_error",request_id:requestId,message:env.DEBUG_ERRORS?String(e.message):"Service temporarily unavailable"},503);
+      response=json({error:"service_temporarily_unavailable",request_id:requestId},503);
     }
     return secureResponse(response,request);
   }
