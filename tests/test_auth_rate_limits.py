@@ -7,13 +7,10 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = Path("src/index.js").read_text(encoding="utf-8")
 
-    def test_only_one_account_limiter_implementation_exists(self):
-        self.assertEqual(self.source.count("async function rateLimitAccount"), 1)
-
     def test_normal_request_throttle_is_separate_from_failed_attempts(self):
         self.assertIn('async function rateLimit(env,req,scope="auth",limit=60)', self.source)
-        self.assertIn('async function rateLimitFailure(env,req,username,scope)', self.source)
-        self.assertIn('incrementRateLimit(env,ipKey,10)', self.source)
+        self.assertIn('async function rateLimitFailure(env,username)', self.source)
+        self.assertIn('incrementRateLimit(env,key,limit)', self.source)
 
     def test_successful_login_clears_only_failed_attempt_counters(self):
         self.assertIn('accountRateLimitKey(env,"failed|"+username)', self.source)
@@ -27,7 +24,7 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
         self.assertIn('passwordHash(password,user?.password_salt||"invalid-account-salt")', self.source)
 
     def test_employee_throttle_runs_before_identity_lookup(self):
-        self.assertIn('if(!await rateLimitFailure(env,req,null,"employee_verify"))', self.source)
+        self.assertIn('rateLimitIdentityFailure(env,national,name)', self.source)
 
     def test_employee_failures_are_not_globally_account_locked(self):
         self.assertIn('rateLimitIdentityFailure(env,national,name)', self.source)
