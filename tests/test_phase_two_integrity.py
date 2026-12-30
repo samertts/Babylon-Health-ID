@@ -208,7 +208,9 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         self.assertIn('data.rows.length>10', source)
         self.assertIn('totalRows>1000', source)
         self.assertIn('importFinalize&&method==="POST"', source)
-        self.assertIn('status==="preparing"', source)
+        # Existing chunks are accepted only while the batch is preparing; finalized batches are immutable.
+        self.assertIn('batch.status!=="preparing"', source)
+        self.assertIn("WHERE id=? AND status='preparing'", source)
         self.assertIn('employee_number_key', source)
         self.assertIn('normalizePhone(row?.phone_number)', source)
         self.assertIn('validPhone(phone)', source)
