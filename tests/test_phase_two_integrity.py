@@ -249,7 +249,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn("adminDialog({title:", app)
         self.assertIn("if(!await adminDialog(", app)
-        self.assertNotRegex(app, r"\\b(?:prompt|confirm)\\s*\\(")
+        self.assertNotRegex(app, r"\b(?:prompt|confirm)\s*\(")
         self.assertIn("&#39;", app)
         self.assertIn('"employeeSearch"', app)
 
