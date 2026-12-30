@@ -31,6 +31,19 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("محل العمل", source)
         self.assertIn("class='workplace'", source)
 
+    def test_badge_request_and_print_require_official_branding(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        request_start = source.index('if(path==="/api/employee/request"&&method==="POST")')
+        request_end = source.index('if(path==="/api/hr/employees"&&method==="POST")', request_start)
+        request_route = source[request_start:request_end]
+        print_start = source.index('if(cardMatch&&method==="GET")')
+        print_end = source.index('const designFile=', print_start)
+        print_route = source[print_start:print_end]
+        for route in (request_route, print_route):
+            self.assertIn("approved_design_required", route)
+            self.assertIn("official_logo_required", route)
+            self.assertIn("official_logo_file_missing", route)
+
     def test_printers_can_read_approved_design_assets_without_draft_access(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn('const canReadAll=await hasPermission(env,user,"designs.read")', source)
