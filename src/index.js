@@ -144,6 +144,37 @@ async function hasPermission(env,user,key){
 async function requirePermission(env,user,key){
  return await hasPermission(env,user,key);
 }
+
+// A delegated permission is usable only inside an explicitly assigned
+// organizational subtree. A null resource unit is never visible to HR users.
+async function hasScopedPermission(env,user,key,orgUnitId){
+ if(!await hasPermission(env,user,key))return false;
+ if(user.role==="system_admin")return true;
+ if(typeof orgUnitId!=="string"||!orgUnitId)return false;
+ const row=await env.DB.prepare(`WITH RECURSIVE ancestors(id,parent_id) AS (
+   SELECT id,parent_id FROM org_units WHERE id=?
+   UNION ALL
+   SELECT parent.id,parent.parent_id FROM org_units parent JOIN ancestors child ON child.parent_id=parent.id
+ )
+ SELECT 1 AS allowed
+ FROM user_permission_scopes scope
+ JOIN user_permissions permission ON permission.user_id=scope.user_id AND permission.permission_key=scope.permission_key
+ WHERE scope.user_id=? AND scope.permission_key=? AND scope.org_unit_id IN (SELECT id FROM ancestors)
+ LIMIT 1`).bind(orgUnitId,user.id,key).first();
+ return !!row;
+}
+async function hasOrgScope(env,user,orgUnitId){
+ if(user?.role==="system_admin")return true;
+ if(typeof orgUnitId!=="string"||!orgUnitId)return false;
+ const row=await env.DB.prepare(`WITH RECURSIVE ancestors(id,parent_id) AS (
+   SELECT id,parent_id FROM org_units WHERE id=?
+   UNION ALL
+   SELECT parent.id,parent.parent_id FROM org_units parent JOIN ancestors child ON child.parent_id=parent.id
+ )
+ SELECT 1 AS allowed FROM user_permission_scopes scope
+ WHERE scope.user_id=? AND scope.org_unit_id IN (SELECT id FROM ancestors) LIMIT 1`).bind(orgUnitId,user.id).first();
+ return !!row;
+}
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
 
