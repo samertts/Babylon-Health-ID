@@ -400,8 +400,18 @@ $("#cancelEmployeeMove").onclick=()=>{$("#employeeMovePanel").hidden=true;};
 $("#closeEmployeeHistory").onclick=()=>{$("#employeeHistoryPanel").hidden=true;};
 async function cancelImportBatch(id){
  if(!confirm("إلغاء دفعة الاستيراد؟ لن تُضاف سجلاتها إلى النظام."))return;
- try{await api("/api/hr/imports/"+encodeURIComponent(id)+"/cancel",{method:"POST"});msg("تم إلغاء دفعة الاستيراد.",true);await Promise.all([loadEmployeeImports(),loadOrgImports()]);}
- catch(error){msg("تعذر إلغاء الدفعة: "+error.message);}
+ try{
+  await api("/api/hr/imports/"+encodeURIComponent(id)+"/cancel",{method:"POST"});
+  if(id===activeEmployeeImportId){
+   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportStarted=false;activeEmployeeImportFileName="";activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;stagedExcelRows=[];
+   $("#excelFile").value="";$("#excelPreview").hidden=true;$("#cancelExcelImport").hidden=true;$("#confirmExcelImport").textContent="إرسال للمعاينة الآمنة";$("#confirmExcelImport").disabled=true;
+  }
+  if(id===activeOrgImportId){
+   activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportStarted=false;activeOrgImportFileName="";activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
+   $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;$("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
+  }
+  msg("تم إلغاء دفعة الاستيراد.",true);await Promise.all([loadEmployeeImports(),loadOrgImports()]);
+ }catch(error){msg("تعذر إلغاء الدفعة: "+error.message);}
 }
 async function loadEmployeeImports(){
  const root=$("#employeeImportHistory");if(!root)return;
