@@ -1306,6 +1306,49 @@ async function route(req,env) {
     return response;
   }
 
+  if(path==="/api/assistant/chat"&&method==="POST") {
+    const data=await bodyJson(req,12*1024);
+    const question=String(data?.message||"").trim();
+    if(question.length<2||question.length>3000) return json({error:"message_length_must_be_2_to_3000"},400);
+    if(!env.AI||typeof env.AI.run!=="function") return json({error:"assistant_ai_not_configured",fallback_available:true},503);
+    const systemPrompt="أنت مساعد تشغيلي لمنصة Babylon Health ID التابعة لدائرة صحة بابل. أجب بالعربية الواضحة وباختصار عملي. ساعد في شرح خطوات استخدام النظام وإدارة الحسابات والموظفين والطلبات والطباعة والاستيراد. لا تطلب أو تكشف كلمات المرور أو الأسرار أو أرقام الهوية الوطنية أو صور البطاقات أو بيانات شخصية. لا تدّعِ تنفيذ أي إجراء أو تعديل بيانات. لا تتخذ قرارات اعتماد أو رفض أو تحقق هوية نيابة عن الموظف المختص. إذا كان السؤال يتطلب بيانات حية من النظام فقل إنك لا تملك وصولاً إليها ووجّه المستخدم إلى الصفحة المناسبة. عند عدم التأكد صرّح بذلك.";
+    try {
+      const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{
+        messages:[
+          {role:"system",content:systemPrompt},
+          {role:"user",content:question}
+        ],
+        max_tokens:500,
+        temperature:0.2
+      });
+      const answer=String(result?.response||result?.output_text||"").trim();
+      if(!answer) return json({error:"assistant_empty_response"},502);
+      return json({answer,model:"@cf/meta/llama-3.1-8b-instruct",disclaimer:"المساعد يقدم إرشاداً فقط ولا ينفذ تغييرات أو يعتمد معاملات."});
+    } catch(error) {
+      console.error("[assistant] inference_failed",{error_name:error?.name||"Error"});
+      return json({error:"assistant_temporarily_unavailable"},503);
+    }
+  }
+
+  const purgeImport=path.match(/^\/api\/admin\/imports\/([0-9a-f-]+)$/i);
+  if(purgeImport&&method==="DELETE") {
+    if(!user||user.role!=="system_admin") return json({error:"forbidden"},403);
+    const batch=await env.DB.prepare("SELECT id,status,created_by FROM import_batches WHERE id=?").bind(purgeImport[1]).first();
+    if(!batch) return json({error:"import_not_found"},404);
+    if(batch.status!=="cancelled") return json({error:"only_cancelled_import_batches_can_be_deleted"},409);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"cancelled_import_batch_deleted","import_batch",batch.id,JSON.stringify({created_by:batch.created_by})),
+        env.DB.prepare("DELETE FROM import_batches WHERE id=? AND status='cancelled'").bind(batch.id)
+      ]);
+    } catch(error) {
+      console.error("[admin] import_purge_failed",{error_name:error?.name||"Error"});
+      return json({error:"import_delete_failed"},503);
+    }
+    return json({deleted:true,entity:"cancelled_import_batch",audit_recorded:true});
+  }
+
   if(path==="/api/admin/stats"&&method==="GET") {
     if(!await hasPermission(env,user,"stats.read")) return json({error:"forbidden"},403);
     const [employees,activeEmployees,requests,byStatus,byCondition,units,users]=await Promise.all([
