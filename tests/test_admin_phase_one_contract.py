@@ -1,0 +1,43 @@
+from pathlib import Path
+import unittest
+
+
+class AdminPhaseOneContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.worker = Path("src/index.js").read_text(encoding="utf-8")
+        cls.client = Path("public/app.js").read_text(encoding="utf-8")
+        cls.html = Path("public/index.html").read_text(encoding="utf-8")
+
+    def test_org_unit_mutations_are_system_admin_only(self):
+        self.assertIn('orgUnitRoute&&method==="PUT"', self.worker)
+        self.assertIn('deactivateOrg&&method==="POST"', self.worker)
+        self.assertIn('requireRole(user,["system_admin"])', self.worker)
+        self.assertIn("org_unit_cycle_not_allowed", self.worker)
+        self.assertIn("active_child_units_exist", self.worker)
+        self.assertIn("active_employees_assigned", self.worker)
+
+    def test_org_unit_mutations_are_audited(self):
+        self.assertIn('"org_unit_updated"', self.worker)
+        self.assertIn('"org_unit_deactivated"', self.worker)
+
+    def test_org_unit_admin_ui_has_edit_and_disable(self):
+        self.assertIn('data-org-edit=', self.client)
+        self.assertIn('data-org-disable=', self.client)
+        self.assertIn('cancelOrgEdit', self.client)
+        self.assertIn('orgEditId', self.html)
+
+    def test_admin_phase_one_dashboard_controls_exist(self):
+        for item in ["metricRequests", "metricPending", "metricUnits", "metricHrUsers"]:
+            self.assertIn(item, self.html)
+        self.assertIn('requestFilter', self.html)
+        self.assertIn('auditSearch', self.html)
+        self.assertIn('data-enable-hr=', self.client)
+
+    def test_rejection_reason_enforced_on_server(self):
+        self.assertIn("rejection_reason_required", self.worker)
+        self.assertIn("note.length<5", self.worker)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
