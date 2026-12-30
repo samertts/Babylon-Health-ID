@@ -349,10 +349,16 @@ async function route(req,env) {
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
-      await env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
-        .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")).run();
+      const statements=[
+        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,source_type) VALUES(?,?,?,?,?,?,?,'manual')")
+          .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")),
+        env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) VALUES(?,?,?,CURRENT_TIMESTAMP,'إضافة موظف إلى السجل',?)")
+          .bind(crypto.randomUUID(),id,unit,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo,source_type:"manual"}))
+      ];
+      await env.DB.batch(statements);
     } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
     return json({created:true,id},201);
   }
 
@@ -546,7 +552,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
     return json({employees:rows.results});
   }
 
@@ -580,9 +586,12 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields"},400);
     try {
+      const current=await env.DB.prepare("SELECT id,org_unit_id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
+      if(!current)return json({error:"employee_not_found"},404);
+      if((data.org_unit_id||null)!==(current.org_unit_id||null))return json({error:"employee_unit_change_requires_move_endpoint"},409);
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
-      const result=await env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),employeeEdit[1]).run();
+      const result=await env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),employeeEdit[1]).run();
       if(!result.meta.changes) return json({error:"employee_not_found"},404);
     } catch { return json({error:"duplicate_employee_or_invalid_unit"},409); }
     await audit(env,user,"employee_updated","employee",employeeEdit[1],{employee_number:employeeNo});
