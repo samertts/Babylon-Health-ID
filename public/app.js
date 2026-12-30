@@ -578,7 +578,7 @@ $("#addOrgUnit").onclick=async()=>{
 };
 $("#cancelOrgEdit").onclick=()=>{$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;refreshOrgParentOptions();};
 
-let stagedOrgRows=[],activeOrgImportId=null,activeOrgImportCanApprove=false,activeOrgImportRows=[],activeOrgNextIndex=0,activeOrgImportFinalized=false,activeOrgImportReady=false;
+let stagedOrgRows=[],activeOrgImportId=null,activeOrgImportCanApprove=false,activeOrgImportRows=[],activeOrgNextIndex=0,activeOrgImportStarted=false,activeOrgImportFileName="",activeOrgImportFinalized=false,activeOrgImportReady=false;
 function normalizeOrgKind(value){
  const v=String(value||"").trim().toLocaleLowerCase();
  return ({ "قطاع":"sector","شعبة":"division","مركز صحي":"center","مركز":"center","وحدة":"unit","sector":"sector","division":"division","center":"center","unit":"unit" })[v]||v;
@@ -640,6 +640,16 @@ function orgImportChunkRow(row){
 async function continueOrgImportUpload(){
  const id=activeOrgImportId,rows=activeOrgImportRows;
  if(!id)return;
+ if(!activeOrgImportStarted){
+  const first=rows.slice(0,10);
+  await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"org_units",batch_id:id,create:true,source_filename:activeOrgImportFileName,total_rows:rows.length,
+   rows:first.map(orgImportChunkRow)
+  })});
+  if(activeOrgImportId!==id)return;
+  activeOrgImportStarted=true;activeOrgNextIndex=first.length;
+  await loadOrgImports();
+ }
  while(activeOrgNextIndex<rows.length){
   const chunk=rows.slice(activeOrgNextIndex,activeOrgNextIndex+10);
   await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
@@ -650,8 +660,15 @@ async function continueOrgImportUpload(){
   $("#orgExcelSummary").textContent="رفع الهيكل إلى الخادم: "+activeOrgNextIndex+" / "+rows.length+" وحدة";
  }
  if(!activeOrgImportFinalized){
-  const final=await api("/api/hr/imports/"+encodeURIComponent(id)+"/finalize",{method:"POST"});
-  activeOrgImportFinalized=true;activeOrgImportCanApprove=!!final.can_approve;
+  try{
+   const final=await api("/api/hr/imports/"+encodeURIComponent(id)+"/finalize",{method:"POST"});
+   activeOrgImportCanApprove=!!final.can_approve;
+  }catch(error){
+   const current=await api("/api/hr/imports/"+encodeURIComponent(id));
+   if(current.batch?.status!=="staged")throw error;
+   activeOrgImportCanApprove=Number(current.batch.error_count||0)===0;
+  }
+  activeOrgImportFinalized=true;
  }
  const detail=await api("/api/hr/imports/"+encodeURIComponent(id));
  if(activeOrgImportId!==id)return;
@@ -682,15 +699,11 @@ $("#previewOrgImport").onclick=async()=>{
  if(!rows.length||rows.length>1000){msg("يجب أن يحتوي الملف على 1 إلى 1000 وحدة.");return;}
  btn.disabled=true;
  try{
-  const file=$("#orgExcelFile").files[0],first=rows.slice(0,10);
-  const start=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-   type:"org_units",source_filename:file?.name||"organization.xlsx",total_rows:rows.length,
-   rows:first.map(orgImportChunkRow)
-  })});
-  activeOrgImportId=start.batch_id;activeOrgImportRows=rows;activeOrgNextIndex=first.length;
+  const file=$("#orgExcelFile").files[0];
+  activeOrgImportId=crypto.randomUUID();activeOrgImportRows=rows;activeOrgNextIndex=0;
+  activeOrgImportStarted=false;activeOrgImportFileName=file?.name||"organization.xlsx";
   activeOrgImportCanApprove=false;activeOrgImportFinalized=false;activeOrgImportReady=false;
   $("#cancelOrgImport").hidden=false;$("#cancelOrgImport").disabled=false;
-  await loadOrgImports();
   await continueOrgImportUpload();
  }catch(error){
   if(activeOrgImportId){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";$("#cancelOrgImport").hidden=false;}
@@ -704,7 +717,7 @@ $("#approveOrgImport").onclick=async()=>{
  try{
   const result=await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/approve",{method:"POST"});
   msg("تم اعتماد الهيكل وإضافة "+result.imported+" وحدة تنظيمية.",true);
-  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
+  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportStarted=false;activeOrgImportFileName="";activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
   $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
   $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
   await loadUnits();await loadOrgImports();await loadAudit();
@@ -715,7 +728,7 @@ $("#cancelOrgImport").onclick=async()=>{
  const btn=$("#cancelOrgImport");btn.disabled=true;
  try{
   await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/cancel",{method:"POST"});
-  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
+  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportStarted=false;activeOrgImportFileName="";activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
   $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
   $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
   await loadOrgImports();msg("تم إلغاء دفعة الهيكل دون إضافة وحدات.",true);
