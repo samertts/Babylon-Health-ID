@@ -1,6 +1,6 @@
 param(
   [Parameter(Mandatory = $false)]
-  [string]$BaseUrl = "https://1b9895d8-babylon-health-id.fetphash.workers.dev"
+  [string]$BaseUrl = "https://babylon-health-id-preview.fetphash.workers.dev"
 )
 
 $ErrorActionPreference = "Stop"
