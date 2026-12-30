@@ -767,7 +767,7 @@ async function route(req,env) {
     const data=await bodyJson(req),rows=data?.units;
     if(!Array.isArray(rows)||rows.length<1||rows.length>10) return json({error:"org_import_batch_must_contain_1_to_10_rows"},400);
     const ids=new Map(),seen=new Set(),statements=[];
-    const allowed={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+    const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
     for(let i=0;i<rows.length;i++){
       const row=rows[i],name=String(row?.name||"").trim(),kind=String(row?.kind||""),ref=String(row?.ref||"").trim();
       if(name.length<2||name.length>120||!allowed[kind]||!ref||ref.length>64||seen.has(ref)) return json({error:"invalid_or_duplicate_org_import_row",row:i+1},400);
