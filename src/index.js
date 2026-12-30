@@ -545,6 +545,19 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
     return json({settings:rows.results});
   }
+  if(path==="/api/admin/settings"&&method==="PUT") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const allowed={"badge_width_mm":/^(54|86)$/,"badge_height_mm":/^(54|86)$/,"admin_phone":/^07[0-9]{9}$/,"whatsapp_enabled":/^(true|false)$/,"badge_expiry":/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/};
+    if(!data||typeof data.key!=="string"||!allowed[data.key]||!allowed[data.key].test(String(data.value))) return json({error:"invalid_setting"},400);
+    if(data.key==="badge_width_mm"&&String(data.value)!=="54") return json({error:"badge_width_fixed_at_54mm"},400);
+    if(data.key==="badge_height_mm"&&String(data.value)!=="86") return json({error:"badge_height_fixed_at_86mm"},400);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(data.key,String(data.value),user.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"system_setting_updated","setting",data.key,JSON.stringify({value:String(data.value)}))
+    ]);
+    return json({updated:true});
+  }
   if(path==="/api/org-units"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
@@ -656,6 +669,17 @@ async function route(req,env) {
     return json({approved:true});
   }
 
+  const designDeactivate=path.match(/^\\/api\\/admin\\/designs\\/([0-9a-f-]+)\\/deactivate$/i);
+  if(designDeactivate&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id,active FROM badge_designs WHERE id=? AND active=1").bind(designDeactivate[1]).first();
+    if(!target) return json({error:"active_design_not_found"},404);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE badge_designs SET active=0 WHERE id=? AND active=1").bind(target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"badge_design_deactivated","badge_design",target.id,"{}")
+    ]);
+    return json({deactivated:true});
+  }
   return json({error:"not_found"},404);
 }
 
