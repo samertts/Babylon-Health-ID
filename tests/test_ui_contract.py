@@ -13,13 +13,12 @@ class UserInterfaceContractTests(unittest.TestCase):
         self.assertIn('id="main-content"', self.html)
 
     def test_primary_navigation_targets_existing_sections(self):
-        self.assertIn('href="#verifyPanel"', self.html)
-        self.assertIn('href="#loginBox"', self.html)
-        self.assertIn('id="verifyPanel"', self.html)
-        self.assertIn('id="loginBox"', self.html)
+        for selector in ('href="#verifyPanel"', 'href="#loginBox"', 'id="verifyPanel"', 'id="loginBox"'):
+            with self.subTest(selector=selector):
+                self.assertIn(selector, self.html)
 
     def test_responsive_and_reduced_motion_styles_exist(self):
-        self.assertIn("@media(max-width:640px)", self.html)
+        self.assertIn("@media(max-width:560px)", self.html)
         self.assertIn("prefers-reduced-motion:reduce", self.html)
         self.assertIn("min-height:46px", self.html)
 
@@ -27,11 +26,12 @@ class UserInterfaceContractTests(unittest.TestCase):
         self.assertIn(":focus-visible", self.html)
         self.assertIn("outline-offset:2px", self.html)
 
-    def test_existing_application_hooks_are_preserved(self):
+    def test_release_application_hooks_are_preserved(self):
         required_ids = (
             "captureId", "takeId", "verify", "requestPanel", "submitRequest",
-            "bootstrapAdmin", "login", "logout", "employeeRows",
-            "adminDashboard", "requestRows", "designRows",
+            "bootstrapAdmin", "login", "logout", "employeeRows", "statsCards",
+            "requestRows", "designRows", "orgExcelFile", "orgExcelPreview",
+            "approveOrgImport", "employeeImportHistory",
         )
         for element_id in required_ids:
             with self.subTest(element_id=element_id):
