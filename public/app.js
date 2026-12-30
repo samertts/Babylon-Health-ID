@@ -387,9 +387,10 @@ async function startLiveOcr(video){
      if(!liveOcrActive||!cameraStream)return;
      const text=String(result?.data?.text||"").trim();
      const normalized=normalizeOcrDigits(text);
-     const candidates=[...new Set((normalized.match(/(?:^|\\D)(\\d{8,20})(?=\\D|$)/g)||[]).map(x=>x.replace(/\\D/g,"")))];
-     const nameLine=text.split(/\\r?\\n/).map(line=>line.replace(/[^\\u0600-\\u06FF\\s]/g," ").replace(/\\s+/g," ").trim())
-      .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]).has(word));});
+     const candidates=[...new Set((normalized.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(x=>x.replace(/\D/g,"")))];
+     const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]);
+     const nameLine=text.split(/\r?\n/).map(line=>line.replace(/[^\u0600-\u06FF\s]/g," ").replace(/\s+/g," ").trim())
+      .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));});
      if(text&&text!==liveOcrLastText){
       liveOcrLastText=text;$("#ocrText").value=text;
       if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
