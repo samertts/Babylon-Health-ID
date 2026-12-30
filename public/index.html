@@ -71,6 +71,16 @@ input,textarea,select{border-radius:10px;background:#fff}button,.btn{border-radi
 footer{margin-top:8px}
 @media(max-width:760px){main.wrap{width:min(100% - 22px,620px);padding:15px 0 26px}.public-layout{grid-template-columns:1fr;gap:12px}.public-side{grid-template-columns:1fr}.card{padding:17px}.logo{width:58px;height:58px}header{padding:12px 0}.public-primary,.public-side{gap:12px}}
 @media(min-width:761px) and (max-width:980px){.public-layout{grid-template-columns:minmax(0,1fr) minmax(280px,.82fr);gap:12px}.card{padding:17px}}
+
+.table-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;margin:0 0 12px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;background:#f8fafc;font-size:13px}
+.pagination-summary{color:var(--muted);font-weight:700}
+.pagination-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+.pagination-actions label{display:flex;align-items:center;gap:5px;margin:0;font-weight:600;color:var(--muted)}
+.pagination-size{width:auto;min-width:64px;padding:5px 8px;border-radius:7px;font-size:13px}
+.pagination-actions button{padding:5px 10px;margin:0;font-size:13px}
+.pagination-actions button:disabled{opacity:.45;cursor:not-allowed}
+.pagination-current{padding:0 5px;color:var(--navy);font-weight:700;white-space:nowrap}
+@media(max-width:560px){.table-pagination{align-items:stretch}.pagination-actions{justify-content:center;width:100%}.pagination-summary{text-align:center;width:100%}.pagination-actions button{flex:1;min-width:54px}.pagination-current{width:100%;text-align:center;order:-1}}
 </style>
 <script src="/app.js" defer></script></head>
 <body><header><div class="wrap brand"><img class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
