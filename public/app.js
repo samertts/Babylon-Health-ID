@@ -117,13 +117,60 @@ async function loadEmployees(){try{
  }catch(e){msg(e.message)}}
 
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+let excelImportRows=[];
+function excelValue(row,en,ar){return String(row[en]??row[ar]??"").trim();}
+function validateExcelRows(rows){
+ const seenNo=new Set(),seenName=new Set();
+ return rows.map((row,i)=>{
+  const employee_number=excelValue(row,"employee_number","الرقم الوظيفي");
+  const full_name=excelValue(row,"full_name","الاسم الكامل");
+  const national_id=excelValue(row,"national_id","الرقم الوطني").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/\\D/g,"");
+  const job_title=excelValue(row,"job_title","العنوان الوظيفي");
+  const errors=[];
+  if(employee_number.length<2)errors.push("رقم وظيفي مفقود");
+  if(full_name.length<5)errors.push("اسم غير مكتمل");
+  if(national_id.length<8||national_id.length>20)errors.push("رقم وطني غير صالح");
+  const noKey=employee_number.toLowerCase(),nameKey=normalizeName(full_name);
+  if(noKey&&seenNo.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف");else if(noKey)seenNo.add(noKey);
+  if(nameKey&&seenName.has(nameKey))errors.push("اسم مكرر داخل الملف");else if(nameKey)seenName.add(nameKey);
+  if(window.employeeCache?.some(x=>String(x.employee_number).toLowerCase()===noKey))errors.push("الرقم الوظيفي موجود مسبقاً في السجل");
+  return {row:i+2,employee_number,full_name,national_id,job_title,errors};
+ });
+}
+function renderExcelPreview(){
+ const box=$("#excelImportPreview");if(!box)return;
+ const bad=excelImportRows.filter(x=>x.errors.length).length;
+ box.hidden=false;
+ $("#excelImportSummary").textContent="عدد الصفوف: "+excelImportRows.length+" | صفوف تحتاج معالجة: "+bad+" | جاهزة: "+(excelImportRows.length-bad);
+ $("#excelImportRows").innerHTML=excelImportRows.slice(0,500).map(x=>"<tr><td>"+x.row+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.errors.join("، ")||"جاهز")+"</td></tr>").join("");
+ $("#applyExcelImport").disabled=bad>0||excelImportRows.length===0;
+}
 $("#excelFile").onchange=async e=>{try{
- const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
- const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
- let done=0,failed=0;
- for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
- msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
- }catch(err){msg(err.message)}};
+ const file=e.target.files[0];if(!file)return;
+ if(file.size>10*1024*1024)throw Error("حجم الملف يتجاوز 10MB.");
+ if(!/\\.(xlsx|xls|csv)$/i.test(file.name))throw Error("الصيغ المدعومة: XLSX أو XLS أو CSV.");
+ if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel.");
+ const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
+ if(!wb.SheetNames.length)throw Error("الملف لا يحتوي أوراق عمل.");
+ const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});
+ if(!rows.length||rows.length>5000)throw Error("يجب أن يحتوي الملف من 1 إلى 5000 صف بيانات.");
+ excelImportRows=validateExcelRows(rows);renderExcelPreview();
+ }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;msg("تعذر فحص الملف: "+err.message)}};
+$("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;};
+$("#applyExcelImport").onclick=async()=>{
+ const btn=$("#applyExcelImport");if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;
+ if(!confirm("سيتم إرسال "+excelImportRows.length+" سجلاً إلى قاعدة البيانات. تأكد من أنك تعمل على بيئة الاختبار Preview وأن لديك نسخة احتياطية. متابعة؟"))return;
+ btn.disabled=true;let done=0,failed=0;
+ try{
+  for(const row of excelImportRows){
+   try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title})});done++;}
+   catch{failed++;}
+  }
+  msg("انتهى الإرسال: نجح "+done+"، فشل "+failed+". هذه العملية ليست ذرّية؛ راجع سجل الموظفين قبل إعادة أي محاولة.",failed===0);
+  await loadEmployees();
+  if(failed===0){excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";}
+ }finally{btn.disabled=false;}
+};
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
