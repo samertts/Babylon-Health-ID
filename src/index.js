@@ -117,8 +117,8 @@ async function audit(env,user,action,type,id,details={}) {
   await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
-const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
-const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status","idx_org_units_parent_active","idx_employees_org_active","idx_badge_requests_badge_number","idx_badge_requests_expiry"];
+const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","employee_org_history"];
+const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status","idx_org_units_parent_active","idx_employees_org_active","idx_badge_requests_badge_number","idx_badge_requests_expiry","idx_badge_requests_lifecycle","idx_employee_org_history_employee_date"];
 async function schemaReadiness(env) {
   try {
     const [tables,indexes]=await Promise.all([
@@ -430,12 +430,17 @@ async function route(req,env) {
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],"{}",employeeStatus[1])
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active<>?").bind(data.active?1:0,employeeStatus[1],data.active?1:0),
+      env.DB.prepare("UPDATE badge_requests SET lifecycle_state='suspended' WHERE employee_id=? AND lifecycle_state='active' AND ?=0").bind(employeeStatus[1],data.active?1:0),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],JSON.stringify({badge_action:data.active?"no_automatic_reactivation":"active_badges_suspended"}))
     ]);
-    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
-    return json({updated:true,active:data.active});
+    if(!results[0]?.meta?.changes) {
+      const current=await env.DB.prepare("SELECT active FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+      if(!current) return json({error:"employee_not_found"},404);
+      return json({error:"employee_status_unchanged"},409);
+    }
+    return json({updated:true,active:data.active,badges_suspended:!data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
@@ -520,10 +525,31 @@ async function route(req,env) {
     }
     return json({printed:true});
   }
+  const lifecycleMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/lifecycle$/i);
+  if(lifecycleMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const allowed=["suspended","revoked","lost","damaged"];
+    if(!allowed.includes(data?.state)) return json({error:"invalid_badge_lifecycle_state"},400);
+    const note=String(data.note||"").trim().slice(0,300);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET lifecycle_state=? WHERE id=? AND lifecycle_state='active' AND status IN ('approved','printed') AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(data.state,lifecycleMatch[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,"badge_"+data.state,"badge_request",lifecycleMatch[1],JSON.stringify({note}))
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const row=await env.DB.prepare("SELECT r.lifecycle_state,r.status,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(lifecycleMatch[1]).first();
+      if(!row) return json({error:"request_not_found"},404);
+      if(!row.active) return json({error:"employee_inactive"},409);
+      if(row.lifecycle_state!=="active") return json({error:"badge_not_active"},409);
+      return json({error:"badge_must_be_approved_or_printed"},409);
+    }
+    return json({updated:true,lifecycle_state:data.state});
+  }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row) return json({error:"request_not_found"},404);
     if(!row.employee_active) return json({error:"employee_inactive"},409);
     if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
