@@ -12,7 +12,7 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("width:25mm!important;height:25mm!important", source)
         self.assertIn("id='badgeQr'", source)
         self.assertIn("/api/public/badge-status", source)
-        self.assertIn("cdn.jsdelivr.net/npm/qrcodejs", source)
+        self.assertIn("/vendor/qrcode.min.js", source)
 
     def test_qr_payload_contains_badge_status_url_only(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
