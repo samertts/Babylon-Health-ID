@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="860" viewBox="0 0 540 860" role="img" aria-labelledby="title desc">
+  <title id="title">Babylon Health ID — Sector security watermark</title>
+  <desc id="desc">Reusable transparent security watermark pattern for the Al-Hashimiyah Primary Health Care Sector badge.</desc>
+  <defs>
+    <pattern id="sector-watermark" width="260" height="150" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
+      <text x="0" y="34" fill="#078f9b" fill-opacity=".16" font-family="Tahoma, Arial, sans-serif" font-size="17" font-weight="700">قطاع الهاشمية للرعاية الصحية الأولية</text>
+      <text x="65" y="108" fill="#123b63" fill-opacity=".10" font-family="Tahoma, Arial, sans-serif" font-size="13" font-weight="600">BABYLON HEALTH ID • AL-HASHIMIYAH</text>
+    </pattern>
+    <pattern id="micro-lines" width="22" height="22" patternUnits="userSpaceOnUse">
+      <path d="M0 11 Q5 0 11 11 T22 11 M0 17 Q5 6 11 17 T22 17" fill="none" stroke="#159eaa" stroke-opacity=".10" stroke-width=".65"/>
+    </pattern>
+    <radialGradient id="seal" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#0b7f91" stop-opacity=".035"/>
+      <stop offset="1" stop-color="#0b7f91" stop-opacity=".13"/>
+    </radialGradient>
+  </defs>
+  <rect width="540" height="860" fill="url(#micro-lines)"/>
+  <rect width="540" height="860" fill="url(#sector-watermark)"/>
+  <g transform="translate(270 430)" fill="none" stroke="#087f91" stroke-opacity=".10">
+    <circle r="178" stroke-width="1.2"/>
+    <circle r="166" stroke-width=".7" stroke-dasharray="2 4"/>
+    <circle r="148" stroke-width=".7"/>
+    <path d="M-175 0 C-110 -95 -60 -95 0 0 C60 95 110 95 175 0 C110 -95 60 -95 0 0 C-60 95 -110 95 -175 0Z" stroke-width="1"/>
+    <path d="M0 -178 C95 -110 95 -60 0 0 C-95 60 -95 110 0 178 C95 110 95 60 0 0 C-95 -60 -95 -110 0 -178Z" stroke-width="1"/>
+  </g>
+  <circle cx="270" cy="430" r="118" fill="url(#seal)"/>
+  <g fill="#087f91" fill-opacity=".15" font-family="Tahoma, Arial, sans-serif" text-anchor="middle">
+    <text x="270" y="420" font-size="20" font-weight="700">قطاع الهاشمية</text>
+    <text x="270" y="448" font-size="14">للرعاية الصحية الأولية</text>
+  </g>
+</svg>
