@@ -88,6 +88,7 @@ function initializePanelPages(panelSelector){
   history.pushState(null,"","#"+id);
   activate(id,true);
  }));
+ panel._activatePage=activate;
  panel.dataset.pagesReady="1";
  activate(location.hash.slice(1));
  panel.addEventListener("keydown",event=>{
@@ -106,9 +107,7 @@ function initializeAdminPages(){
 }
 window.addEventListener("popstate",()=>{
  const visiblePanel=$("#adminPanel:not([hidden])")||$("#hrPanel:not([hidden])");
- if(!visiblePanel)return;
- const page=visiblePanel.querySelector(".admin-page[data-page-id='"+CSS.escape(location.hash.slice(1))+"']");
- if(page)visiblePanel.querySelectorAll(".admin-page").forEach(item=>item.hidden=item!==page);
+ if(visiblePanel&&visiblePanel._activatePage)visiblePanel._activatePage(location.hash.slice(1));
 });
 
 let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null, portraitPreviewUrl=null;
