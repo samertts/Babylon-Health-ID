@@ -173,7 +173,14 @@ function validateExcelRows(rows){
   const full_name=excelValue(row,"full_name","الاسم الكامل");
   const national_id=excelValue(row,"national_id","الرقم الوطني").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/\\D/g,"");
   const job_title=excelValue(row,"job_title","العنوان الوظيفي");
-  const errors=[];
+  const orgUnitName=excelValue(row,"org_unit","الوحدة التنظيمية");
+  const errors=[],warnings=[];
+  let org_unit_id=null;
+  if(orgUnitName){
+   const key=orgUnitName.normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase();
+   const matches=orgCache.filter(x=>x.name.normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase()===key);
+   if(matches.length===1)org_unit_id=matches[0].id;else errors.push(matches.length?"اسم الوحدة التنظيمية غير فريد":"الوحدة التنظيمية غير موجودة");
+  }else warnings.push("غير مرتبط بوحدة تنظيمية");
   if(employee_number.length<2)errors.push("رقم وظيفي مفقود");
   if(full_name.length<5)errors.push("اسم غير مكتمل");
   if(national_id.length<8||national_id.length>20)errors.push("رقم وطني غير صالح");
@@ -181,15 +188,15 @@ function validateExcelRows(rows){
   if(noKey&&seenNo.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف");else if(noKey)seenNo.add(noKey);
   if(nameKey&&seenName.has(nameKey))errors.push("اسم مكرر داخل الملف");else if(nameKey)seenName.add(nameKey);
   if(window.employeeCache?.some(x=>String(x.employee_number).toLowerCase()===noKey))errors.push("الرقم الوظيفي موجود مسبقاً في السجل");
-  return {row:i+2,employee_number,full_name,national_id,job_title,errors};
+  return {row:i+2,employee_number,full_name,national_id,job_title,org_unit_id,errors,warnings};
  });
 }
 function renderExcelPreview(){
  const box=$("#excelImportPreview");if(!box)return;
  const bad=excelImportRows.filter(x=>x.errors.length).length;
  box.hidden=false;
- $("#excelImportSummary").textContent="عدد الصفوف: "+excelImportRows.length+" | صفوف تحتاج معالجة: "+bad+" | جاهزة: "+(excelImportRows.length-bad);
- $("#excelImportRows").innerHTML=excelImportRows.slice(0,500).map(x=>"<tr><td>"+x.row+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.errors.join("، ")||"جاهز")+"</td></tr>").join("");
+ $("#excelImportSummary").textContent="عدد الصفوف: "+excelImportRows.length+" | أخطاء: "+bad+" | تنبيهات: "+excelImportRows.reduce((n,x)=>n+x.warnings.length,0)+" | جاهزة: "+(excelImportRows.length-bad);
+ $("#excelImportRows").innerHTML=excelImportRows.slice(0,500).map(x=>"<tr><td>"+x.row+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc([...x.errors,...x.warnings].join("، ")||"جاهز")+"</td></tr>").join("");
  $("#applyExcelImport").disabled=bad>0||excelImportRows.length===0||excelImportRows.length>10;
 }
 $("#excelFile").onchange=async e=>{try{
