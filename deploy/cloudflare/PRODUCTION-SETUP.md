@@ -1,25 +1,49 @@
 # Cloudflare deployment and production readiness
 
 ## Current architecture
-- Cloudflare Worker serves the application API and static application assets from one release.
+- Cloudflare Worker serves the application API and static PWA assets from one release.
 - D1 stores user accounts, employee roster, badge requests, verification tokens, and audit events.
-- Existing Workers KV binding `BABYLON_HEALTH_FILES` currently stores private portraits and design assets. It is a temporary pilot storage choice, not an institutional archive or transactional object store.
+- The existing Workers KV binding `BABYLON_HEALTH_FILES` stores private portraits and design assets for the pilot. It is not an institutional archive or transactional object store.
 - GitHub Pages publishes documentation only. It does not host the operational application or API.
 
-## Required bindings and secrets
-Production Worker:
+## Production and Preview resources
+Production:
 - D1 binding: `DB` -> `babylon-health-id-db`.
-- KV binding: `BABYLON_HEALTH_FILES` -> existing private namespace.
-- Encrypted secret: `BOOTSTRAP_SECRET` (random, >=32 bytes).
-- Encrypted secret: `NATIONAL_ID_PEPPER` (independent random, >=32 bytes).
+- KV binding: `BABYLON_HEALTH_FILES` -> production KV namespace.
+- Encrypted secrets: `BOOTSTRAP_SECRET` and `NATIONAL_ID_PEPPER`.
 
-Preview must use its own D1 and KV resources and its own independent secrets. Never connect Preview to Production data.
+Preview:
+- D1 binding: `DB` -> `babylon-health-id-staging`.
+- KV binding: `BABYLON_HEALTH_FILES` -> separate Preview KV namespace.
+- Both secrets must be independently generated for Preview and must not equal Production values.
 
-## Database
-Apply `migrations/0001_initial.sql` once to an empty D1 database. Verify the full schema before bootstrap. Do not re-run the migration blindly on a populated database.
+The regression test `tests/test_environment_isolation.py` checks the configured D1/KV IDs and Worker name separation.
 
-## First administrator
-Use the one-time bootstrap flow only after all readiness checks pass. The bootstrap endpoint is same-origin protected, rate limited, and permits creation only when the users table is empty. Do not put secrets or passwords in GitHub, browser source, screenshots, or chat.
+## Database migrations
+
+- `migrations/0001_initial.sql` creates the initial schema. Apply it only once to a new, empty database. Do not rerun it on a populated database.
+- `migrations/0002_operational_indexes.sql` adds operational indexes with `IF NOT EXISTS`. Apply it to both Production and Preview databases if those indexes are absent.
+- Verify the three indexes exist before bootstrap:
+  - `idx_login_attempts_window`
+  - `idx_audit_actor_created`
+  - `idx_badge_requests_employee_status`
+
+Run each migration only in the matching database's D1 Console. Never point Preview at Production.
+
+## Required activation checklist
+
+1. Confirm the latest GitHub Actions checks and security scans pass on the exact commit to deploy.
+2. Confirm the latest Cloudflare Worker deployment completed successfully. Wrangler dry-run alone is not deployment.
+3. Verify Production and Preview bindings point to their own D1 and KV resources.
+4. Set independent encrypted `BOOTSTRAP_SECRET` and `NATIONAL_ID_PEPPER` values for each environment. Each value must be randomly generated and at least 32 characters.
+5. Apply and verify the migrations in both environments.
+6. Verify the live `/api/health` and `/api/setup/status` endpoints before attempting bootstrap.
+7. Create the first system administrator once, only after every readiness flag is true.
+8. Test login, logout, account disablement, session expiry, rate limits, bootstrap replay, upload authorization, deletion, and orphan cleanup against Preview.
+9. Complete a D1 backup/export and restore drill.
+10. Obtain Iraqi privacy/legal review and formal directorate approval before loading real employee data.
+
+Detailed step-by-step Cloudflare Dashboard instructions are in [WORKER-DEPLOY.md](./WORKER-DEPLOY.md).
 
 ## Authentication and request protection
 - 60 ordinary authentication/verification requests per source IP per 10-minute window.
@@ -35,17 +59,13 @@ These are application-level controls, not a substitute for Cloudflare edge prote
 ## Storage and privacy
 KV is eventually consistent and has a comparatively low daily write quota. Do not treat it as the final store for identity photographs. For an approved production rollout, evaluate a private R2 bucket with lifecycle rules and an explicit backup/export process. R2 usage beyond its free allowance may incur charges; configure budget/usage alerts before enabling it. Never enable public bucket access.
 
-## Free/public resources used
-- GitHub Actions: syntax, migration, unit/contract checks, Wrangler dry-runs, and security scanning.
-- Cloudflare Workers/D1/KV free allowances for pilot operation, subject to current quotas and fair-use limits.
-- GitHub Pages for public documentation only.
-- Cloudflare Turnstile can be added as a free anti-bot layer after site/secret keys are configured; it is not silently assumed to be active.
+The PWA caches only public application shell assets. It deliberately excludes `/api/` and employee information. Offline mode therefore does not provide offline transactions, identity verification, or OCR.
 
-## Release gates
-Do not enter real employee records until all of the following pass:
-1. Production and Preview resource separation verified in Cloudflare.
-2. CI checks and security scans green on the exact commit to deploy.
-3. D1 backup/export and a restore drill completed.
-4. Account creation, login, logout, disablement, session expiry, rate limits, and bootstrap replay tested against staging.
-5. Upload, authorization, image deletion, and orphan cleanup tested.
-6. Iraqi privacy/legal review and formal directorate approval completed.
+## Cost and free-tier position
+- GitHub Actions: syntax, migration, unit/contract checks, Wrangler dry-runs, and security scanning.
+- Cloudflare Workers/D1/KV free allowances may support a limited pilot, subject to current quotas and fair-use limits.
+- GitHub Pages is for public documentation only.
+- R2 and other paid usage must not be enabled without reviewing current pricing and obtaining approval.
+
+## Operational safety
+Do not enter real employee records until the activation checklist passes. A successful CI run or a successful deployment build does not prove the live D1/KV bindings, secrets, backups, or application workflows are correct.
