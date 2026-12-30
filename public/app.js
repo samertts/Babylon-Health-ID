@@ -235,8 +235,38 @@ $("#checkBadgeStatus").onclick=async()=>{
 };
 async function startCamera(videoId){
  await stopCamera();
- cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
- const v=$(videoId);v.srcObject=cameraStream;await v.play();
+ if(!window.isSecureContext)throw new Error("يلزم فتح المنصة عبر HTTPS حتى يسمح المتصفح باستخدام الكاميرا.");
+ if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=="function")throw new Error("هذا المتصفح لا يتيح الكاميرا. حدّث Chrome أو افتح المنصة من متصفح حديث.");
+ const v=$(videoId);
+ const attempts=[
+  {audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}},
+  {audio:false,video:{facingMode:"environment"}},
+  {audio:false,video:true}
+ ];
+ let lastError=null;
+ for(const constraints of attempts){
+  try{cameraStream=await navigator.mediaDevices.getUserMedia(constraints);break;}
+  catch(error){lastError=error;if(error?.name==="NotAllowedError"||error?.name==="SecurityError"||error?.name==="NotFoundError")break;}
+ }
+ if(!cameraStream){
+  const reasons={NotAllowedError:"رفض المتصفح إذن الكاميرا. افتح إعدادات الموقع واسمح باستخدام الكاميرا ثم أعد المحاولة.",SecurityError:"المتصفح منع الوصول إلى الكاميرا لأسباب أمنية.",NotFoundError:"لم يتم العثور على كاميرا متاحة.",NotReadableError:"الكاميرا مستخدمة من تطبيق آخر. أغلق تطبيق الكاميرا وأعد المحاولة.",OverconstrainedError:"تعذر تشغيل الكاميرا بالمواصفات المطلوبة."};
+  throw new Error(reasons[lastError?.name]||"تعذر الوصول إلى الكاميرا ("+(lastError?.name||"unknown")+").");
+ }
+ v.srcObject=cameraStream;
+ v.muted=true;v.playsInline=true;
+ await new Promise((resolve,reject)=>{
+  if(v.readyState>=2&&v.videoWidth){resolve();return;}
+  const timer=setTimeout(()=>reject(new Error("انتهت مهلة انتظار بث الكاميرا. أعد تشغيلها وتأكد من عدم حجب العدسة.")),10000);
+  v.onloadedmetadata=()=>{clearTimeout(timer);resolve();};
+  v.onerror=()=>{clearTimeout(timer);reject(new Error("تعذر عرض بث الكاميرا داخل الصفحة."));};
+ });
+ try{await v.play();}catch{throw new Error("تم فتح الكاميرا لكن المتصفح منع عرض الصورة. اضغط تشغيل الكاميرا مرة أخرى.");}
+ if(!v.videoWidth)throw new Error("الكاميرا تعمل دون صورة قابلة للالتقاط. أعد المحاولة.");
+ const track=cameraStream.getVideoTracks()[0];
+ const settings=track?.getSettings?.()||{};
+ const status=$("#cameraStatus");
+ if(status)status.textContent=(settings.facingMode==="environment"?"الكاميرا الخلفية جاهزة":"الكاميرا جاهزة")+" · "+v.videoWidth+"×"+v.videoHeight;
+ return true;
 }
 function snap(videoId,canvasId){
  const v=$(videoId),c=$(canvasId);if(!v.videoWidth)throw Error("الكاميرا غير جاهزة");
@@ -265,17 +295,84 @@ function clearPortraitPreview(){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
  ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;
 }
+let ocrWorkerPromise=null;
+function normalizeOcrDigits(value){
+ return String(value||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+}
+function prepareOcrImage(source){
+ const maxWidth=2400,scale=Math.min(1,maxWidth/source.width);
+ const canvas=document.createElement("canvas");
+ canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+ const ctx=canvas.getContext("2d",{willReadFrequently:true});
+ ctx.drawImage(source,0,0,canvas.width,canvas.height);
+ const image=ctx.getImageData(0,0,canvas.width,canvas.height),d=image.data;
+ for(let i=0;i<d.length;i+=4){
+  const gray=Math.min(255,Math.max(0,((d[i]*299+d[i+1]*587+d[i+2]*114)/1000-128)*1.35+128));
+  d[i]=d[i+1]=d[i+2]=gray;
+ }
+ ctx.putImageData(image,0,0);
+ return canvas;
+}
+async function getOcrWorker(Tesseract){
+ if(ocrWorkerPromise)return ocrWorkerPromise;
+ ocrWorkerPromise=(async()=>{
+  if(typeof Tesseract.createWorker==="function"){
+   const worker=await Tesseract.createWorker("ara+eng",1,{logger:m=>{
+    if(m.status==="loading language traineddata")$("#ocrProgress").textContent="تحميل نموذج اللغة العربية والإنجليزية…";
+    if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";
+   }});
+   return worker;
+  }
+  return null;
+ })().catch(error=>{ocrWorkerPromise=null;throw error;});
+ return ocrWorkerPromise;
+}
 async function ocrCanvas(canvas){
- const Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");
- const result=await Tesseract.recognize(canvas,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent=Math.round(m.progress*100)+"%";}});
- const text=result.data.text||"";$("#ocrText").value=text;
- const digits=text.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
- const candidates=digits.match(/\d{8,20}/g)||[];
- if(candidates.length===1)$("#nationalId").value=candidates[0];
+ $("#ocrProgress").textContent="تهيئة محرك القراءة المحلي…";
+ let Tesseract;
+ try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+ catch(firstError){
+  try{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+  catch{throw new Error("تعذر تحميل محرك OCR. تحقق من الإنترنت ثم أعد المحاولة؛ الصورة لا تُرسل إلى الخادم.");}
+ }
+ const prepared=prepareOcrImage(canvas);
+ let result;
+ const worker=await getOcrWorker(Tesseract);
+ if(worker)result=await worker.recognize(prepared);
+ else result=await Tesseract.recognize(prepared,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";}});
+ const text=String(result?.data?.text||"").trim();
+ $("#ocrText").value=text;
+ const digits=normalizeOcrDigits(text);
+ const candidates=[...new Set((digits.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(x=>x.replace(/\D/g,"")))];
+ if(candidates.length===1){$("#nationalId").value=candidates[0];$("#ocrProgress").textContent="تم استخراج رقم محتمل. راجعه يدوياً قبل التحقق.";}
+ else if(candidates.length>1){$("#ocrProgress").textContent="تمت القراءة، لكن ظهرت عدة أرقام. أدخل الرقم الوطني الصحيح يدوياً.";}
+ else{$("#ocrProgress").textContent=text?"تم استخراج النص دون تحديد رقم وطني موثوق. أدخل الرقم يدوياً.":"لم يتم استخراج نص واضح. حسّن الإضاءة وثبّت البطاقة ثم أعد الالتقاط.";}
  return text;
 }
-$("#captureId").onclick=async()=>{try{await startCamera("#idVideo");$("#idCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
-$("#takeId").onclick=async()=>{try{const c=snap("#idVideo","#idCanvas");idCaptured=true;await stopCamera();$("#idCamera").hidden=true;await ocrCanvas(c);msg("اكتملت قراءة الصورة محلياً. راجع الرقم والاسم قبل التحقق.",true);}catch(e){msg(e.message)}};
+async function captureNationalCard(){
+ const button=$("#takeId");
+ try{
+  const c=snap("#idVideo","#idCanvas");
+  button.disabled=true;$("#takeIdInline").disabled=true;
+  $("#ocrProgress").textContent="تم التقاط الصورة. يجري تحليلها محلياً…";
+  await stopCamera();
+  await ocrCanvas(c);
+  idCaptured=true;
+  msg("انتهت قراءة البطاقة محلياً. راجع الاسم والرقم الوطني وصححهما قبل التحقق.",true);
+ }catch(e){idCaptured=false;$("#ocrProgress").textContent=e.message||"تعذرت قراءة البطاقة.";msg(e.message||"تعذرت قراءة البطاقة.");}
+ finally{button.disabled=false;$("#takeIdInline").disabled=false;}
+}
+$("#captureId").onclick=async()=>{
+ const panel=$("#idCamera");panel.hidden=false;
+ $("#takeId").disabled=true;$("#takeIdInline").disabled=true;
+ $("#cameraStatus").textContent="جارٍ طلب إذن الكاميرا…";
+ try{await startCamera("#idVideo");$("#takeId").disabled=false;$("#takeIdInline").disabled=false;$("#ocrProgress").textContent="ضع البطاقة كاملة داخل الإطار وتجنب الانعكاس والظلال.";}
+ catch(e){await stopCamera();panel.hidden=false;$("#cameraStatus").textContent="تعذر تشغيل الكاميرا";$("#ocrProgress").textContent=e.message;msg("تعذر تشغيل الكاميرا: "+e.message);}
+};
+$("#takeId").onclick=captureNationalCard;
+$("#takeIdInline").onclick=captureNationalCard;
+$("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
+
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
