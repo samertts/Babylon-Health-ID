@@ -2,6 +2,8 @@ const COOKIE = "bhid_session";
 const SESSION_TTL = 8 * 60 * 60;
 const VERIFY_TTL = 10 * 60;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+// Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
+// Keep this at the runtime-supported ceiling so bootstrap and login use the same KDF.
 
 function json(data, status=200, headers={}) {
   return new Response(JSON.stringify(data), {status, headers: {"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
@@ -40,7 +42,7 @@ function safeEqual(a,b) {
 }
 async function passwordHash(password,salt) {
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
-  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:210000,hash:"SHA-256"},key,256);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:100000,hash:"SHA-256"},key,256);
   return b64url(bits);
 }
 function checkOrigin(req) {
