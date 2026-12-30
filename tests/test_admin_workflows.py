@@ -147,6 +147,19 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
             db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,replaces_request_id) VALUES('new2','e1','p1','pending','BHID-NEW0000002','2027-12-31','old')")
         self.assertEqual(db.execute("SELECT replaces_request_id FROM badge_requests WHERE id='new'").fetchone()[0], "old")
 
+    def test_public_badge_qr_is_signed_and_exposes_only_badge_fields(self):
+        self.assertIn('babylon-health-id:public-badge:v1:', self.source)
+        self.assertIn('env.BADGE_QR_SECRET', self.source)
+        self.assertIn('if(path==="/api/public/badge"&&method==="GET")', self.source)
+        self.assertIn('if(path==="/verify"&&method==="GET")', self.source)
+        self.assertIn('wa.me/9647801710545', self.source)
+        self.assertNotIn('national_id_hash:row', self.source)
+        self.assertIn('Cache-Control":"no-store"', self.source)
+
+    def test_public_badge_lookup_rejects_unconfigured_signing_secret(self):
+        self.assertIn('env.BADGE_QR_SECRET.length<32', self.source)
+        self.assertIn('invalid_or_unavailable_token', self.source)
+
     def test_print_uses_request_design_snapshot_not_current_design(self):
         source = self.source
         self.assertIn('design_front_key_snapshot?"/api/admin/badge-design-snapshot/"+row.id+"/front"', source)
