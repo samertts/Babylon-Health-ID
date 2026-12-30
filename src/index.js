@@ -1340,7 +1340,7 @@ async function route(req,env) {
       "  const fileBlob=new Blob([documentType,clone.outerHTML],{type:'text/html;charset=utf-8'});",
       "  const objectUrl=URL.createObjectURL(fileBlob),link=document.createElement('a');",
       "  link.href=objectUrl;",
-      "  link.download="+JSON.stringify("Babylon-Health-ID-"+String("BHID").replace(/[^A-Za-z0-9_-]/g,"")+".html")+";",
+      "  link.download="+JSON.stringify(badgeFilename)+";",
       "  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);",
       "  status.textContent='تم تنزيل النسخة المستقلة. افتح الملف من جهازك للطباعة حتى دون اتصال.';",
       " }catch(error){status.textContent='تعذر تنزيل الباج. تأكد من تحميل الصور ورمز QR ثم أعد المحاولة.';}",
@@ -1348,11 +1348,10 @@ async function route(req,env) {
       "};"
     ].join("");
     const badgeFilename="Babylon-Health-ID-"+String(row.badge_number||"badge").replace(/[^A-Za-z0-9_-]/g,"")+".html";
-    const actualBadgeDownloadScript=badgeDownloadScript.replace("Babylon-Health-ID-BHID.html",badgeFilename);
     const printableHtml=html
-      .replace("<button onclick='window.print()'>طباعة الوجهين</button>","<button id='printBadge'>طباعة الوجهين / حفظ PDF</button> <button id='downloadBadge'>تنزيل نسخة الباج إلى الجهاز</button>")
+      .replace("<button onclick='window.print()'>طباعة الوجهين</button>","<button id='printBadge'>طباعة الوجهين / حفظ PDF</button> <button id='downloadBadge'>تنزيل نسخة الباج إلى الجهاز</button> <span>النسخة المنزلة تتضمن بيانات الموظف وصورته؛ احفظها على جهاز آمن.</span>")
       .replace("<span id='printStatus'></span>","<span id='printStatus'></span> <span id='downloadStatus' role='status' aria-live='polite'></span>")
-      .replace("</script><section class='sheet'>",actualBadgeDownloadScript+"</script><section class='sheet'>");
+      .replace("</script><section class='sheet'>",badgeDownloadScript+"</script><section class='sheet'>");
     return new Response(printableHtml,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;"}});
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
