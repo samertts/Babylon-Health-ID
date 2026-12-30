@@ -1,0 +1,71 @@
+from pathlib import Path
+import sqlite3
+import unittest
+
+
+class DelegatedPermissionTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        for migration in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")):
+            self.db.executescript(migration.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('admin','admin','Admin','hash','salt','system_admin')"
+        )
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('hr','hruser','HR User','hash','salt','hr_manager')"
+        )
+
+    def test_permission_catalog_and_database_table_exist(self):
+        tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("user_permissions", tables)
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('"employees.read":"عرض سجل الموظفين"', source)
+        self.assertIn('"users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"', source)
+
+    def test_permissions_are_user_scoped_and_revocable(self):
+        self.db.execute(
+            "INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES('hr','employees.read','admin')"
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM user_permissions WHERE user_id='hr' AND permission_key='employees.read'").fetchone()[0],
+            1,
+        )
+        self.db.execute("DELETE FROM user_permissions WHERE user_id='hr' AND permission_key='employees.read'")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM user_permissions WHERE user_id='hr' AND permission_key='employees.read'").fetchone()[0],
+            0,
+        )
+
+    def test_deleting_user_cascades_delegated_permissions(self):
+        self.db.execute(
+            "INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES('hr','employees.read','admin')"
+        )
+        self.db.execute("DELETE FROM users WHERE id='hr'")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_permissions").fetchone()[0], 0)
+
+    def test_system_admin_bypasses_delegation_but_delegated_routes_check_permissions(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        helper = source.split("async function hasPermission", 1)[1].split("async function requirePermission", 1)[0]
+        self.assertIn('user.role==="system_admin"', helper)
+        self.assertIn('if(!await hasPermission(env,user,"employees.write"))', source)
+        self.assertIn('if(!await hasPermission(env,user,"requests.review"))', source)
+        self.assertIn('if(!await hasPermission(env,user,"requests.print"))', source)
+        self.assertIn('if(!await hasPermission(env,user,"designs.write"))', source)
+        self.assertIn('if(!await hasPermission(env,user,"org.write"))', source)
+
+    def test_revocation_is_checked_on_each_api_request(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?', source)
+        self.assertIn('DELETE FROM user_permissions WHERE user_id=?', source)
+        self.assertIn('user_permissions_replaced', source)
+
+    def test_admin_permission_management_is_role_protected(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('/api/admin/permissions/catalog', source)
+        self.assertIn('system_admin_permissions_are_immutable', source)
+        self.assertIn('account_not_delegable', source)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
