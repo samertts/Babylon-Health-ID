@@ -575,6 +575,64 @@ async function route(req,env) {
     await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
     return json({created:true,id},201);
   }
+  const orgUnitEdit=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)$/i);
+  if(orgUnitEdit&&method==="PUT") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const name=String(data?.name||"").trim();
+    if(name.length<2||name.length>160) return json({error:"invalid_org_unit_name"},400);
+    const existing=await env.DB.prepare("SELECT id,parent_id,kind FROM org_units WHERE id=? AND active=1").bind(orgUnitEdit[1]).first();
+    if(!existing) return json({error:"org_unit_not_found"},404);
+    const parentId=data.parent_id||null;
+    if(existing.kind==="sector"&&parentId) return json({error:"sector_cannot_have_parent"},400);
+    if(existing.kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type"},400);
+    if(parentId===orgUnitEdit[1]) return json({error:"org_unit_cannot_parent_itself"},400);
+    if(parentId) {
+      const parent=await env.DB.prepare("SELECT id,kind,parent_id FROM org_units WHERE id=? AND active=1").bind(parentId).first();
+      if(!parent) return json({error:"parent_unit_not_found"},404);
+      const allowed={division:["sector"],center:["sector","division"],unit:["division","center"]};
+      if(!allowed[existing.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
+      if(existing.kind==="sector") return json({error:"invalid_parent_unit_type"},400);
+      let ancestor=parent,depth=0;
+      while(ancestor&&depth++<8) {
+        if(ancestor.id===orgUnitEdit[1]) return json({error:"org_unit_cycle_detected"},400);
+        ancestor=ancestor.parent_id?await env.DB.prepare("SELECT id,parent_id FROM org_units WHERE id=? AND active=1").bind(ancestor.parent_id).first():null;
+      }
+      if(depth>=8&&ancestor) return json({error:"org_unit_hierarchy_too_deep"},400);
+    }
+    try {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE org_units SET name=?,parent_id=? WHERE id=? AND active=1").bind(name,parentId,orgUnitEdit[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_updated","org_unit",orgUnitEdit[1],JSON.stringify({kind:existing.kind,parent_id:parentId}))
+      ]);
+    } catch(e) { console.error("[admin] org_unit_update_failed",e?.name||"Error"); return json({error:"org_unit_update_temporarily_unavailable"},503); }
+    return json({updated:true});
+  }
+  const orgUnitStatus=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)\/status$/i);
+  if(orgUnitStatus&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
+    const target=await env.DB.prepare("SELECT id,kind FROM org_units WHERE id=? AND active=1").bind(orgUnitStatus[1]).first();
+    if(data.active) {
+      const changed=await env.DB.prepare("UPDATE org_units SET active=1 WHERE id=? AND active=0").bind(orgUnitStatus[1]).run();
+      if(!changed.meta.changes) return json({error:"org_unit_not_found"},404);
+      await audit(env,user,"org_unit_reactivated","org_unit",orgUnitStatus[1]);
+      return json({updated:true,active:true});
+    }
+    if(!target) return json({error:"org_unit_not_found"},404);
+    const [children,employees,requests]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM org_units WHERE parent_id=? AND active=1").bind(orgUnitStatus[1]).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE org_unit_id=? AND active=1").bind(orgUnitStatus[1]).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE e.org_unit_id=? AND r.status IN ('pending','approved')").bind(orgUnitStatus[1]).first()
+    ]);
+    if(Number(children?.n||0)>0||Number(employees?.n||0)>0||Number(requests?.n||0)>0) return json({error:"org_unit_has_active_dependencies",children:Number(children?.n||0),employees:Number(employees?.n||0),requests:Number(requests?.n||0)},409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE org_units SET active=0 WHERE id=? AND active=1").bind(orgUnitStatus[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_deactivated","org_unit",orgUnitStatus[1],"{}")
+    ]);
+    return json({updated:true,active:false});
+  }
   if(path==="/api/public/logo"&&method==="GET") {
     const setting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     if(!setting||!env.BABYLON_HEALTH_FILES) return json({error:"logo_not_configured"},404);
