@@ -1023,12 +1023,13 @@ async function route(req,env) {
       if(!current)return json({error:"employee_not_found"},404);
       if((data.org_unit_id||null)!==(current.org_unit_id||null))return json({error:"employee_unit_change_requires_move_endpoint"},409);
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
+      const details=JSON.stringify({employee_number:employeeNo});
       const results=await env.DB.batch([
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1]),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'employee_updated','employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)")
-          .bind(crypto.randomUUID(),user.id,employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1],employeeNo)
+          .bind(crypto.randomUUID(),user.id,employeeEdit[1],details,employeeEdit[1],employeeNo)
       ]);
       if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch(e) {
@@ -1037,7 +1038,7 @@ async function route(req,env) {
       console.error("employee_update_transaction_failed",{error_name:e?.name||"Error"});
       return json({error:"employee_update_temporarily_unavailable"},503);
     }
-    return json({updated:true});
+    return json({updated:true,audit_recorded:true});
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
   if(employeeStatus&&method==="POST") {
