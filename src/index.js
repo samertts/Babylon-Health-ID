@@ -544,6 +544,7 @@ async function route(req,env) {
     const existing=await env.DB.prepare("SELECT id FROM badge_requests WHERE replaces_request_id=?").bind(old.id).first();
     if(existing) return json({error:"badge_already_reissued",replacement_request_id:existing.id},409);
     const data=await bodyJson(req), note=String(data?.note||"").trim().slice(0,300);
+    if(note.length<5) return json({error:"administrative_reason_required"},400);
     const id=crypto.randomUUID(), badgeNumber="BHID-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
     const results=await env.DB.batch([
       env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT ?,employee_id,portrait_key,design_id,'pending',?,'2027-12-31','active',?,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot FROM badge_requests WHERE id=?")
@@ -561,6 +562,7 @@ async function route(req,env) {
     const allowed=["suspended","revoked","lost","damaged"];
     if(!allowed.includes(data?.state)) return json({error:"invalid_badge_lifecycle_state"},400);
     const note=String(data.note||"").trim().slice(0,300);
+    if(note.length<5) return json({error:"administrative_reason_required"},400);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_requests SET lifecycle_state=? WHERE id=? AND lifecycle_state='active' AND status IN ('approved','printed') AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(data.state,lifecycleMatch[1]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
