@@ -83,6 +83,27 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('/templates/employee-registry-template.csv', self.html)
         self.assertIn('/templates/organizational-structure-template.csv', self.html)
 
+    def test_hierarchy_integrity_migration_rejects_invalid_parent_and_duplicate_sibling(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO org_units(id,kind,name) VALUES('s1','sector','Sector A')")
+        db.execute("INSERT INTO org_units(id,parent_id,kind,name) VALUES('d1','s1','division','Division A')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO org_units(id,parent_id,kind,name) VALUES('d2','s1','division',' division a ')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO org_units(id,parent_id,kind,name) VALUES('u1','s1','unit','Unit A')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE org_units SET parent_id='d1' WHERE id='s1'")
+
+    def test_active_employee_cannot_be_assigned_to_inactive_org_unit(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO org_units(id,kind,name,active) VALUES('s1','sector','Sector A',0)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id) VALUES('e1','100','Test Employee','testemployee','hash','s1')")
+
     def test_api_database_failures_are_not_misreported_as_duplicate_employee(self):
         self.assertIn('if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);', self.source)
         self.assertIn('throw e;', self.source)
