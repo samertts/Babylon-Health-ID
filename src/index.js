@@ -612,7 +612,7 @@ async function route(req,env) {
       if(kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type",row:i+1},400);
       if(parentId){
         let parentKind;
-        if(row.parent_ref){const p=rows.find(x=>String(x.ref)===String(row.parent_ref));parentKind=p?.kind;}
+        if(row.parent_ref){const parentIndex=rows.findIndex(x=>String(x.ref)===String(row.parent_ref));const p=parentIndex>=0&&parentIndex<i&&ids.has(String(row.parent_ref))?rows[parentIndex]:null;parentKind=p?.kind;}
         else {const p=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();parentKind=p?.kind;}
         if(!parentKind||!allowed[kind].includes(parentKind)) return json({error:"invalid_or_missing_parent",row:i+1},400);
       }
