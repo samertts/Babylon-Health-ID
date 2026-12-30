@@ -17,6 +17,18 @@ binding = "DB"
 database_name = "babylon-health-id-db"
 database_id = "ffe7861a-2293-4d7b-92e6-f234e5f69617"
 
+# Worker Previews use isolated staging resources; never inherit production bindings.
+[previews]
+
+[[previews.kv_namespaces]]
+binding = "BABYLON_HEALTH_FILES"
+id = "586a37e84f7b4295a7ddb7dbbb6cdf04"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "babylon-health-id-staging"
+database_id = "2632546b-0256-42eb-b236-051c1b5b1cf5"
+
 # Preview resources (staging only)
 [env.preview]
 name = "babylon-health-id-preview"
