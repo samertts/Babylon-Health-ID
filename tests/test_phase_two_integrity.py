@@ -179,6 +179,8 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         self.assertIn('data.rows.length>500', source)
         self.assertIn('normalizePhone(row?.phone_number)', source)
         self.assertIn('validPhone(phone)', source)
+        self.assertIn('org_unit_path', source)
+        self.assertIn('unitPathIds', source)
         self.assertIn('json_extract(payload_json,\'$.phone_number\')', source)
         self.assertIn('path==="/api/hr/employees/bulk"', source)
         self.assertIn('staged_import_required', source)
