@@ -16,6 +16,12 @@
 - `0010_phase_two_employee_data.sql`: provenance columns, import batches, import rows, assignment history, indexes, and initial history backfill.
 - `0011_org_hierarchy_integrity.sql`: replaces older permissive hierarchy triggers with the canonical strict hierarchy and active employee assignment guards.
 
+## Permission baseline
+
+A newly migrated HR manager receives only employees.read, employees.write, and org.read. Badge review, printing, badge-condition changes, design management, and user administration require explicit per-user grants from the system administrator.
+
+If any environment previously applied an older version of migration 0009 that granted broader HR permissions, inspect user_permissions before use. Do not automatically revoke all review/print grants: a system administrator may have intentionally delegated them to a specific account. Review and reconcile each account's grants explicitly.
+
 ## Required validation
 
 The CI workflow must pass all of the following before the changes are considered ready:
