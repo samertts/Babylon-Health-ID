@@ -303,6 +303,9 @@ async function accountRateLimitKey(env,username) {
 }
 async function incrementRateLimit(env,key,limit=10) {
   const now=Math.floor(Date.now()/1000), window=600;
+  // Keep only recent limiter state. Without bounded retention, arbitrary IP/account
+  // keys from failed requests can grow this table indefinitely.
+  await env.DB.prepare("DELETE FROM login_attempts WHERE window_started<?").bind(now-86400).run();
   const row=await env.DB.prepare(`INSERT INTO login_attempts(ip_hash,window_started,attempts) VALUES(?,?,1)
     ON CONFLICT(ip_hash) DO UPDATE SET
       window_started=CASE WHEN excluded.window_started-login_attempts.window_started>=? THEN excluded.window_started ELSE login_attempts.window_started END,
