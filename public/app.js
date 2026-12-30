@@ -155,7 +155,8 @@ $("#showImportHistory")?.addEventListener("click",async()=>{
  try{
   const d=await api("/api/hr/imports"),rows=d.imports||[];
   $("#importHistorySummary").textContent="عمليات الاستيراد المسجلة: "+rows.length;
-  $("#importHistoryRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.import_type==="employees"?"الموظفون":"الهيكل التنظيمي")+"</td><td>"+esc(x.source_filename)+"</td><td>"+esc(({staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"})[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='6'>لا توجد عمليات استيراد.</td></tr>";
+  $("#importHistoryRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.import_type==="employees"?"الموظفون":"الهيكل التنظيمي")+"</td><td>"+esc(x.source_filename)+"</td><td>"+esc(({staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"})[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.created_at)+"</td><td>"+(x.status==="staged"?"<button data-cancel-import='"+esc(x.id)+"'>إلغاء الدفعة</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='7'>لا توجد عمليات استيراد.</td></tr>";
+  $("#importHistoryRows").querySelectorAll("[data-cancel-import]").forEach(b=>b.onclick=async()=>{if(!confirm("إلغاء دفعة الاستيراد غير المعتمدة وحذف بيانات المعاينة؟"))return;b.disabled=true;try{await api("/api/hr/imports/"+b.dataset.cancelImport+"/cancel",{method:"POST"});msg("تم إلغاء الدفعة غير المعتمدة.",true);$("#showImportHistory").click();}catch(e){msg("تعذر إلغاء الدفعة: "+e.message);b.disabled=false;}});
  }catch(e){$("#importHistorySummary").textContent="تعذر تحميل السجل: "+e.message;}
 });
 $("#showUnassignedEmployees")?.addEventListener("click",async()=>{
