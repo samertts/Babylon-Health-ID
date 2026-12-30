@@ -38,9 +38,10 @@ function safeEqual(a,b) {
   if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length) return false;
   let n=0; for(let i=0;i<a.length;i++) n|=a.charCodeAt(i)^b.charCodeAt(i); return n===0;
 }
+// Cloudflare Workers WebCrypto enforces a 100,000-iteration PBKDF2 ceiling.
 async function passwordHash(password,salt) {
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
-  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:210000,hash:"SHA-256"},key,256);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:100000,hash:"SHA-256"},key,256);
   return b64url(bits);
 }
 function checkOrigin(req) {
