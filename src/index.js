@@ -1266,6 +1266,9 @@ async function route(req,env) {
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!row.badge_number) return json({error:"badge_number_not_assigned"},409);
+    if(row.badge_condition!=="active") return json({error:"badge_not_active"},409);
+    const todayIraq=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
     if(row.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
