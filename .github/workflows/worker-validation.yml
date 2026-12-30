@@ -24,6 +24,11 @@ jobs:
           node --check public/image-worker.js
           node --input-type=module --check < public/push.js
           node --check public/sw.js
+      - name: Check delegated permission route and UI hooks
+        run: |
+          grep -q 'user_permissions_replaced' src/index.js
+          grep -q 'permissionChoices' public/app.js
+          grep -q 'accountPermissionsPanel' public/index.html
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
