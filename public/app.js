@@ -309,7 +309,7 @@ $("#bootstrapAdmin").onclick=async()=>{
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
 if("serviceWorker" in navigator && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
-function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
+function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#empUnit").disabled=false;$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,phone_number:$("#empPhone").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
@@ -354,17 +354,17 @@ $("#orgSearch")?.addEventListener("input",renderOrgRows);
 
 async function loadEmployees(){try{
  const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];
- const canWrite=window.canWriteEmployees===true,canRead=window.employeePermissions?.has("employees.read")!==false;
+ const canWrite=window.canWriteEmployees===true,canRead=window.employeePermissions?.has("employees.read")!==false,canMove=canWrite&&window.employeePermissions?.has("org.read")===true;
  $("#employeeRows").innerHTML=window.employeeCache.map(x=>{
   const actions=[];
-  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button> <button data-emp-move='"+esc(x.id)+"'>نقل</button>");
+  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
   if(canRead)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(actions.join(" ")||"—")+"</td></tr>";
  }).join("");
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{
   const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);if(!e)return;
   $("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;
-  $("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";
+  $("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empUnit").disabled=true;$("#empNational").value="";
   $("#empPhone").value=e.phone_number||"";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
