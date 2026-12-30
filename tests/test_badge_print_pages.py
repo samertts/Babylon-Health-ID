@@ -78,5 +78,28 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("مساحة علوية خالية 10 ملم", html)
 
 
+    def test_badge_download_is_self_contained_and_preserves_private_assets(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("id='downloadBadge'", source)
+        self.assertIn("document.documentElement.cloneNode(true)", source)
+        self.assertIn("credentials:'same-origin'", source)
+        self.assertIn("reader.readAsDataURL(imageBlob)", source)
+        self.assertIn("canvas.toDataURL('image/png')", source)
+        self.assertIn("clone.querySelectorAll('script')", source)
+        self.assertIn("URL.createObjectURL(fileBlob)", source)
+        self.assertIn("نسخة مستقلة محفوظة على جهازك", source)
+        self.assertIn("badgeFilename", source)
+        self.assertIn("النسخة المنزلة تتضمن بيانات الموظف وصورته", source)
+        self.assertIn("النسخة المنزلة تتضمن بيانات الموظف وصورته", source)
+
+    def test_print_action_supports_device_print_and_save_as_pdf(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("id='printBadge'", source)
+        self.assertIn("window.print()", source)
+        self.assertIn("طباعة الوجهين / حفظ PDF", source)
+        self.assertIn("@page{size:54mm 86mm;margin:0}", source)
+        self.assertIn("تأكيد إتمام الطباعة", source)
+
+
 if __name__ == "__main__":
     unittest.main()
