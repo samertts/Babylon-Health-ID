@@ -646,7 +646,8 @@ async function route(req,env) {
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}")
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}"),
+        ...["employees.read","employees.write","requests.read","requests.review","requests.print","badges.condition","org.read"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id))
       ]);
     } catch(e) {
       console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
