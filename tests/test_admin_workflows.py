@@ -104,6 +104,22 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id) VALUES('e1','100','Test Employee','testemployee','hash','s1')")
 
+    def test_badge_number_is_unique_and_expiry_is_persisted(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('u1','admin1','Admin','h','s','system_admin')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Test Employee','testemployee','hash1')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on) VALUES('r1','e1','p1','approved','BHID-ABC1234567','2027-12-31')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on) VALUES('r2','e1','p2','pending','BHID-ABC1234567','2027-12-31')")
+        self.assertEqual(db.execute("SELECT expires_on FROM badge_requests WHERE id='r1'").fetchone()[0], "2027-12-31")
+
+    def test_badge_request_api_assigns_unique_number_and_prints_expiry(self):
+        self.assertIn('badgeNumber="BHID-"+crypto.randomUUID()', self.source)
+        self.assertIn('badge_number,expires_on', self.source)
+        self.assertIn('صالح لغاية:', self.source)
+
     def test_api_database_failures_are_not_misreported_as_duplicate_employee(self):
         self.assertIn('if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);', self.source)
         self.assertIn('throw e;', self.source)
