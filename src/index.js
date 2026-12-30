@@ -249,14 +249,18 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history"];
 const REQUIRED_DATABASE_COLUMNS={
-  employees:["phone_number"],
+  employees:["phone_number","source_type","source_import_id","source_row_number"],
+  org_units:["source_type","source_import_id","source_row_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
-  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"]
+  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"],
+  import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
+  import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
+  employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee"];
-const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge"];
+const REQUIRED_DATABASE_INDEXES=["idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active"];
+const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
   try {
@@ -569,8 +573,10 @@ async function route(req,env) {
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number) VALUES(?,?,?,?,?,?,?,?)")
+        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number,source_type) VALUES(?,?,?,?,?,?,?,?, 'manual')")
           .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||""),phone),
+        env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) VALUES(?,?,?,CURRENT_TIMESTAMP,'إضافة موظف إلى السجل',?)")
+          .bind(crypto.randomUUID(),id,unit,user.id),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
       ]);
@@ -973,7 +979,7 @@ async function route(req,env) {
     if(parentId) {
       const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
       if(!parent) return json({error:"parent_unit_not_found"},404);
-      const allowed={division:["sector"],center:["sector","division"],unit:["division","center"]};
+      const allowed={division:["sector"],center:["division"],unit:["center"]};
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
