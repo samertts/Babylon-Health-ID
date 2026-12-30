@@ -219,7 +219,9 @@ async function refreshAuth(){
  }
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
-async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
+let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false;
+async function stopLiveOcr(){liveOcrActive=false;if(liveOcrTimer!==null){clearTimeout(liveOcrTimer);liveOcrTimer=null;}const status=$("#ocrLiveStatus");if(status&&status.textContent.includes("جارٍ"))status.textContent="التعرف التلقائي: متوقف";}
+async function stopCamera(){await stopLiveOcr();if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopCamera();const status=$("#cameraStatus");if(status&&$("#idCamera")&&!$("#idCamera").hidden)status.textContent="توقفت الكاميرا عند مغادرة الصفحة؛ أعد تشغيلها.";$("#takeId").disabled=true;$("#takeIdInline").disabled=true;}});
 $("#checkBadgeStatus").onclick=async()=>{
  const number=$("#badgeStatusNumber").value.trim().toUpperCase(), output=$("#badgeStatusResult");
@@ -356,6 +358,63 @@ async function ocrCanvas(canvas){
  else{$("#ocrProgress").textContent=text?"تم استخراج النص دون تحديد رقم وطني موثوق. أدخل الرقم يدوياً.":"لم يتم استخراج نص واضح. حسّن الإضاءة وثبّت البطاقة ثم أعد الالتقاط.";}
  return text;
 }
+async function startLiveOcr(video){
+ await stopLiveOcr();
+ liveOcrActive=true;liveOcrLastText="";liveOcrStarted=false;
+ const status=$("#ocrLiveStatus");
+ if(status)status.textContent="التعرف التلقائي: تهيئة محرك القراءة…";
+ try{
+  let Tesseract;
+  try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+  catch{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+  if(!liveOcrActive||!cameraStream)return;
+  const worker=await getOcrWorker(Tesseract);
+  if(!liveOcrActive||!cameraStream)return;
+  liveOcrStarted=true;
+  if(status)status.textContent="التعرف التلقائي: يعمل محلياً – ثبّت البطاقة بوضوح";
+  const scan=async()=>{
+   if(!liveOcrActive||!cameraStream||liveOcrBusy)return;
+   liveOcrBusy=true;
+   try{
+    if(video.readyState>=2&&video.videoWidth>0){
+     const frame=document.createElement("canvas");
+     const scale=Math.min(1,1400/video.videoWidth);
+     frame.width=Math.max(1,Math.round(video.videoWidth*scale));
+     frame.height=Math.max(1,Math.round(video.videoHeight*scale));
+     frame.getContext("2d",{willReadFrequently:true}).drawImage(video,0,0,frame.width,frame.height);
+     const prepared=prepareOcrImage(frame);
+     const result=await worker.recognize(prepared);
+     if(!liveOcrActive||!cameraStream)return;
+     const text=String(result?.data?.text||"").trim();
+     const normalized=normalizeOcrDigits(text);
+     const candidates=[...new Set((normalized.match(/(?:^|\\D)(\\d{8,20})(?=\\D|$)/g)||[]).map(x=>x.replace(/\\D/g,"")))];
+     const nameLine=text.split(/\\r?\\n/).map(line=>line.replace(/[^\\u0600-\\u06FF\\s]/g," ").replace(/\\s+/g," ").trim())
+      .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]).has(word));});
+     if(text&&text!==liveOcrLastText){
+      liveOcrLastText=text;$("#ocrText").value=text;
+      if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
+     }
+     if(candidates.length===1){
+      $("#nationalId").value=candidates[0];
+      if(status)status.textContent="التعرف التلقائي: تم رصد رقم محتمل. راجعه ثم التقط البطاقة لتثبيت القراءة.";
+      await stopLiveOcr();
+      return;
+     }
+     if(status)status.textContent=candidates.length>1?"التعرف التلقائي: رُصدت أرقام متعددة؛ حسّن وضع البطاقة أو أدخل الرقم يدوياً.":"التعرف التلقائي: جارٍ البحث عن النص والرقم…";
+    }
+   }catch(error){
+    if(status)status.textContent="التعرف التلقائي: تعذرت القراءة مؤقتاً؛ ثبّت البطاقة وحسّن الإضاءة.";
+   }finally{
+    liveOcrBusy=false;
+    if(liveOcrActive&&cameraStream)liveOcrTimer=setTimeout(scan,2200);
+   }
+  };
+  scan();
+ }catch(error){
+  liveOcrActive=false;
+  if(status)status.textContent="التعرف التلقائي غير متاح: "+(error.message||"تعذر تحميل المحرك")+"؛ يمكنك الالتقاط اليدوي بعد تحميل المكتبة.";
+ }
+}
 async function captureNationalCard(){
  const button=$("#takeId");
  try{
@@ -373,7 +432,7 @@ $("#captureId").onclick=async()=>{
  const panel=$("#idCamera");panel.hidden=false;
  $("#takeId").disabled=true;$("#takeIdInline").disabled=true;
  $("#cameraStatus").textContent="جارٍ طلب إذن الكاميرا…";
- try{await startCamera("#idVideo");$("#takeId").disabled=false;$("#takeIdInline").disabled=false;$("#ocrProgress").textContent="ضع البطاقة كاملة داخل الإطار وتجنب الانعكاس والظلال.";}
+ try{await startCamera("#idVideo");$("#takeId").disabled=false;$("#takeIdInline").disabled=false;$("#ocrProgress").textContent="ضع البطاقة كاملة داخل الإطار وتجنب الانعكاس والظلال.";startLiveOcr($("#idVideo"));}
  catch(e){await stopCamera();panel.hidden=false;$("#cameraStatus").textContent="تعذر تشغيل الكاميرا";$("#ocrProgress").textContent=e.message;msg("تعذر تشغيل الكاميرا: "+e.message);}
 };
 $("#takeId").onclick=captureNationalCard;
