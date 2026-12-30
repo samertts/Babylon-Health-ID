@@ -36,6 +36,9 @@ jobs:
           grep -q 'cameraStream=await navigator.mediaDevices.getUserMedia' public/app.js
           grep -q 'getOcrWorker' public/app.js
           grep -q 'nameLine' public/app.js
+          grep -q 'startLiveOcr' public/app.js
+          grep -q 'ocrLiveStatus' public/index.html
+          grep -q 'liveOcrBusy' public/app.js
           grep -q 'idCamera.*hidden=false' public/app.js
       - name: Validate D1 migration SQL
         run: |
