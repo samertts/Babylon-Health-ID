@@ -1,5 +1,14 @@
 const $=s=>document.querySelector(s);
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
+const headerLogo=$(".logo");
+if(headerLogo){
+ headerLogo.src="/icon.svg";
+ headerLogo.alt="شعار مؤقت للمنصة؛ بانتظار رفع الشعار الرسمي لدائرة صحة بابل";
+ fetch("/api/public/logo",{credentials:"same-origin",cache:"no-store"})
+  .then(response=>response.ok?response.blob():null)
+  .then(blob=>{if(blob)headerLogo.src=URL.createObjectURL(blob);})
+  .catch(()=>{});
+}
 async function api(path,options={}) {
  const r=await fetch(path,{credentials:"same-origin",...options});
  const data=await r.json().catch(()=>({error:"invalid_response"}));
