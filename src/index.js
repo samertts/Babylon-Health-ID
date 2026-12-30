@@ -115,7 +115,6 @@ async function session(req,env) {
 const PERMISSION_CATALOG={
  "employees.read":"عرض سجل الموظفين",
  "employees.write":"إضافة وتعديل وإيقاف الموظفين",
- "employees.import":"استيراد الموظفين من Excel",
  "requests.read":"عرض طلبات الباج",
  "requests.review":"اعتماد ورفض طلبات الباج",
  "requests.print":"طباعة الباجات وتأكيد الطباعة",
@@ -126,9 +125,7 @@ const PERMISSION_CATALOG={
  "designs.write":"رفع واعتماد وتفعيل التصاميم",
  "branding.write":"إدارة شعار الدائرة",
  "audit.read":"عرض سجل التدقيق",
- "stats.read":"عرض الإحصائيات",
- "users.read":"عرض حسابات المستخدمين",
- "users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"
+ "stats.read":"عرض الإحصائيات"
 };
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
