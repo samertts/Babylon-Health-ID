@@ -1252,10 +1252,16 @@ async function route(req,env) {
     if(child)return json({error:"active_child_units_exist"},409);
     const employee=await env.DB.prepare("SELECT id FROM employees WHERE org_unit_id=? AND active=1 LIMIT 1").bind(id).first();
     if(employee)return json({error:"active_employees_assigned"},409);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE org_units SET active=0 WHERE id=? AND active=1").bind(id),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_deactivated","org_unit",id,"{}")
-    ]);
+    try{
+      await env.DB.batch([
+        env.DB.prepare("UPDATE org_units SET active=0 WHERE id=? AND active=1").bind(id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_deactivated","org_unit",id,"{}")
+      ]);
+    }catch(error){
+      if(/constraint|foreign key/i.test(String(error?.message||"")))return json({error:"org_unit_has_active_dependents"},409);
+      console.error("org_unit_deactivation_failed",error?.name||"Error");
+      return json({error:"org_unit_deactivation_temporarily_unavailable"},503);
+    }
     return json({deactivated:true});
   }
   if(path==="/api/public/logo"&&method==="GET") {
