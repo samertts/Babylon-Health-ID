@@ -105,6 +105,27 @@ function initializeAdminPages(){
  initializePanelPages("#adminPanel");
  initializePanelPages("#hrPanel");
 }
+function applyDelegatedDashboardAccess(grants){
+ const pages=[
+  ["statsSection",grants.has("stats.read")],
+  ["usersSection",false],
+  ["auditSection",grants.has("audit.read")],
+  ["hrAccountsSection",false],
+  ["orgSection",grants.has("org.write")],
+  ["brandingSection",grants.has("branding.write")],
+  ["designsSection",grants.has("designs.read")||grants.has("designs.write")],
+  ["requestsSection",grants.has("requests.read")]
+ ];
+ for(const [id,allowed] of pages){
+  const heading=$("#"+id);
+  const page=heading?.closest(".admin-page");
+  if(page)page.hidden=!allowed;
+  const nav=$("#adminPanel a[href='#"+id+"']");
+  if(nav)nav.hidden=!allowed;
+ }
+ const hasAdminPages=pages.some(([id,allowed])=>allowed&&id!=="usersSection"&&id!=="hrAccountsSection");
+ $("#adminPanel").hidden=!hasAdminPages;
+}
 window.addEventListener("popstate",()=>{
  const visiblePanel=$("#adminPanel:not([hidden])")||$("#hrPanel:not([hidden])");
  if(visiblePanel&&visiblePanel._activatePage)visiblePanel._activatePage(location.hash.slice(1));
@@ -127,7 +148,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager"||!grants.has("employees.read");$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){initializeAdminPages();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();if(grants.has("org.read"))loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager"||!grants.has("employees.read");$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();if(grants.has("org.read"))loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
