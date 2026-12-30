@@ -446,6 +446,21 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
     return json({users:rows.results});
   }
+  const enableUser=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/enable$/i);
+  if(enableUser&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,"hr_account_reactivated","user",enableUser[1],"{}")
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const target=await env.DB.prepare("SELECT active FROM users WHERE id=? AND role='hr_manager'").bind(enableUser[1]).first();
+      if(!target) return json({error:"hr_user_not_found"},404);
+      return json({error:"hr_user_already_active"},409);
+    }
+    return json({enabled:true});
+  }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
