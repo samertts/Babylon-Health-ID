@@ -597,6 +597,34 @@ async function route(req,env) {
     await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
     return json({created:true,id},201);
   }
+  if(path==="/api/admin/org-units/import"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req),rows=data?.units;
+    if(!Array.isArray(rows)||rows.length<1||rows.length>10) return json({error:"org_import_batch_must_contain_1_to_10_rows"},400);
+    const ids=new Map(),seen=new Set(),statements=[];
+    const allowed={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i],name=String(row?.name||"").trim(),kind=String(row?.kind||""),ref=String(row?.ref||"").trim();
+      if(name.length<2||name.length>120||!allowed[kind]||!ref||ref.length>64||seen.has(ref)) return json({error:"invalid_or_duplicate_org_import_row",row:i+1},400);
+      seen.add(ref);
+      const parentId=row.parent_ref?ids.get(String(row.parent_ref)):row.parent_id||null;
+      if(kind==="sector"&&parentId) return json({error:"sector_cannot_have_parent",row:i+1},400);
+      if(kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type",row:i+1},400);
+      if(parentId){
+        let parentKind;
+        if(row.parent_ref){const p=rows.find(x=>String(x.ref)===String(row.parent_ref));parentKind=p?.kind;}
+        else {const p=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();parentKind=p?.kind;}
+        if(!parentKind||!allowed[kind].includes(parentKind)) return json({error:"invalid_or_missing_parent",row:i+1},400);
+      }
+      const duplicate=await env.DB.prepare("SELECT id FROM org_units WHERE active=1 AND kind=? AND lower(name)=lower(?) LIMIT 1").bind(kind,name).first();
+      if(duplicate) return json({error:"duplicate_active_org_unit",row:i+1},409);
+      const id=crypto.randomUUID();ids.set(ref,id);
+      statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,kind,name));
+      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_imported","org_unit",id,JSON.stringify({kind,name,source:"admin_excel_import"})));
+    }
+    await env.DB.batch(statements);
+    return json({imported:rows.length,ids:Object.fromEntries(ids)});
+  }
   const orgUnitRoute=path.match(/^\\/api\\/admin\\/org-units\\/([0-9a-f-]+)$/i);
   if(orgUnitRoute&&method==="PUT") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
