@@ -53,6 +53,7 @@ class DelegatedPermissionTests(unittest.TestCase):
         self.assertIn('if(!await hasPermission(env,user,"requests.print"))', source)
         self.assertIn('if(!await hasPermission(env,user,"designs.write"))', source)
         self.assertIn('if(!await hasPermission(env,user,"org.write"))', source)
+        self.assertIn('const permissionTarget=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/permissions$/i)', source)
 
     def test_revocation_is_checked_on_each_api_request(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
