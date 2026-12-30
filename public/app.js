@@ -22,7 +22,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":"ok";
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول.";$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadDashboard();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}}
@@ -117,17 +117,87 @@ async function loadEmployees(){try{
  }catch(e){msg(e.message)}}
 
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
-$("#excelFile").onchange=async e=>{try{
- const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
- const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
- let done=0,failed=0;
- for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
- msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
- }catch(err){msg(err.message)}};
+let employeeImportRows=[],employeeImportOffset=0,employeeImportDone=0,employeeImportFailed=0;
+const EMPLOYEE_IMPORT_BATCH_SIZE=10;
+const importStatus=document.createElement("p");
+importStatus.id="employeeImportStatus";importStatus.className="muted";
+const importNext=document.createElement("button");
+importNext.id="employeeImportNext";importNext.type="button";importNext.textContent="استيراد الدفعة التالية (10 موظفين)";importNext.hidden=true;
+$("#excelFile").insertAdjacentElement("afterend",importStatus);
+importStatus.insertAdjacentElement("afterend",importNext);
+function employeeRowFromExcel(row){
+ return {
+  employee_number:String(row.employee_number??row["الرقم الوظيفي"]??"").trim(),
+  full_name:String(row.full_name??row["الاسم الكامل"]??"").trim(),
+  national_id:String(row.national_id??row["الرقم الوطني"]??"").trim(),
+  job_title:String(row.job_title??row["العنوان الوظيفي"]??"").trim()
+ };
+}
+async function importNextEmployeeBatch(){
+ const batch=employeeImportRows.slice(employeeImportOffset,employeeImportOffset+EMPLOYEE_IMPORT_BATCH_SIZE);
+ if(!batch.length){importNext.hidden=true;return;}
+ importNext.disabled=true;
+ let batchDone=0,batchFailed=0;
+ for(const row of batch){
+  if(!row.employee_number||!row.full_name||!row.national_id){
+   batchFailed++;employeeImportFailed++;continue;
+  }
+  try{
+   await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(row)});
+   batchDone++;employeeImportDone++;
+  }catch{batchFailed++;employeeImportFailed++;}
+ }
+ employeeImportOffset+=batch.length;
+ const remaining=employeeImportRows.length-employeeImportOffset;
+ importStatus.textContent="تمت معالجة "+employeeImportOffset+" من "+employeeImportRows.length+" سجل. نجح "+employeeImportDone+"، وفشل "+employeeImportFailed+". الدفعة الحالية: "+batchDone+" ناجح و"+batchFailed+" فاشل. المتبقي: "+remaining+".";
+ importNext.hidden=remaining===0;
+ importNext.disabled=false;
+ importNext.textContent=remaining?"استيراد الدفعة التالية (حتى 10 موظفين)":"اكتمل الاستيراد";
+ loadEmployees();
+}
+importNext.onclick=importNextEmployeeBatch;
+$("#excelFile").onchange=async e=>{
+ try{
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>5*1024*1024)throw Error("حجم ملف Excel يتجاوز الحد المحلي 5 ميغابايت.");
+  if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel.");
+  const wb=XLSX.read(await file.arrayBuffer(),{type:"array",dense:true});
+  const first=wb.Sheets[wb.SheetNames[0]];
+  employeeImportRows=XLSX.utils.sheet_to_json(first,{defval:"",raw:false}).map(employeeRowFromExcel);
+  employeeImportOffset=0;employeeImportDone=0;employeeImportFailed=0;
+  if(!employeeImportRows.length)throw Error("ملف Excel لا يحتوي سجلات قابلة للاستيراد.");
+  importStatus.textContent="تم فحص "+employeeImportRows.length+" سجل محلياً. لن يُرسل أكثر من 10 موظفين في كل دفعة. راجع الملف ثم ابدأ.";
+  importNext.hidden=false;importNext.disabled=false;
+  importNext.textContent="بدء استيراد أول 10 موظفين";
+ }catch(err){employeeImportRows=[];importNext.hidden=true;importStatus.textContent="";msg(err.message);}
+};
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadDashboard(){
+ const root=$("#adminDashboard");if(!root)return;
+ try{
+  const d=await api("/api/admin/dashboard");
+  const items=[
+   ["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.active_employees],
+   ["إجمالي الطلبات",d.requests],["بانتظار الاعتماد",d.pending_requests],
+   ["الطلبات المعتمدة",d.approved_requests],["الطلبات المرفوضة",d.rejected_requests],
+   ["الباجات المطبوعة",d.printed_requests],["التصاميم",d.designs],
+   ["التصاميم الفعالة",d.active_designs],["الوحدات التنظيمية الفعالة",d.active_org_units],
+   ["حسابات HR الفعالة",d.active_hr_users]
+  ];
+  root.replaceChildren();
+  for(const [label,value] of items){
+   const card=document.createElement("div");card.className="card";card.style.margin="0";card.style.padding="12px";
+   const title=document.createElement("div");title.className="muted";title.textContent=label;
+   const count=document.createElement("strong");count.style.fontSize="1.5rem";count.textContent=String(Number(value)||0);
+   card.append(title,count);root.append(card);
+  }
+ }catch(e){root.textContent="تعذر تحميل المؤشرات: "+e.message;}
+}
+$("#refreshDashboard").onclick=loadDashboard;
+
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};

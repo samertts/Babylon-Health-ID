@@ -423,6 +423,24 @@ async function route(req,env) {
     ]);
     return json({disabled:true});
   }
+  if(path==="/api/admin/dashboard"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const [employees,activeEmployees,requests,pending,approved,rejected,printed,designs,activeDesigns,orgUnits,hrUsers]=await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM employees").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE active=1").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests WHERE status='pending'").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests WHERE status='approved'").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests WHERE status='rejected'").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests WHERE status='printed'").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_designs").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM badge_designs WHERE active=1").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM org_units WHERE active=1").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
+    ]);
+    const count=row=>Number(row?.n||0);
+    return json({employees:count(employees),active_employees:count(activeEmployees),requests:count(requests),pending_requests:count(pending),approved_requests:count(approved),rejected_requests:count(rejected),printed_requests:count(printed),designs:count(designs),active_designs:count(activeDesigns),active_org_units:count(orgUnits),active_hr_users:count(hrUsers)});
+  }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
