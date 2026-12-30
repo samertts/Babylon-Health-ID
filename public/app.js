@@ -130,7 +130,7 @@ function validateExcelRows(rows){
   if(employee_number.length<2)errors.push("رقم وظيفي مفقود");
   if(full_name.length<5)errors.push("اسم غير مكتمل");
   if(national_id.length<8||national_id.length>20)errors.push("رقم وطني غير صالح");
-  const noKey=employee_number.toLowerCase(),nameKey=normalizeName(full_name);
+  const noKey=employee_number.toLowerCase(),nameKey=full_name.normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase();
   if(noKey&&seenNo.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف");else if(noKey)seenNo.add(noKey);
   if(nameKey&&seenName.has(nameKey))errors.push("اسم مكرر داخل الملف");else if(nameKey)seenName.add(nameKey);
   if(window.employeeCache?.some(x=>String(x.employee_number).toLowerCase()===noKey))errors.push("الرقم الوظيفي موجود مسبقاً في السجل");
