@@ -7,21 +7,35 @@ class DelegatedPermissionTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.execute("PRAGMA foreign_keys=ON")
-        for migration in sorted((Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")):
-            self.db.executescript(migration.read_text(encoding="utf-8"))
+        migrations = sorted((Path(__file__).resolve().parents[1] / "migrations").glob("*.sql"))
+        for migration in migrations:
+            if migration.name != "0009_user_permissions.sql":
+                self.db.executescript(migration.read_text(encoding="utf-8"))
         self.db.execute(
             "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('admin','admin','Admin','hash','salt','system_admin')"
         )
         self.db.execute(
             "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('hr','hruser','HR User','hash','salt','hr_manager')"
         )
+        migration = next(m for m in migrations if m.name == "0009_user_permissions.sql")
+        self.db.executescript(migration.read_text(encoding="utf-8"))
 
     def test_permission_catalog_and_database_table_exist(self):
         tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertIn("user_permissions", tables)
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('"employees.read":"عرض سجل الموظفين"', source)
-        self.assertIn('"users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"', source)
+        self.assertIn('"stats.read":"عرض الإحصائيات"', source)
+
+    def test_migration_preserves_existing_hr_manager_access(self):
+        grants = {row[0] for row in self.db.execute(
+            "SELECT permission_key FROM user_permissions WHERE user_id='hr'"
+        )}
+        self.assertEqual(
+            grants,
+            {"employees.read", "employees.write", "requests.read", "requests.review",
+             "requests.print", "badges.condition", "org.read"},
+        )
 
     def test_permissions_are_user_scoped_and_revocable(self):
         self.db.execute(
