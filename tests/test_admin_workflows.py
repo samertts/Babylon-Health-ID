@@ -1,5 +1,6 @@
 """Regression guards for administrative transaction and storage failure paths."""
 from pathlib import Path
+import sqlite3
 import unittest
 
 
@@ -72,6 +73,35 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('printButton.addEventListener("click"', print_script)
         self.assertIn('markButton.addEventListener("click"', print_script)
         self.assertIn("script-src 'self'", self.source)
+
+    def test_review_update_and_audit_insert_roll_back_together(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript(Path("migrations/0001_initial.sql").read_text(encoding="utf-8"))
+        db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('u1','admin1','Admin','h','s','system_admin')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Test Employee','testemployee','hash1')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status) VALUES('r1','e1','p1','pending')")
+        db.execute("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES('a1','u1','seed','test','r1','{}')")
+        db.commit()
+        try:
+            db.execute("BEGIN")
+            db.execute("UPDATE badge_requests SET status='approved' WHERE id='r1' AND status='pending'")
+            db.execute("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES('a1','u1','badge_request_approved','badge_request','r1','{}')")
+            db.commit()
+        except sqlite3.IntegrityError:
+            db.rollback()
+        self.assertEqual(db.execute("SELECT status FROM badge_requests WHERE id='r1'").fetchone()[0], "pending")
+
+    def test_sqlite_changes_guard_prevents_duplicate_transition_audits(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript(Path("migrations/0001_initial.sql").read_text(encoding="utf-8"))
+        db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('u1','admin1','Admin','h','s','system_admin')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Test Employee','testemployee','hash1')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status) VALUES('r1','e1','p1','pending')")
+        db.execute("UPDATE badge_requests SET status='approved' WHERE id='r1' AND status='pending'")
+        db.execute("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'a1','u1','badge_request_approved','badge_request','r1','{}' WHERE changes()>0")
+        db.execute("UPDATE badge_requests SET status='approved' WHERE id='r1' AND status='pending'")
+        db.execute("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'a2','u1','badge_request_approved','badge_request','r1','{}' WHERE changes()>0")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_logs WHERE action='badge_request_approved'").fetchone()[0], 1)
 
 
 if __name__ == "__main__":
