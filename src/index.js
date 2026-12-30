@@ -472,7 +472,7 @@ async function route(req,env) {
     const statements=[];
     if(batch.import_type==="employees"){
       statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.employee_number'),json_extract(payload_json,'$.full_name'),json_extract(payload_json,'$.normalized_name'),json_extract(payload_json,'$.national_id_hash'),json_extract(payload_json,'$.org_unit_id'),json_extract(payload_json,'$.job_title'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id));
-      statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,source_import_id,changed_by) SELECT lower(hex(randomblob(16))),json_extract(payload_json,'$.id'),json_extract(payload_json,'$.org_unit_id'),CURRENT_TIMESTAMP,'استيراد سجل الموظفين',?,? FROM import_batch_rows WHERE batch_id=? AND json_extract(payload_json,'$.org_unit_id') IS NOT NULL").bind(batch.id,user.id,batch.id));
+      statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,source_import_id,changed_by) SELECT lower(hex(randomblob(16))),json_extract(payload_json,'$.id'),json_extract(payload_json,'$.org_unit_id'),CURRENT_TIMESTAMP,'استيراد سجل الموظفين',?,? FROM import_batch_rows WHERE batch_id=?").bind(batch.id,user.id,batch.id));
     } else {
       statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.parent_id'),json_extract(payload_json,'$.kind'),json_extract(payload_json,'$.name'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id));
     }
@@ -504,7 +504,6 @@ async function route(req,env) {
     const now=new Date().toISOString();
     const statements=[];
     statements.push(env.DB.prepare("UPDATE employee_unit_history SET valid_to=? WHERE employee_id=? AND valid_to IS NULL").bind(now,employee.id));
-    if(employee.org_unit_id===null)statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,valid_to,reason,changed_by) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),employee.id,null,employee.created_at,now,"الفترة السابقة دون وحدة تنظيمية",user.id));
     statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),employee.id,targetId,now,reason,user.id));
     statements.push(env.DB.prepare("UPDATE employees SET org_unit_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?").bind(targetId,employee.id,employee.org_unit_id));
     statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"employee_unit_moved","employee",employee.id,JSON.stringify({from_org_unit_id:employee.org_unit_id,to_org_unit_id:targetId,reason})));
