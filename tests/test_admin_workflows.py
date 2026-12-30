@@ -120,6 +120,28 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('badge_number,expires_on', self.source)
         self.assertIn('صالح لغاية:', self.source)
 
+    def test_badge_lifecycle_migration_and_employee_history_are_enforced(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO org_units(id,kind,name) VALUES('s1','sector','Sector A')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id) VALUES('e1','100','Test Employee','testemployee','hash1','s1')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on) VALUES('r1','e1','p1','printed','BHID-TEST000001','2027-12-31')")
+        db.execute("UPDATE employees SET active=0 WHERE id='e1'")
+        state = db.execute("SELECT lifecycle_state FROM badge_requests WHERE id='r1'").fetchone()[0]
+        self.assertEqual(state, "active")  # Employee status endpoint performs the paired suspension batch.
+        history = db.execute("SELECT change_kind,old_org_unit_id,new_org_unit_id FROM employee_org_history WHERE employee_id='e1' ORDER BY rowid DESC LIMIT 1").fetchone()
+        self.assertEqual(history[0], "deactivation")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE badge_requests SET lifecycle_state='unknown' WHERE id='r1'")
+
+    def test_badge_lifecycle_and_employee_history_routes_exist(self):
+        self.assertIn('const lifecycleMatch=path.match(/^\\\\/api\\\\/admin\\\\/requests', self.source)
+        self.assertIn('const employeeHistory=path.match(/^\\/api\\/hr\\/employees', self.source)
+        self.assertIn('badge_not_active', self.source)
+        self.assertIn('lifecycle_state!=="active"', self.source)
+        self.assertIn('badges_suspended:!data.active', self.source)
+
     def test_api_database_failures_are_not_misreported_as_duplicate_employee(self):
         self.assertIn('if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);', self.source)
         self.assertIn('throw e;', self.source)
