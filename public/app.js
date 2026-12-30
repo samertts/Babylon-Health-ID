@@ -422,7 +422,7 @@ function renderExcelPreview(){
  const valid=stagedExcelRows.filter(x=>x.valid).length,invalid=stagedExcelRows.length-valid,warnings=stagedExcelRows.filter(x=>x.warning).length;
  $("#excelPreview").hidden=stagedExcelRows.length===0;
  $("#excelSummary").textContent="عدد السجلات: "+stagedExcelRows.length+" | صالحة: "+valid+" | تحتاج تصحيحاً: "+invalid+" | تحذيرات: "+warnings;
- $("#confirmExcelImport").disabled=valid===0;
+ $("#confirmExcelImport").disabled=stagedExcelRows.length===0;
  $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit_path||"—")+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?(x.warning?"<span class='notice'>"+esc(x.warning)+"</span>":"<span class='ok'>صالحة</span>"):"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
  if(stagedExcelRows.length>200)$("#excelSummary").textContent+=" | المعروض أول 200 سجل";
 }
