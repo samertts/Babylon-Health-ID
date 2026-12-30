@@ -1302,7 +1302,58 @@ async function route(req,env) {
     const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
     const back=row.design_id?"/api/admin/designs/"+row.design_id+"/back":"";
     const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:54mm 86mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:54mm;font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{width:54mm;height:86mm;page-break-after:always;break-after:page;position:relative;overflow:hidden;background:#fff}.sheet:last-of-type{page-break-after:auto;break-after:auto}.bg{position:absolute;inset:0;width:54mm;height:86mm;object-fit:cover;z-index:0}.content{position:relative;z-index:2;height:100%;padding:10mm 2mm 1.5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}.punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:10mm;background:#fff}.punch-guide{position:absolute;z-index:3;top:2.1mm;left:50%;transform:translateX(-50%);width:5mm;height:5mm;border:.2mm dashed #718096;border-radius:50%;pointer-events:none}.qr-wrap{width:27mm;height:27mm;display:flex;align-items:center;justify-content:center;margin:2mm auto 1mm;background:#fff;padding:1mm}.qr-wrap canvas,.qr-wrap img{width:25mm!important;height:25mm!important;image-rendering:pixelated}.qr-fallback{font-size:5.5pt;overflow-wrap:anywhere;direction:ltr;color:#26384a}.logo{width:10mm;height:10mm;object-fit:contain;margin-bottom:.5mm}.portrait{width:21mm;height:23mm;object-fit:cover;border:1px solid #777;border-radius:1mm;margin:.8mm}.name{font-weight:bold;font-size:11pt;margin-top:.8mm;line-height:1.2}.meta{font-size:7pt;line-height:1.35}.field-label{font-size:6.5pt;color:#394b5e}.value{font-size:10pt;font-weight:bold;line-height:1.3}.badge-no{font-size:7pt;font-weight:bold;letter-spacing:.4px;margin-top:1mm}.workplace{font-size:8pt;font-weight:bold;line-height:1.2;overflow-wrap:anywhere}.backtext{margin:auto;font-size:9pt;font-weight:bold;color:#092e57;line-height:1.7}.validity{font-size:10pt;font-weight:bold;color:#a9232b;margin-top:4mm}.no-print{padding:10px} @media print{.no-print{display:none}}</style><div class='no-print'><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted'>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script src='/vendor/qrcode.min.js'></script><script>document.addEventListener('DOMContentLoaded',()=>{const qrNode=document.getElementById('badgeQr');if(window.QRCode&&qrNode){new QRCode(qrNode,{text:'"+verifyUrl.toString()+"',width:420,height:420,correctLevel:QRCode.CorrectLevel.M});}else if(qrNode){qrNode.textContent='QR غير متاح؛ تحقق من الاتصال';}});document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='punch-safe' aria-hidden='true'></div><div class='punch-guide' aria-hidden='true'></div><div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل<br>باج تعريفي</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='field-label'>الاسم</div><div class='name'>"+esc(row.full_name)+"</div><div class='field-label'>العنوان الوظيفي</div><div class='value'>"+esc(row.job_title)+"</div><div class='field-label'>محل العمل</div><div class='workplace'>"+esc(workplaceText)+"</div><div class='badge-no'>رقم الباج: "+esc(row.badge_number||"غير مرقم")+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='punch-guide' aria-hidden='true'></div><div class='content'><div id='badgeQr' class='qr-wrap' aria-label='رمز التحقق من الباج'></div><div class='qr-fallback'>"+esc(verifyUrl.toString())+"</div><div class='backtext'>امسح الرمز للتحقق من صلاحية الباج<br>قطاع الهاشمية – دائرة صحة بابل<br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div><div class='validity'>صالح لغاية "+esc(validUntil)+"</div></div></section></html>";
-    return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;"}});
+    const badgeDownloadScript=[
+      "document.getElementById('printBadge').onclick=async()=>{",
+      " const status=document.getElementById('printStatus');",
+      " try{",
+      "  const images=Array.from(document.images);",
+      "  await Promise.all(images.map(img=>img.complete&&img.naturalWidth>0?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});})));",
+      "  if(images.some(img=>!img.complete||img.naturalWidth===0)) throw new Error('badge_assets_not_loaded');",
+      "  if(!document.querySelector('#badgeQr canvas, #badgeQr img')) throw new Error('badge_qr_not_ready');",
+      "  window.print();",
+      " }catch(error){status.textContent='تعذر تجهيز الصور أو رمز التحقق. حدّث الصفحة وحاول مجدداً.';}",
+      "};",
+      "document.getElementById('downloadBadge').onclick=async()=>{",
+      " const button=document.getElementById('downloadBadge');",
+      " const status=document.getElementById('downloadStatus');",
+      " button.disabled=true;status.textContent='جارٍ تجهيز نسخة مستقلة...';",
+      " try{",
+      "  if(!document.querySelector('#badgeQr canvas, #badgeQr img')) throw new Error('badge_qr_not_ready');",
+      "  const clone=document.documentElement.cloneNode(true);",
+      "  const sourceImages=Array.from(document.images),targetImages=Array.from(clone.querySelectorAll('img'));",
+      "  await Promise.all(sourceImages.map(async(source,index)=>{",
+      "   const target=targetImages[index];if(!target)return;",
+      "   const imageUrl=source.currentSrc||source.src;if(!imageUrl)throw new Error('badge_image_url_missing');",
+      "   if(imageUrl.startsWith('data:')){target.src=imageUrl;return;}",
+      "   const response=await fetch(imageUrl,{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw new Error('badge_image_download_failed');",
+      "   const imageBlob=await response.blob();",
+      "   const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('badge_image_read_failed'));reader.readAsDataURL(imageBlob);});",
+      "   target.src=String(dataUrl);",
+      "  }));",
+      "  const sourceCanvases=Array.from(document.querySelectorAll('canvas')),targetCanvases=Array.from(clone.querySelectorAll('canvas'));",
+      "  sourceCanvases.forEach((canvas,index)=>{const target=targetCanvases[index];if(!target)return;const image=document.createElement('img');for(const attribute of Array.from(target.attributes))image.setAttribute(attribute.name,attribute.value);image.src=canvas.toDataURL('image/png');image.alt='رمز التحقق من الباج';target.replaceWith(image);});",
+      "  const toolbar=clone.querySelector('.no-print');",
+      "  if(toolbar)toolbar.innerHTML=\"<button onclick='window.print()'>طباعة الوجهين / حفظ PDF</button><span>نسخة مستقلة محفوظة على جهازك. لإنشاء PDF اختر حفظ كـ PDF من نافذة الطباعة. تحتوي هذه النسخة بيانات شخصية؛ احفظها في جهاز آمن.</span>\";",
+      "  clone.querySelectorAll('script').forEach(script=>script.remove());",
+      "  const title=clone.querySelector('title');if(title)title.textContent='نسخة باج تعريفية محفوظة على الجهاز';",
+      "  const documentType='<!doctype html>\\n';",
+      "  const fileBlob=new Blob([documentType,clone.outerHTML],{type:'text/html;charset=utf-8'});",
+      "  const objectUrl=URL.createObjectURL(fileBlob),link=document.createElement('a');",
+      "  link.href=objectUrl;",
+      "  link.download="+JSON.stringify("Babylon-Health-ID-"+String("BHID").replace(/[^A-Za-z0-9_-]/g,"")+".html")+";",
+      "  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);",
+      "  status.textContent='تم تنزيل النسخة المستقلة. افتح الملف من جهازك للطباعة حتى دون اتصال.';",
+      " }catch(error){status.textContent='تعذر تنزيل الباج. تأكد من تحميل الصور ورمز QR ثم أعد المحاولة.';}",
+      " finally{button.disabled=false;}",
+      "};"
+    ].join("");
+    const badgeFilename="Babylon-Health-ID-"+String(row.badge_number||"badge").replace(/[^A-Za-z0-9_-]/g,"")+".html";
+    const actualBadgeDownloadScript=badgeDownloadScript.replace("Babylon-Health-ID-BHID.html",badgeFilename);
+    const printableHtml=html
+      .replace("<button onclick='window.print()'>طباعة الوجهين</button>","<button id='printBadge'>طباعة الوجهين / حفظ PDF</button> <button id='downloadBadge'>تنزيل نسخة الباج إلى الجهاز</button>")
+      .replace("<span id='printStatus'></span>","<span id='printStatus'></span> <span id='downloadStatus' role='status' aria-live='polite'></span>")
+      .replace("</script><section class='sheet'>",actualBadgeDownloadScript+"</script><section class='sheet'>");
+    return new Response(printableHtml,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;"}});
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
