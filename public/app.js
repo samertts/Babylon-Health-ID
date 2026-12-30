@@ -43,6 +43,49 @@ async function api(path,options={}) {
  } finally { clearTimeout(timeout); }
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
+function initializeAdminPages(){
+ const panel=$("#adminPanel");
+ if(!panel||panel.dataset.pagesReady==="1")return;
+ const nav=panel.querySelector(".dashboard-nav");
+ if(!nav)return;
+ const links=[...nav.querySelectorAll("a[href^='#']")];
+ const targets=links.map(a=>panel.querySelector(a.getAttribute("href"))).filter(Boolean);
+ if(!targets.length)return;
+ const pages=[];
+ for(let i=0;i<targets.length;i++){
+  const heading=targets[i], nextTarget=targets[i+1]||null;
+  const page=document.createElement("section");
+  page.className="admin-page";
+  page.dataset.pageId=heading.id;
+  heading.parentNode.insertBefore(page,heading);
+  let node=heading;
+  while(node&&node!==nextTarget){
+   const next=node.nextSibling;
+   page.appendChild(node);
+   node=next;
+  }
+  pages.push(page);
+ }
+ const activate=id=>{
+  const selected=pages.find(p=>p.dataset.pageId===id)||pages[0];
+  pages.forEach(p=>p.hidden=p!==selected);
+  links.forEach(a=>{
+   const active=a.getAttribute("href")==="#"+selected.dataset.pageId;
+   a.classList.toggle("active",active);
+   if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
+  });
+  selected.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+ };
+ links.forEach(a=>a.addEventListener("click",event=>{
+  event.preventDefault();
+  const id=a.getAttribute("href").slice(1);
+  history.replaceState(null,"","#"+id);
+  activate(id);
+ }));
+ panel.dataset.pagesReady="1";
+ activate(location.hash.slice(1));
+}
+
 let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null, portraitPreviewUrl=null;
 async function refreshAuth(){
  try{
@@ -60,7 +103,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
