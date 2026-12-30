@@ -28,14 +28,16 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn("env.DB.batch([", route)
 
     def test_approval_and_cancellation_are_state_checked(self):
-        start = self.worker.index("const importCancel=path.match")
-        end = self.worker.index('if(path==="/api/hr/imports"&&method==="GET")', start)
-        route = self.worker[start:end]
-        self.assertIn('const importApprove=path.match', route)
-        self.assertIn('batch.status!=="staged"', route)
-        self.assertIn("import_approved", route)
-        self.assertIn("import_cancelled", route)
-        self.assertIn("env.DB.batch([", route)
+        cancel_start = self.worker.index("const importCancel=path.match")
+        approve_start = self.worker.index("const importApprove=path.match", cancel_start)
+        approve_end = self.worker.index("const employeeMove=path.match", approve_start)
+        cancel_route = self.worker[cancel_start:approve_start]
+        approve_route = self.worker[approve_start:approve_end]
+        self.assertIn("import_cancelled", cancel_route)
+        self.assertIn("env.DB.batch([", cancel_route)
+        self.assertIn('batch.status!=="staged"', approve_route)
+        self.assertIn("import_approved", approve_route)
+        self.assertIn("env.DB.batch([", approve_route)
 
     def test_employee_and_org_unit_clients_use_staged_chunk_uploads(self):
         self.assertIn("/api/hr/imports/preview", self.client)
