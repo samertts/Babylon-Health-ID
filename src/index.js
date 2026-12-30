@@ -424,7 +424,7 @@ async function route(req,env) {
     }
     return json({updated:true});
   }
-  const employeeHistory=path.match(/^\\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/history$/i);
+  const employeeHistory=path.match(new RegExp("^/api/hr/employees/([0-9a-f-]+)/history$","i"));
   if(employeeHistory&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const exists=await env.DB.prepare("SELECT id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
