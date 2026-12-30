@@ -42,6 +42,20 @@ class InitialMigrationTests(unittest.TestCase):
         self.assertIn("employee_org_history", tables)
         self.assertIn("idx_employee_org_history_employee_changed", indexes)
 
+    def test_badge_number_column_and_unique_index_exist(self):
+        columns = {
+            row["name"]
+            for row in self.db.execute("PRAGMA table_info(badge_requests)")
+        }
+        indexes = {
+            row["name"]
+            for row in self.db.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        self.assertIn("badge_number", columns)
+        self.assertIn("idx_badge_requests_badge_number", indexes)
+
     def test_only_one_system_admin_is_allowed(self):
         self.db.execute(
             "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
