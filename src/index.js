@@ -1238,7 +1238,7 @@ async function route(req,env) {
     return new Response(response.body,{headers});
   }
 
-  const printedMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/printed$/i);
+  const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until,employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
