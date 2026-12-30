@@ -209,6 +209,23 @@ $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,phone_number:$("#empPhone").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
 async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;const requestOpts="<option value=\"\">كل المواقع</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");const requestFilter=$("#requestOrgUnitFilter");if(requestFilter){const selected=requestFilter.value;requestFilter.innerHTML=requestOpts;requestFilter.value=selected;}const employeeFilter=$("#employeeOrgUnitFilter");if(employeeFilter){const selected=employeeFilter.value;employeeFilter.innerHTML=requestOpts;employeeFilter.value=selected;}}catch(e){msg(e.message)}}
+async function exportEmployeesCsv(){
+  const button=$("#exportEmployeesCsv");if(!button)return;
+  button.disabled=true;const old=button.textContent;button.textContent="جارٍ تجهيز الملف…";
+  try{
+    const state=tablePagination.get("employeeRows")?.state;
+    const params=new URLSearchParams({q:state?.q||""});
+    const unit=$("#employeeOrgUnitFilter")?.value||"";if(unit)params.set("org_unit_id",unit);
+    const response=await fetch("/api/hr/employees/export.csv?"+params.toString(),{credentials:"same-origin",headers:{"Accept":"text/csv"}});
+    if(!response.ok){let message="تعذر تصدير السجل";try{const error=await response.json();message=error.error==="export_limit_exceeded"?"عدد السجلات يتجاوز الحد الآمن للتصدير (5000). استخدم البحث أو التصفية.":message;}catch{}throw new Error(message);}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="employees-export.csv";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    msg("تم تجهيز ملف CSV وفق البحث والتصفية الحاليين.",true);
+  }catch(e){msg(e.message||"تعذر تصدير السجل");}
+  finally{button.disabled=false;button.textContent=old;}
+}
+$("#exportEmployeesCsv")?.addEventListener("click",exportEmployeesCsv);
+
 async function loadEmployees(){try{
  setTableLoader("employeeRows",loadEmployees);const requestVersion=beginTableRequest("employeeRows");const d=await api(tableUrl("/api/hr/employees","employeeRows"));if(!isCurrentTableRequest("employeeRows",requestVersion))return;window.employeeCache=d.employees;
  $("#employeeRows").innerHTML=d.employees.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td><button class='secondary' data-view-emp='"+esc(x.id)+"'>التفاصيل</button> <button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join("");
