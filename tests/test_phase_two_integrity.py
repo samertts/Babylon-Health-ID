@@ -264,5 +264,37 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         self.assertIn('/deactivate', app)
 
 
+class PrivateFileAccessContractTests(unittest.TestCase):
+    def test_employee_portraits_require_authenticated_request_read_permission(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('const photoMatch=path.match(')
+        end = source.index('const cardMatch=path.match(', start)
+        route = source[start:end]
+        self.assertIn('if(!await hasPermission(env,user,"requests.read"))', route)
+        self.assertIn('SELECT portrait_key FROM badge_requests WHERE id=?', route)
+        self.assertIn('getPrivateFileResponse(env,row.portrait_key)', route)
+        self.assertIn('Content-Disposition","inline; filename=portrait', route)
+        self.assertNotIn('publicCache:true', route)
+
+    def test_badge_design_files_require_explicit_read_or_print_permission(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('const designFile=path.match(')
+        end = source.index('if(path==="/api/admin/stats"', start)
+        route = source[start:end]
+        self.assertIn('hasPermission(env,user,"designs.read")', route)
+        self.assertIn('hasPermission(env,user,"requests.print")', route)
+        self.assertIn('if(!canReadAll&&!canPrint)', route)
+        self.assertIn('if(!row||(!canReadAll&&!row.approved))', route)
+        self.assertNotIn('publicCache:true', route)
+
+    def test_private_file_responses_are_not_cacheable_and_disallow_content_sniffing(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('async function getPrivateFileResponse(')
+        end = source.index('async function deletePrivateFile(', start)
+        helper = source[start:end]
+        self.assertIn('"Cache-Control":publicCache?"public, max-age=300":"private, no-store"', helper)
+        self.assertIn('"X-Content-Type-Options":"nosniff"', helper)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
