@@ -423,7 +423,7 @@ function renderExcelPreview(){
  $("#excelPreview").hidden=stagedExcelRows.length===0;
  $("#excelSummary").textContent="عدد السجلات: "+stagedExcelRows.length+" | صالحة: "+valid+" | تحتاج تصحيحاً: "+invalid+" | تحذيرات: "+warnings;
  $("#confirmExcelImport").disabled=valid===0;
- $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?(x.warning?"<span class='notice'>"+esc(x.warning)+"</span>":"<span class='ok'>صالحة</span>"):"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
+ $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit_path||"—")+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?(x.warning?"<span class='notice'>"+esc(x.warning)+"</span>":"<span class='ok'>صالحة</span>"):"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
  if(stagedExcelRows.length>200)$("#excelSummary").textContent+=" | المعروض أول 200 سجل";
 }
 $("#excelFile").onchange=async e=>{try{
@@ -438,7 +438,7 @@ $("#excelFile").onchange=async e=>{try{
   const employee_number=readExcelField(row,["employee_number","الرقم الوظيفي","رقم الموظف"]);
   const full_name=readExcelField(row,["full_name","الاسم الكامل","اسم الموظف"]);
   const national_id=normalizeDigits(readExcelField(row,["national_id","الرقم الوطني","رقم البطاقة الوطنية"])).replace(/[^0-9]/g,"");
-  const job_title=readExcelField(row,["job_title","العنوان الوظيفي","الوظيفة"]),phone_number=readExcelField(row,["phone_number","رقم الهاتف","الهاتف"]);
+  const job_title=readExcelField(row,["job_title","العنوان الوظيفي","الوظيفة"]),phone_number=readExcelField(row,["phone_number","رقم الهاتف","الهاتف"]),org_unit_path=readExcelField(row,["org_unit_path","المسار التنظيمي","الوحدة التنظيمية"]);
   let error="";
   if(employee_number.length<2)error="الرقم الوظيفي مفقود أو قصير";
   else if(full_name.length<5)error="الاسم الكامل مفقود أو قصير";
@@ -447,12 +447,12 @@ $("#excelFile").onchange=async e=>{try{
   else if(seenNo.has(employee_number))error="رقم وظيفي مكرر داخل الملف";
   else if(seenId.has(national_id))error="رقم وطني مكرر داخل الملف";
   if(!error){seenNo.add(employee_number);seenId.add(national_id);}
-  return {line:index+2,employee_number,full_name,national_id,job_title,phone_number,valid:!error,error};
+  return {line:index+2,employee_number,full_name,national_id,job_title,phone_number,org_unit_path,valid:!error,error};
  });
  renderExcelPreview();
  msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};
-$("#downloadExcelTemplate").onclick=async()=>{try{const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","رقم الهاتف","العنوان الوظيفي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");}catch(e){msg(e.message)}};
+$("#downloadExcelTemplate").onclick=async()=>{try{const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","رقم الهاتف","العنوان الوظيفي","المسار التنظيمي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");}catch(e){msg(e.message)}};
 let activeEmployeeImportId=null,activeEmployeeImportCanApprove=false;
 $("#confirmExcelImport").onclick=async()=>{
  const btn=$("#confirmExcelImport");
@@ -472,6 +472,7 @@ $("#confirmExcelImport").onclick=async()=>{
      national_id:row.national_id,
      phone_number:row.phone_number,
      job_title:row.job_title,
+     org_unit_path:row.org_unit_path,
      source_row_number:row.line
     }))
    })});
