@@ -355,11 +355,11 @@ async function loadRequests(){try{
   const choice=prompt("حدد حالة الباج بكتابة إحدى الكلمات التالية:\nactive = سليم\ndamaged = تالف\nlost = مفقود","active");
   if(!["active","damaged","lost"].includes(choice))return;
   const note=prompt("اكتب سبب تحديث الحالة (إلزامي):");if(!note||note.trim().length<3)return;
-  try{await api("/api/admin/requests/"+b.dataset.condition+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();}catch(e){msg(e.message);}
+  try{await api("/api/admin/requests/"+b.dataset.condition+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();loadStats();}catch(e){msg(e.message);}
  });
  }catch(e){msg(e.message)}}
 
-async function review(id,status,note=""){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
+async function review(id,status,note=""){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();loadStats();}catch(e){msg(e.message)}}
 
 let lastDeviceReport="";
 function formatMs(value){return Number.isFinite(value)&&value>=0?Math.round(value)+" مللي ثانية":"غير متاح";}
