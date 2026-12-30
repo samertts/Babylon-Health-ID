@@ -63,3 +63,29 @@ The release branch currently contains 247 commits not yet merged to `main`. The 
 ## Live Preview status
 
 The automated CI checks do not prove that the Cloudflare Preview Worker is deployed or that its live D1/KV bindings and secrets are ready. The existing Staging D1 still has an empty migration ledger despite pre-existing application schema. No migration or deployment has been performed against it. A clean candidate D1, Preview deployment, read-only readiness smoke test, synthetic end-to-end test, and restore test remain release gates.
+
+
+## Isolated Cloudflare Preview — 2026-12-30
+
+A separate Preview environment has now been provisioned without changing the Production Worker or its resources.
+
+- Preview Worker: `babylon-health-id-preview`
+- Preview D1: `babylon-health-id-preview-v1` (`6cbec402-c018-4c2a-992c-e16942cf7a94`)
+- Preview KV: `babylon-health-files-preview-v1` (`0abe74f1ebeb48cc8dc5b6734891a381`)
+- Preview URL: `https://babylon-health-id-preview.fetphash.workers.dev`
+- Version-specific URL: `https://65a6f517-babylon-health-id-preview.fetphash.workers.dev`
+
+The new Preview D1 was created empty, then migrations `0001_initial.sql` through `0011_org_hierarchy_integrity.sql` were applied in order. The migration ledger contains 11 entries. Required Phase 2 tables, indexes, and triggers are present. User, employee, organizational-unit, badge-request, and import tables contain zero records after verification.
+
+Synthetic D1 checks passed:
+- A valid sector → division → center → unit chain and a synthetic employee could be created.
+- Inserting an import row after the batch was staged was rejected by `trg_import_batch_rows_preparing`.
+- Invalid hierarchy parent assignment was rejected by `trg_org_units_insert_parent`.
+- Duplicate pending badge request was rejected by the unique pending-request index.
+- Deactivating a unit assigned to an active employee was rejected by `trg_org_units_update_parent`.
+- A second pending badge request after approval of an active badge was rejected by `trg_badge_request_no_existing_active_badge`.
+- All synthetic records were removed; final application-table counts are zero.
+
+The Preview Worker was deployed with the matching Worker source and all ten public asset files. It has isolated D1/KV bindings, independent random Preview secrets, and Workers Logs/Traces enabled. Cloudflare's resource diagram confirms the deployment and the Preview bindings.
+
+**Live HTTP readiness remains unverified:** the available external browser fetch path could not open the `workers.dev` URL. Run `scripts/preview-smoke.ps1` from Windows PowerShell 5.1 to verify `/api/health` and `/api/setup/status`. No real employee data, Production database changes, or Production deployment were performed.
