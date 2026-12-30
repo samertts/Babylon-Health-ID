@@ -128,12 +128,35 @@ $("#orgSearch")?.addEventListener("input",renderOrgRows);
 
 function renderEmployeeRows(){
  const rows=window.employeeCache||[],q=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
- const filtered=rows.filter(x=>[x.employee_number,x.full_name,x.job_title].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
+ const filtered=rows.filter(x=>[x.employee_number,x.full_name,x.job_title,x.org_unit].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
  $("#employeeCount").textContent="المعروض "+filtered.length+" من أصل "+rows.length+" موظف";
- $("#employeeRows").innerHTML=filtered.length?filtered.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td><span class='status-chip "+(x.active?"":"bad")+"'>"+(x.active?"فعال":"موقوف")+"</span></td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join(""):"<tr><td colspan='5'>"+(rows.length?"لا توجد نتائج مطابقة.":"لا توجد سجلات موظفين بعد.")+"</td></tr>";
- $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي، أو أدخل رقماً جديداً لتحديثه.");});
+ $("#employeeRows").innerHTML=filtered.length?filtered.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.source_type==="excel"?"Excel":"إدخال يدوي")+"</td><td><span class='status-chip "+(x.active?"":"bad")+"'>"+(x.active?"فعال":"موقوف")+"</span></td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-move-emp='"+esc(x.id)+"'>نقل</button> <button class='secondary' data-history-emp='"+esc(x.id)+"'>السجل</button> <button class='secondary' data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join(""):"<tr><td colspan='7'>"+(rows.length?"لا توجد نتائج مطابقة.":"لا توجد سجلات موظفين بعد.")+"</td></tr>";
+ $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من زر النقل حتى يُحفظ التاريخ.");});
+ $("#employeeRows").querySelectorAll("[data-move-emp]").forEach(b=>b.onclick=()=>{
+  const employee=window.employeeCache.find(x=>x.id===b.dataset.moveEmp);if(!employee)return;
+  let dialog=$("#employeeMoveDialog");if(!dialog){dialog=document.createElement("dialog");dialog.id="employeeMoveDialog";dialog.style.cssText="width:min(560px,calc(100% - 24px));max-height:85vh;overflow:auto;border:1px solid #cbd5e1;border-radius:14px;padding:18px";document.body.appendChild(dialog);}
+  const options=orgCache.map(x=>"<option value='"+esc(x.id)+"'>"+esc(x.name+" ("+x.kind+")")+"</option>").join("");
+  dialog.innerHTML="<h3>نقل الموظف إلى وحدة تنظيمية</h3><p>"+esc(employee.full_name)+"</p><label>الوحدة الجديدة</label><select id='moveEmployeeUnit'>"+options+"</select><label>سبب النقل (إجباري)</label><textarea id='moveEmployeeReason' rows='3' maxlength='500'></textarea><div class='actions'><button id='confirmEmployeeMove'>تأكيد النقل</button><button type='button' class='secondary' id='cancelEmployeeMove'>إلغاء</button></div>";
+  $("#moveEmployeeUnit").value=employee.org_unit_id||"";
+  $("#cancelEmployeeMove").onclick=()=>dialog.close();
+  $("#confirmEmployeeMove").onclick=async()=>{const target=$("#moveEmployeeUnit").value,reason=$("#moveEmployeeReason").value.trim();if(!target||reason.length<3){msg("اختر وحدة واكتب سبباً واضحاً للنقل.");return;}const button=$("#confirmEmployeeMove");button.disabled=true;try{await api("/api/hr/employees/"+employee.id+"/move",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({org_unit_id:target,reason})});dialog.close();msg("تم نقل الموظف وحفظ سجل الوحدة السابقة.",true);await loadEmployees();}catch(e){msg("تعذر نقل الموظف: "+e.message);button.disabled=false;}};
+  dialog.showModal();
+ });
+ $("#employeeRows").querySelectorAll("[data-history-emp]").forEach(b=>b.onclick=async()=>{
+  try{const d=await api("/api/hr/employees/"+b.dataset.historyEmp+"/history");let dialog=$("#employeeHistoryDialog");if(!dialog){dialog=document.createElement("dialog");dialog.id="employeeHistoryDialog";dialog.style.cssText="width:min(680px,calc(100% - 24px));max-height:85vh;overflow:auto;border:1px solid #cbd5e1;border-radius:14px;padding:18px";document.body.appendChild(dialog);}
+  dialog.innerHTML="<h3>تاريخ الارتباط التنظيمي</h3><div class='table-wrap'><table><thead><tr><th>الوحدة</th><th>من</th><th>إلى</th><th>سبب التغيير</th><th>المنفذ</th></tr></thead><tbody>"+(d.history||[]).map(x=>"<tr><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.valid_from)+"</td><td>"+esc(x.valid_to||"حالي")+"</td><td>"+esc(x.reason)+"</td><td>"+esc(x.changed_by||"ترحيل سابق")+"</td></tr>").join("")+"</tbody></table></div><button id='closeEmployeeHistory'>إغلاق</button>";
+  dialog.showModal();$("#closeEmployeeHistory").onclick=()=>dialog.close();
+  }catch(e){msg("تعذر تحميل تاريخ الموظف: "+e.message);}
+ });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}catch(e){msg(e.message);b.disabled=false;}});
 }
+$("#showUnassignedEmployees")?.addEventListener("click",async()=>{
+ const panel=$("#unassignedEmployeesPanel");panel.hidden=false;$("#unassignedReportSummary").textContent="جارٍ إعداد التقرير...";
+ try{const d=await api("/api/hr/employees/unassigned");$("#unassignedReportSummary").textContent="عدد الموظفين غير المرتبطين بوحدة تنظيمية: "+d.total+" (يعرض أول "+(d.employees||[]).length+" سجل).";
+ $("#unassignedCount").textContent="غير مرتبط: "+d.total;
+ $("#unassignedEmployeesRows").innerHTML=(d.employees||[]).map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.source_type==="excel"?"Excel":"إدخال يدوي")+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='4'>لا توجد سجلات.</td></tr>";
+ }catch(e){$("#unassignedReportSummary").textContent="تعذر تحميل التقرير: "+e.message;}
+});
 async function loadEmployees(){try{
  $("#employeeRows").innerHTML="<tr><td colspan='5'>جارٍ تحميل سجل الموظفين...</td></tr>";
  const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];renderEmployeeRows();
