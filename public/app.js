@@ -1,9 +1,10 @@
 const $=s=>document.querySelector(s);
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
+const errorLabels={parent_required_for_this_unit_type:"اختر الوحدة الأعلى لهذا النوع من الوحدات.",sector_cannot_have_parent:"القطاع لا يحتاج إلى وحدة أعلى.",invalid_parent_unit_type:"نوع الوحدة الأعلى غير متوافق مع الوحدة الجديدة.",parent_unit_not_found:"الوحدة الأعلى غير موجودة أو غير فعالة.",invalid_org_unit:"تحقق من اسم الوحدة ونوعها.",org_unit_conflict:"توجد وحدة مماثلة أو تعارض في البيانات.",active_badge_request_exists:"لدى الموظف طلب باج قائم بالفعل؛ لا يمكن إنشاء طلب مكرر.",forbidden:"ليست لديك صلاحية تنفيذ هذه العملية.",private_storage_not_configured:"التخزين الخاص غير مربوط في Worker.",logo_must_be_valid_image_under_2mb:"يجب أن يكون الشعار PNG أو JPG أو WEBP وأقل من 2 ميغابايت.",username_already_exists:"اسم المستخدم مستخدم مسبقاً.",invalid_hr_account:"تحقق من اسم المستخدم والاسم الظاهر وكلمة المرور (14 حرفاً على الأقل).",request_not_pending:"حالة الطلب تغيرت مسبقاً؛ حدّث قائمة الطلبات.",request_must_be_approved_before_printing:"يجب اعتماد الطلب قبل تسجيل الطباعة."};
 async function api(path,options={}) {
  const r=await fetch(path,{credentials:"same-origin",...options});
  const data=await r.json().catch(()=>({error:"invalid_response"}));
- if(!r.ok) throw new Error(data.error||"request_failed");
+ if(!r.ok) throw new Error(errorLabels[data.error]||data.error||"تعذر إكمال الطلب.");
  return data;
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
@@ -108,7 +109,23 @@ function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle"].fo
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
-async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;}catch(e){msg(e.message)}}
+async function loadUnits(){
+ try{
+  const d=await api("/api/org-units"),units=d.org_units||[];
+  window.orgUnitCache=units;
+  const byId=Object.fromEntries(units.map(x=>[x.id,x]));
+  const kindNames={sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"};
+  const fullPath=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<5){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ");};
+  $("#empUnit").innerHTML="<option value=\"\">غير محدد</option>"+units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(fullPath(x))+"</option>").join("");
+  const parentKinds={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+  const kind=$("#orgKind").value,allowed=parentKinds[kind]||[];
+  $("#parentUnit").disabled=kind==="sector";
+  $("#parentUnit").required=kind!=="sector";
+  $("#parentUnit").innerHTML=(kind==="sector"?"<option value=\"\">القطاع لا يحتاج إلى وحدة أعلى</option>":"<option value=\"\">اختر الوحدة الأعلى</option>")+units.filter(x=>allowed.includes(x.kind)).map(x=>"<option value=\""+esc(x.id)+"\">"+esc(fullPath(x))+" ("+kindNames[x.kind]+")</option>").join("");
+  if($("#orgUnitRows"))$("#orgUnitRows").innerHTML=units.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+kindNames[x.kind]+"</td><td>"+esc(x.parent_id?(byId[x.parent_id]?.name||"—"):"—")+"</td></tr>").join("")||"<tr><td colspan=\"3\">لا توجد وحدات مسجلة بعد.</td></tr>";
+ }catch(e){msg(e.message)}
+}
+$("#orgKind").onchange=()=>loadUnits();
 async function loadEmployees(){try{
  const d=await api("/api/hr/employees");window.employeeCache=d.employees;
  $("#employeeRows").innerHTML=d.employees.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join("");
@@ -124,8 +141,8 @@ $("#excelFile").onchange=async e=>{try{
  for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
  msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
  }catch(err){msg(err.message)}};
-$("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
-$("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
+$("#addOrgUnit").onclick=async()=>{const b=$("#addOrgUnit");try{const kind=$("#orgKind").value,parent_id=$("#parentUnit").value||null;if(kind!=="sector"&&!parent_id)throw Error("اختر الوحدة الأعلى قبل الإضافة.");b.disabled=true;await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value.trim(),kind,parent_id})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";await loadUnits();}catch(e){msg(e.message)}finally{b.disabled=false}};
+$("#uploadLogo").onclick=async()=>{const b=$("#uploadLogo");try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");b.disabled=true;const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=document.querySelector("header .logo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;}$("#logoFile").value="";msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}finally{b.disabled=false}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
 async function loadRequests(){try{
