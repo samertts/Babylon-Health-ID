@@ -35,6 +35,7 @@ jobs:
           grep -q 'camera-frame' public/index.html
           grep -q 'cameraStream=await navigator.mediaDevices.getUserMedia' public/app.js
           grep -q 'getOcrWorker' public/app.js
+          grep -q 'nameLine' public/app.js
           grep -q 'idCamera.*hidden=false' public/app.js
       - name: Validate D1 migration SQL
         run: |
