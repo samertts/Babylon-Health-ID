@@ -457,7 +457,7 @@ async function route(req,env) {
     const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ?":"";
     const binds=p.q?[term,term,term,term]:[];
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
-    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY e.full_name LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY e.full_name,e.id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({employees:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
 
@@ -515,7 +515,7 @@ async function route(req,env) {
     const where=p.q?" AND (username LIKE ? OR display_name LIKE ?)":"";
     const binds=p.q?[term,term]:[];
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE role='hr_manager'"+where).bind(...binds).first();
-    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager'"+where+" ORDER BY display_name LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager'"+where+" ORDER BY display_name,id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({users:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   if(path==="/api/admin/requests"&&method==="GET") {
@@ -524,7 +524,7 @@ async function route(req,env) {
     const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ? OR r.status LIKE ? OR r.badge_condition LIKE ?":"";
     const binds=p.q?[term,term,term,term,term,term]:[];
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY r.submitted_at DESC LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY r.submitted_at DESC,r.id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({requests:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
@@ -717,7 +717,7 @@ async function route(req,env) {
     const where=p.q?" WHERE a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.created_at LIKE ? OR u.display_name LIKE ?":"";
     const binds=p.q?[term,term,term,term,term]:[];
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id"+where).bind(...binds).first();
-    const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id"+where+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id"+where+" ORDER BY a.created_at DESC,a.id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({events:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   if(path==="/api/admin/settings"&&method==="GET") {
@@ -782,7 +782,7 @@ async function route(req,env) {
     const p=pageOptions(url),term="%"+p.q+"%";
     const where=p.q?" WHERE name LIKE ?":"";
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM badge_designs"+where).bind(...(p.q?[term]:[])).first();
-    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs"+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(...(p.q?[term]:[]),p.pageSize,p.offset).all();
+    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs"+where+" ORDER BY created_at DESC,id LIMIT ? OFFSET ?").bind(...(p.q?[term]:[]),p.pageSize,p.offset).all();
     return json({designs:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
