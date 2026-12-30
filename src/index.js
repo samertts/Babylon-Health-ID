@@ -1332,10 +1332,11 @@ async function route(req,env) {
 
   const purgeImport=path.match(/^\/api\/admin\/imports\/([0-9a-f-]+)$/i);
   if(purgeImport&&method==="DELETE") {
-    if(!user||user.role!=="system_admin") return json({error:"forbidden"},403);
+    if(!user) return json({error:"unauthorized"},401);
     const batch=await env.DB.prepare("SELECT id,status,created_by FROM import_batches WHERE id=?").bind(purgeImport[1]).first();
     if(!batch) return json({error:"import_not_found"},404);
     if(batch.status!=="cancelled") return json({error:"only_cancelled_import_batches_can_be_deleted"},409);
+    if(user.role!=="system_admin"&&batch.created_by!==user.id) return json({error:"forbidden"},403);
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
