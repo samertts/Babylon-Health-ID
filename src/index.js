@@ -521,6 +521,12 @@ async function route(req,env) {
     const token=String(form.get("verification_token")||""), photo=form.get("portrait"), phone=normalizePhone(form.get("phone_number"));
     if(!token||!(photo instanceof File)||!validPhone(phone)) return json({error:"verification_portrait_and_valid_phone_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
+    const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
+    if(!activeDesign) return json({error:"approved_design_required"},409);
+    const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
+    const officialLogoObject=await env.BABYLON_HEALTH_FILES.get(officialLogoSetting.value);
+    if(!officialLogoObject) return json({error:"official_logo_file_missing"},409);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
@@ -1271,15 +1277,18 @@ async function route(req,env) {
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(!row.design_id) return json({error:"approved_design_required"},409);
+    const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
+    const officialLogoObject=await env.BABYLON_HEALTH_FILES.get(officialLogoSetting.value);
+    if(!officialLogoObject) return json({error:"official_logo_file_missing"},409);
     if(!row.badge_number) return json({error:"badge_number_not_assigned"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active"},409);
     const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
     const todayIraq=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
     if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409);
-    if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
-    if(row.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const unitRows=row.org_unit_id?await env.DB.prepare("WITH RECURSIVE path(id,parent_id,kind,name,depth) AS (SELECT id,parent_id,kind,name,0 FROM org_units WHERE id=? UNION ALL SELECT o.id,o.parent_id,o.kind,o.name,p.depth+1 FROM org_units o JOIN path p ON o.id=p.parent_id WHERE p.depth<8) SELECT kind,name,depth FROM path ORDER BY depth DESC").bind(row.org_unit_id).all():{results:[]};
     const unitLabels={sector:"القطاع",division:"الشعبة",center:"المركز الصحي",unit:"الوحدة"};
