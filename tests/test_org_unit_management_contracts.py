@@ -21,7 +21,8 @@ class OrgUnitManagementContracts(unittest.TestCase):
         end = self.worker.index('if(path==="/api/public/logo"', start)
         route = self.worker[start:end]
         self.assertIn('hasPermission(env,user,"org.write")', route)
-        self.assertIn("org_unit_has_active_dependents", route)
+        self.assertIn("active_child_units_exist", route)
+        self.assertIn("active_employees_assigned", route)
         self.assertIn("org_unit_deactivated", route)
 
 
