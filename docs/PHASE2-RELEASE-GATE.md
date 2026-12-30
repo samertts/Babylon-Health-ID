@@ -1,0 +1,43 @@
+# Phase 2 Employee Registry — Release Gate
+
+## Included changes
+
+- Staged employee and organization imports: preview, server-side validation, approval, cancellation, and audit logging.
+- Employee assignment history with a dedicated transfer endpoint.
+- Employee import requires a valid phone number and stores only a keyed HMAC of the national ID in staged payloads.
+- Optional organizational path matching uses the complete sector / division / center / unit path. Ambiguous or unknown paths are rejected.
+- Organization hierarchy is enforced consistently as sector → division → center → unit.
+- Same-named units are allowed under different parents; duplicate siblings are rejected.
+- Each staged import is limited to 500 rows to keep the D1 batch below conservative statement-count limits.
+- Direct bulk employee import is disabled; imports must use the staged workflow.
+
+## Database migrations
+
+- `0010_phase_two_employee_data.sql`: provenance columns, import batches, import rows, assignment history, indexes, and initial history backfill.
+- `0011_org_hierarchy_integrity.sql`: replaces older permissive hierarchy triggers with the canonical strict hierarchy and active employee assignment guards.
+
+## Required validation
+
+The CI workflow must pass all of the following before the changes are considered ready:
+
+1. JavaScript syntax checks for the Worker, PWA, and service worker.
+2. Full SQLite migration replay from a clean database.
+3. Schema and trigger integrity tests, including strict parent relationships, duplicate siblings, active-child protection, and employee assignment protection.
+4. Runtime contract tests for staged import, phone validation, organization path resolution, and audited employee transfers.
+5. Wrangler production and preview dry-run validation.
+
+## Existing Cloudflare Staging database — do not migrate yet
+
+The inspected Staging D1 database contains badge, push-notification, and integrity objects that are not represented by the local `babylon-health-id-staging` migration sequence. Its `d1_migrations` table was empty during inspection even though the application tables, indexes, and triggers already existed.
+
+Therefore, running the full Wrangler migration sequence against that existing database may attempt to add columns and objects that already exist. Do not run `wrangler d1 migrations apply` against the existing Staging database until its migration baseline is reconciled.
+
+Preferred safe path:
+
+1. Create a separate clean D1 database for the next Staging candidate.
+2. Apply the complete migration sequence from a clean state.
+3. Deploy the preview Worker against that database.
+4. Run synthetic end-to-end tests for employee import, organization import, employee movement, badge request, approval, and printing.
+5. Keep the existing Staging database unchanged until the new candidate passes and a tested rollback/export is available.
+
+Production database and production deployment are out of scope for this branch and must remain untouched until explicit release approval.
