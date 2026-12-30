@@ -578,6 +578,21 @@ $("#orgExcelFile").onchange=async e=>{
   msg("تمت قراءة ملف الهيكل محلياً. لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(error){stagedOrgRows=[];renderOrgImportPreview([]);$("#previewOrgImport").disabled=true;msg(error.message);}
 };
+$("#downloadOrgTemplate").onclick=async()=>{
+ try{
+  const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");
+  const rows=[
+   ["الرمز","اسم الوحدة","النوع","رمز الوحدة الأعلى"],
+   ["SEC-01","قطاع تجريبي","sector",""],
+   ["DIV-01","شعبة تجريبية","division","SEC-01"],
+   ["CTR-01","مركز صحي تجريبي","center","DIV-01"],
+   ["UNT-01","وحدة تجريبية","unit","CTR-01"]
+  ];
+  const ws=XLSX.utils.aoa_to_sheet(rows),wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,"الهيكل التنظيمي");
+  XLSX.writeFile(wb,"Babylon-Organization-Template.xlsx");
+ }catch(error){msg("تعذر تنزيل القالب: "+error.message);}
+};
 $("#previewOrgImport").onclick=async()=>{
  if(activeOrgImportId||!stagedOrgRows.length)return;
  const btn=$("#previewOrgImport");btn.disabled=true;
