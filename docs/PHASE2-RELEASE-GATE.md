@@ -73,7 +73,7 @@ A separate Preview environment has now been provisioned without changing the Pro
 - Preview D1: `babylon-health-id-preview-v1` (`6cbec402-c018-4c2a-992c-e16942cf7a94`)
 - Preview KV: `babylon-health-files-preview-v1` (`0abe74f1ebeb48cc8dc5b6734891a381`)
 - Preview URL: `https://babylon-health-id-preview.fetphash.workers.dev`
-- Version-specific URL: `https://62dc829e-babylon-health-id-preview.fetphash.workers.dev`
+- Version-specific URL: `https://afc0d574-babylon-health-id-preview.fetphash.workers.dev`
 
 The new Preview D1 was created empty, then migrations `0001_initial.sql` through `0011_org_hierarchy_integrity.sql` were applied in order. The migration ledger contains 11 entries. Required Phase 2 tables, indexes, and triggers are present. User, employee, organizational-unit, badge-request, and import tables contain zero records after verification.
 
@@ -102,3 +102,8 @@ The Preview Worker was deployed with the matching Worker source and all ten publ
 - Security analysis run #205: pending at the time of this note.
 
 The Preview deployment is confirmed by Cloudflare's API. Live HTTP responses from `/api/health` and `/api/setup/status` are still not independently confirmed because the available external browser path cannot access `workers.dev`. No Production Worker, Production D1, or Production KV resource was changed.
+
+
+- Security analysis run #209: **PASS** (CodeQL JavaScript analysis and Gitleaks secret scan).
+- The latest Preview version was refreshed at 2026-12-30 16:33 UTC; the current version-specific URL is `https://afc0d574-babylon-health-id-preview.fetphash.workers.dev`. The stable Preview host remains `https://babylon-health-id-preview.fetphash.workers.dev`.
+- A new random Preview-only first-admin bootstrap secret was configured and delivered to the project owner through the private project conversation. It is not stored in the repository or documentation. Rotate it after the initial administrator is created.
