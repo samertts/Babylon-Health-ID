@@ -34,10 +34,10 @@ class AdminPhaseOneContractTests(unittest.TestCase):
         self.assertIn('auditSearch', self.html)
         self.assertIn('data-enable-hr=', self.client)
 
-    def test_org_hierarchy_excel_import_is_limited_and_audited(self):
-        self.assertIn('path==="/api/admin/org-units/import"&&method==="POST"', self.worker)
-        self.assertIn('rows.length>10', self.worker)
-        self.assertIn('"org_unit_imported"', self.worker)
+    def test_org_hierarchy_excel_import_uses_staged_server_validation(self):
+        self.assertIn('path==="/api/hr/imports/preview"&&method==="POST"', self.worker)
+        self.assertIn('data.type==="org_units"&&!requireRole(user,["system_admin"])', self.worker)
+        self.assertIn('parent_reference_missing_or_not_before_child', self.worker)
         self.assertIn('orgExcelFile', self.client)
         self.assertIn('applyOrgExcel', self.client)
 
