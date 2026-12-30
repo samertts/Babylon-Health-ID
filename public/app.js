@@ -892,6 +892,23 @@ $("#copyDeviceDiagnostics").onclick=async()=>{
  catch{msg("تعذر النسخ؛ استخدم أدوات المتصفح لنسخ التقرير يدوياً.");}
 };
 
+$("#askAssistant").addEventListener("click",async()=>{
+ const input=$("#assistantMessage"),button=$("#askAssistant"),status=$("#assistantStatus"),answer=$("#assistantAnswer");
+ const message=input.value.trim();
+ if(message.length<2){status.textContent="اكتب سؤالاً واضحاً أولاً.";return;}
+ button.disabled=true;status.textContent="المساعد يفكر…";answer.hidden=true;answer.textContent="";
+ try{
+  const result=await api("/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message})});
+  answer.textContent=result.answer||"لم يصل رد قابل للعرض.";
+  answer.hidden=false;
+  status.textContent="إرشاد آلي؛ تحقق من الإجراءات الرسمية قبل التنفيذ.";
+ }catch(error){
+  status.textContent=error.message==="assistant_ai_not_configured"?"خدمة الذكاء الاصطناعي غير مفعّلة في بيئة الخادم حالياً.":"تعذر الوصول إلى المساعد حالياً: "+error.message;
+ }finally{button.disabled=false;}
+});
+$("#assistantMessage").addEventListener("keydown",event=>{
+ if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)){event.preventDefault();$("#askAssistant").click();}
+});
 async function loadStats(){try{
  const d=await api("/api/admin/stats");
  const status=Object.fromEntries(d.requestsByStatus.map(x=>[x.status,x.n]));
