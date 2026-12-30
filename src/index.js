@@ -454,8 +454,11 @@ async function route(req,env) {
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const p=pageOptions(url),term="%"+p.q+"%";
-    const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ?":"";
-    const binds=p.q?[term,term,term,term]:[];
+    const orgUnitId=String(url.searchParams.get("org_unit_id")||"").slice(0,64);
+    const clauses=[],binds=[];
+    if(p.q){clauses.push("(e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ?)");binds.push(term,term,term,term);}
+    if(/^[0-9a-f-]{36}$/i.test(orgUnitId)){clauses.push("e.org_unit_id=?");binds.push(orgUnitId);}
+    const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY e.full_name,e.id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({employees:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
