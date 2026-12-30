@@ -424,6 +424,14 @@ async function route(req,env) {
     }
     return json({updated:true});
   }
+  const employeeHistory=path.match(/^\\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/history$/i);
+  if(employeeHistory&&method==="GET") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const exists=await env.DB.prepare("SELECT id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
+    if(!exists) return json({error:"employee_not_found"},404);
+    const rows=await env.DB.prepare("SELECT h.id,h.old_org_unit_id,h.new_org_unit_id,h.change_kind,h.changed_at,h.source,old.name AS old_org_unit,new.name AS new_org_unit FROM employee_org_history h LEFT JOIN org_units old ON old.id=h.old_org_unit_id LEFT JOIN org_units new ON new.id=h.new_org_unit_id WHERE h.employee_id=? ORDER BY h.changed_at DESC,h.rowid DESC LIMIT 200").bind(employeeHistory[1]).all();
+    return json({history:rows.results});
+  }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
   if(employeeStatus&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
@@ -525,7 +533,7 @@ async function route(req,env) {
     }
     return json({printed:true});
   }
-  const lifecycleMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/lifecycle$/i);
+  const lifecycleMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/lifecycle$/i);
   if(lifecycleMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
