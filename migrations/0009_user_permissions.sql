@@ -19,10 +19,6 @@ JOIN users admin ON admin.role = 'system_admin'
 CROSS JOIN (
   SELECT 'employees.read' AS permission_key
   UNION ALL SELECT 'employees.write'
-  UNION ALL SELECT 'requests.read'
-  UNION ALL SELECT 'requests.review'
-  UNION ALL SELECT 'requests.print'
-  UNION ALL SELECT 'badges.condition'
   UNION ALL SELECT 'org.read'
 ) p
 WHERE u.role = 'hr_manager'
