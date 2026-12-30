@@ -99,6 +99,11 @@ class PhaseTwoMigrationTests(unittest.TestCase):
             self.db.execute(
                 "UPDATE import_batches SET status='unknown' WHERE id='batch-1'"
             )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json) "
+                "VALUES('late-row','batch-1',2,'{}')"
+            )
 
     def test_existing_employee_assignment_is_backfilled(self):
         rows = self.db.execute(
@@ -176,6 +181,7 @@ class PhaseTwoMigrationTests(unittest.TestCase):
             )
         }
         self.assertTrue({
+            "trg_import_batch_rows_preparing",
             "trg_org_units_insert_parent",
             "trg_org_units_update_parent",
             "trg_employee_active_org_insert",
@@ -190,7 +196,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         for required in (
             '"import_batches"', '"import_batch_rows"', '"employee_unit_history"',
             '"source_import_id"', '"idx_import_batches_status_created"', '"idx_import_rows_employee_number"', '"idx_import_rows_org_ref"',
-            '"idx_employee_unit_history_current"', '"trg_org_units_insert_parent"',
+            '"idx_employee_unit_history_current"', '"trg_import_batch_rows_preparing"', '"trg_org_units_insert_parent"',
             '"trg_employee_active_org_update"',
         ):
             self.assertIn(required, source)
