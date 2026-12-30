@@ -360,7 +360,7 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     const data=await bodyJson(req,1024*1024);
-    if(!data||!Array.isArray(data.employees)||data.employees.length<1||data.employees.length>200) return json({error:"bulk_employee_count_must_be_1_to_200"},400);
+    if(!data||!Array.isArray(data.employees)||data.employees.length<1||data.employees.length>50) return json({error:"bulk_employee_count_must_be_1_to_50"},400);
     const seenNumbers=new Set(),seenNational=new Set(),prepared=[];
     for(const item of data.employees) {
       if(!item||typeof item!=="object"||Array.isArray(item)) return json({error:"invalid_employee_row"},400);
