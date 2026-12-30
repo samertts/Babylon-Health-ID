@@ -1001,3 +1001,39 @@ function initializeNetworkStatus(){
  update();
 }
 initializeNetworkStatus();
+
+// Client-side filtering for administrative tables; only filters rows already
+// returned by the authorized API and never broadens the user's server access.
+function normalizeTableSearch(value){
+ return String(value||"").normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").toLocaleLowerCase().trim();
+}
+function initializeAdminTableSearch(){
+ const tables=[
+  ["employeeSearch","employeeRows"],
+  ["auditSearch","auditRows"],
+  ["hrSearch","hrRows"],
+  ["designSearch","designRows"],
+  ["requestSearch","requestRows"]
+ ];
+ for(const [inputId,bodyId] of tables){
+  const input=$("#"+inputId),body=$("#"+bodyId);
+  if(!input||!body||input.dataset.searchReady==="1")continue;
+  input.dataset.searchReady="1";
+  input.setAttribute("aria-controls",bodyId);
+  const apply=()=>{
+   const query=normalizeTableSearch(input.value);
+   let visible=0;
+   for(const row of body.rows){
+    const match=!query||normalizeTableSearch(row.textContent).includes(query);
+    row.hidden=!match;
+    if(match)visible++;
+   }
+   input.setAttribute("aria-label",input.labels?.[0]?.textContent||"بحث");
+   input.dataset.visibleRows=String(visible);
+  };
+  input.addEventListener("input",apply);
+  new MutationObserver(apply).observe(body,{childList:true,subtree:true,characterData:true});
+  apply();
+ }
+}
+initializeAdminTableSearch();
