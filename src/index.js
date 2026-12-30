@@ -394,6 +394,7 @@ async function route(req,env) {
         if(nationalHash){const exists=await env.DB.prepare("SELECT id FROM employees WHERE national_id_hash=? LIMIT 1").bind(nationalHash).first();if(exists)errors.push("national_id_already_exists");}
         if(nameKey){const exists=await env.DB.prepare("SELECT id FROM employees WHERE normalized_name=? LIMIT 1").bind(nameKey).first();if(exists)warnings.push("possible_duplicate_name_in_registry");}
         if(unitId){const unit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unitId).first();if(!unit)errors.push("org_unit_not_found_or_inactive");}
+        if(!unitId)warnings.push("employee_without_org_unit");
         payload={id:payload.id,employee_number:employeeNo,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId};
       } else {
         const name=String(row.name||"").trim(),kind=String(row.kind||""),ref=String(row.ref||"").trim();
