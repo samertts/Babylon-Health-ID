@@ -202,6 +202,25 @@ async function route(req,env) {
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
+  if(path==="/verify"&&method==="GET") {
+    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>التحقق من الباج</title><style>body{font-family:Tahoma,Arial,sans-serif;background:#f3f6f8;margin:0;padding:20px;color:#17324d}.card{max-width:520px;margin:8vh auto;background:white;border:1px solid #d9e1e8;border-radius:14px;padding:24px;box-shadow:0 8px 28px #17324d12}h1{font-size:22px}.status{padding:10px;border-radius:8px;background:#eef3f7}.row{padding:9px 0;border-bottom:1px solid #edf0f2}.label{color:#667788;font-size:12px}.value{font-weight:bold;margin-top:4px}.contact{display:inline-block;margin:14px 6px 0 0;padding:12px 16px;background:#087a4b;color:white;text-decoration:none;border-radius:8px}.muted{color:#657786}</style><main class='card'><h1>الاستعلام عن الباج التعريفي</h1><p class='muted'>نظام Babylon Health ID — دائرة صحة بابل</p><div id='result' class='status'>جارٍ التحقق من رمز الباج…</div><div id='details'></div><a class='contact' href='tel:07801710545'>اتصال بمسؤول النظام</a><a class='contact' href='https://wa.me/9647801710545' target='_blank' rel='noopener noreferrer'>مراسلة واتساب</a></main><script>const token=new URLSearchParams(location.search).get('token');const result=document.getElementById('result'),details=document.getElementById('details');if(!token){result.textContent='رمز الاستعلام غير موجود.';}else fetch('/api/public/badge?token='+encodeURIComponent(token),{cache:'no-store'}).then(async r=>({ok:r.ok,data:await r.json()})).then(({ok,data})=>{if(!ok)throw new Error(data.error||'تعذر التحقق');result.textContent=data.status_label;result.style.background=data.valid?'#e8f5ed':'#fff0ed';for(const [label,value] of [['الاسم',data.full_name],['العنوان الوظيفي',data.job_title],['الوحدة',data.org_unit],['رقم الباج',data.badge_number],['تاريخ الانتهاء',data.expires_on]]){if(value){const d=document.createElement('div');d.className='row';const l=document.createElement('div');l.className='label';l.textContent=label;const v=document.createElement('div');v.className='value';v.textContent=value;d.append(l,v);details.append(d);}}}).catch(()=>{result.textContent='تعذر التحقق من الباج. قد يكون الرمز غير صحيح أو الباج غير متاح.';});</script></html>";
+    return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}});
+  }
+  if(path==="/api/public/badge"&&method==="GET") {
+    const token=url.searchParams.get("token")||"";
+    const parts=token.split(".");
+    if(parts.length!==2||! /^[0-9a-f-]{36}$/i.test(parts[0])||!env.BADGE_QR_SECRET||env.BADGE_QR_SECRET.length<32) return json({error:"invalid_or_unavailable_token"},400);
+    const expected=await hmac("babylon-health-id:public-badge:v1:"+parts[0],env.BADGE_QR_SECRET);
+    const a=new TextEncoder().encode(expected),b=new TextEncoder().encode(parts[1]);
+    if(a.length!==b.length||!crypto.subtle.timingSafeEqual) {
+      let diff=a.length^b.length;for(let i=0;i<Math.min(a.length,b.length);i++)diff|=a[i]^b[i];if(diff!==0)return json({error:"invalid_token"},404);
+    } else if(!crypto.subtle.timingSafeEqual(a,b)) return json({error:"invalid_token"},404);
+    const row=await env.DB.prepare("SELECT r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE r.id=?").bind(parts[0]).first();
+    if(!row) return json({error:"badge_not_found"},404);
+    const valid=!!row.active&&row.lifecycle_state==="active"&&["approved","printed"].includes(row.status)&&(!row.expires_on||row.expires_on>=new Date().toISOString().slice(0,10));
+    const labels={active:"الباج فعال وصالح",suspended:"الباج موقوف",revoked:"الباج ملغى",lost:"الباج مسجل كمفقود",damaged:"الباج مسجل كتالف"};
+    return json({valid,status_label:valid?"الباج فعال وصالح":(labels[row.lifecycle_state]||"الباج غير صالح"),full_name:row.full_name,job_title:row.job_title,org_unit:row.org_unit,badge_number:row.badge_number,expires_on:row.expires_on,lifecycle_state:row.lifecycle_state});
+  }
   await ensureDb(env);
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
