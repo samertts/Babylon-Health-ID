@@ -714,7 +714,7 @@ async function route(req,env) {
         if(nameKey&&existingNames.has(nameKey))warnings.push("possible_duplicate_name_in_registry");
         if(input.unitPathInvalid)errors.push("org_unit_path_not_found_or_ambiguous");
         if(unitId&&!activeUnitIds.has(unitId))errors.push("org_unit_not_found_or_inactive");
-        if(!unitId)warnings.push("employee_without_org_unit");
+        if(!unitId&&!input.unitPathInvalid)warnings.push("employee_without_org_unit");
         payload={id:payload.id,employee_number:employeeNo,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone};
       } else {
         const name=String(row.name||"").trim(),kind=String(row.kind||""),ref=String(row.ref||"").trim();
