@@ -657,7 +657,7 @@ async function route(req,env) {
       if(requestedBatchId&&data.create!==true)return json({error:"import_not_found"},404);
       if(!Number.isSafeInteger(totalRows)||totalRows<1||totalRows>1000||data.rows.length>totalRows)
         return json({error:"invalid_import_total_rows",max_total_rows:1000},400);
-      fileName=String(data.source_filename||"workbook.xlsx").replace(/[\/\\r\\n]/g,"_").slice(0,120);
+      fileName=String(data.source_filename||"workbook.xlsx").replace(/[\/\\\r\n]/g,"_").slice(0,120);
     }else{
       if(!batch)return json({error:"import_not_found"},404);
       if(batch.import_type!==data.type)return json({error:"import_type_mismatch"},409);
