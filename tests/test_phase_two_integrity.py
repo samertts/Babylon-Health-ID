@@ -147,5 +147,43 @@ class PhaseTwoMigrationTests(unittest.TestCase):
         }.issubset(triggers))
 
 
+
+class PhaseTwoRuntimeContractTests(unittest.TestCase):
+    def test_runtime_readiness_requires_phase_two_schema(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        for required in (
+            '"import_batches"', '"import_batch_rows"', '"employee_unit_history"',
+            '"source_import_id"', '"idx_import_batches_status_created"',
+            '"idx_employee_unit_history_current"', '"trg_org_units_insert_parent"',
+            '"trg_employee_active_org_update"',
+        ):
+            self.assertIn(required, source)
+
+    def test_employee_import_is_server_staged_and_phone_is_required(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('path==="/api/hr/imports/preview"', source)
+        self.assertIn('data.rows.length>500', source)
+        self.assertIn('normalizePhone(row?.phone_number)', source)
+        self.assertIn('validPhone(phone)', source)
+        self.assertIn('json_extract(payload_json,\'$.phone_number\')', source)
+        self.assertIn('path==="/api/hr/employees/bulk"', source)
+        self.assertIn('staged_import_required', source)
+
+    def test_assignment_changes_require_the_audited_move_endpoint(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("employee_unit_change_requires_move_endpoint", source)
+        self.assertIn('"/api/hr/employees/"+', (ROOT / "public" / "app.js").read_text(encoding="utf-8"))
+        self.assertIn("employee_unit_history", source)
+        self.assertIn("employee_unit_history", (ROOT / "migrations" / "0010_phase_two_employee_data.sql").read_text(encoding="utf-8"))
+
+    def test_org_api_and_ui_use_the_same_strict_hierarchy(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('center:["division"],unit:["center"]', source)
+        self.assertIn('center:["division"],unit:["center"]', app)
+        self.assertIn('"/api/admin/org-units/"+encodeURIComponent(id)', app)
+        self.assertIn('/deactivate', app)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
