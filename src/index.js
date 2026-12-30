@@ -501,14 +501,16 @@ async function route(req,env) {
     if(!employee)return json({error:"employee_not_found"},404);
     if(!unit)return json({error:"org_unit_not_found_or_inactive"},404);
     if(employee.org_unit_id===targetId)return json({error:"employee_already_in_target_unit"},409);
-    const now=new Date().toISOString();
-    const statements=[];
-    statements.push(env.DB.prepare("UPDATE employee_unit_history SET valid_to=? WHERE employee_id=? AND valid_to IS NULL").bind(now,employee.id));
-    statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),employee.id,targetId,now,reason,user.id));
-    statements.push(env.DB.prepare("UPDATE employees SET org_unit_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?").bind(targetId,employee.id,employee.org_unit_id));
-    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"employee_unit_moved","employee",employee.id,JSON.stringify({from_org_unit_id:employee.org_unit_id,to_org_unit_id:targetId,reason})));
-    await env.DB.batch(statements);
-    return json({moved:true,from_org_unit_id:employee.org_unit_id,to_org_unit_id:targetId});
+    const now=new Date().toISOString(),oldUnit=employee.org_unit_id;
+    const statements=[
+      env.DB.prepare("UPDATE employees SET org_unit_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?").bind(targetId,employee.id,oldUnit),
+      env.DB.prepare("UPDATE employee_unit_history SET valid_to=? WHERE employee_id=? AND valid_to IS NULL AND EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(now,employee.id,employee.id,targetId),
+      env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) SELECT ?,?,?,?, ?,? WHERE EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(crypto.randomUUID(),employee.id,targetId,now,reason,user.id,employee.id,targetId),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(crypto.randomUUID(),user.id,"employee_unit_moved","employee",employee.id,JSON.stringify({from_org_unit_id:oldUnit,to_org_unit_id:targetId,reason}),employee.id,targetId)
+    ];
+    const results=await env.DB.batch(statements);
+    if(!results?.[0]?.meta?.changes)return json({error:"employee_unit_changed_concurrently"},409);
+    return json({moved:true,from_org_unit_id:oldUnit,to_org_unit_id:targetId});
   }
   const employeeHistory=path.match(/^\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/history$/i);
   if(employeeHistory&&method==="GET") {
