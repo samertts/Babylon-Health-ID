@@ -33,9 +33,15 @@ class DelegatedPermissionTests(unittest.TestCase):
         )}
         self.assertEqual(
             grants,
-            {"employees.read", "employees.write", "requests.read", "requests.review",
-             "requests.print", "badges.condition", "org.read"},
+            {"employees.read", "employees.write", "org.read"},
         )
+
+    def test_hr_default_grants_are_roster_only(self):
+        grants = {row[0] for row in self.db.execute(
+            "SELECT permission_key FROM user_permissions WHERE user_id='hr'"
+        )}
+        self.assertEqual(grants, {"employees.read", "employees.write", "org.read"})
+        self.assertFalse({"requests.review", "requests.print", "badges.condition"} & grants)
 
     def test_permissions_are_user_scoped_and_revocable(self):
         # Migration 0009 grants the legacy HR manager the default read permission.
