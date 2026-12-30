@@ -455,7 +455,7 @@ async function route(req,env) {
     ]);
     return json({disabled:true});
   }
-  const enableUser=path.match(/^\/api\/admin\\/users\\/([0-9a-f-]+)\\/enable$/i);
+  const enableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/enable$/i);
   if(enableUser&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]).first();
@@ -466,7 +466,7 @@ async function route(req,env) {
     ]);
     return json({enabled:true});
   }
-  const resetHr=path.match(/^\/api\/admin\\/users\\/([0-9a-f-]+)\\/password$/i);
+  const resetHr=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/password$/i);
   if(resetHr&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req),password=String(data?.password||"");
@@ -625,7 +625,7 @@ async function route(req,env) {
     await env.DB.batch(statements);
     return json({imported:rows.length,ids:Object.fromEntries(ids)});
   }
-  const orgUnitRoute=path.match(/^\/api\/admin\\/org-units\\/([0-9a-f-]+)$/i);
+  const orgUnitRoute=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)$/i);
   if(orgUnitRoute&&method==="PUT") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
@@ -650,7 +650,7 @@ async function route(req,env) {
     ]);
     return json({updated:true});
   }
-  const deactivateOrg=path.match(/^\/api\/admin\\/org-units\\/([0-9a-f-]+)\\/deactivate$/i);
+  const deactivateOrg=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)\/deactivate$/i);
   if(deactivateOrg&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const id=deactivateOrg[1];
@@ -713,7 +713,7 @@ async function route(req,env) {
     return json({approved:true});
   }
 
-  const designDeactivate=path.match(/^\/api\/admin\\/designs\\/([0-9a-f-]+)\\/deactivate$/i);
+  const designDeactivate=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/deactivate$/i);
   if(designDeactivate&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id,active FROM badge_designs WHERE id=? AND active=1").bind(designDeactivate[1]).first();
