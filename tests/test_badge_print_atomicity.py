@@ -50,6 +50,24 @@ class BadgePrintAtomicityContractTests(unittest.TestCase):
         self.assertIn('badge_expired', route)
         self.assertIn('باج تعريفي', route)
 
+    def test_print_uses_babylon_54x86mm_layout_with_all_required_fields(self):
+        start = self.worker.index('if(cardMatch&&method==="GET")')
+        end = self.worker.index('const designFile=', start)
+        route = self.worker[start:end]
+        for label in ("الاسم الكامل", "العنوان الوظيفي", "الشعبة / المركز الصحي", "الوحدة", "الرقم الوظيفي", "الرقم التسلسلي", "صالح لغاية"):
+            with self.subTest(label=label):
+                self.assertIn(label, route)
+        self.assertIn("@page{size:54mm 86mm", route)
+        self.assertIn("back-content", route)
+        self.assertIn("row.parent_org_unit", route)
+        self.assertIn("row.org_kind", route)
+
+    def test_badge_serial_uses_hashemiyah_prefix(self):
+        start = self.worker.index('if(path==="/api/employee/request"&&method==="POST")')
+        end = self.worker.index('if(path==="/api/hr/employees"&&method==="POST")', start)
+        route = self.worker[start:end]
+        self.assertIn('const badgeNumber="HSH-"', route)
+
     def test_only_approved_requests_can_be_printed(self):
         start = self.worker.index('if(printedMatch&&method==="POST")')
         end = self.worker.index('const cardMatch=', start)
