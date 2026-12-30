@@ -22,7 +22,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":"ok";
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول.";$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager";$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){loadDashboard();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){loadEmployees();loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}}
@@ -175,6 +175,29 @@ $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadDashboard(){
+ const root=$("#adminDashboard");if(!root)return;
+ try{
+  const d=await api("/api/admin/dashboard");
+  const items=[
+   ["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.active_employees],
+   ["إجمالي الطلبات",d.requests],["بانتظار الاعتماد",d.pending_requests],
+   ["الطلبات المعتمدة",d.approved_requests],["الطلبات المرفوضة",d.rejected_requests],
+   ["الباجات المطبوعة",d.printed_requests],["التصاميم",d.designs],
+   ["التصاميم الفعالة",d.active_designs],["الوحدات التنظيمية الفعالة",d.active_org_units],
+   ["حسابات HR الفعالة",d.active_hr_users]
+  ];
+  root.replaceChildren();
+  for(const [label,value] of items){
+   const card=document.createElement("div");card.className="card";card.style.margin="0";card.style.padding="12px";
+   const title=document.createElement("div");title.className="muted";title.textContent=label;
+   const count=document.createElement("strong");count.style.fontSize="1.5rem";count.textContent=String(Number(value)||0);
+   card.append(title,count);root.append(card);
+  }
+ }catch(e){root.textContent="تعذر تحميل المؤشرات: "+e.message;}
+}
+$("#refreshDashboard").onclick=loadDashboard;
+
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
