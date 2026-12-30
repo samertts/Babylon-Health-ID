@@ -322,6 +322,12 @@ async function route(req,env) {
     const form=await boundedFormData(req,6*1024*1024), token=String(form.get("verification_token")||""), photo=form.get("portrait");
     if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
+    const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
+    if(!activeDesign) return json({error:"approved_design_required"},409);
+    const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
+    const officialLogoObject=await env.BABYLON_HEALTH_FILES.get(officialLogoSetting.value);
+    if(!officialLogoObject) return json({error:"official_logo_file_missing"},409);
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
