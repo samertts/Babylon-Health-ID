@@ -462,7 +462,51 @@ async function loadStats(){try{
  $("#statsCards").innerHTML=cards.map(([label,value])=>"<div class='card'><div class='muted'>"+esc(label)+"</div><div style='font-size:1.65rem;font-weight:800;color:#092e57'>"+Number(value).toLocaleString("ar-IQ")+"</div></div>").join("");
  }catch(e){$("#statsCards").textContent="تعذر تحميل الإحصائيات: "+e.message;}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
-async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRows").innerHTML=d.users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
+let managedUsers=[],permissionCatalog=[];
+async function loadPermissionManagement(){
+ const results=await Promise.all([api("/api/admin/users"),api("/api/admin/permissions/catalog")]);
+ managedUsers=results[0].users||[];permissionCatalog=results[1].permissions||[];
+ const select=$("#managedAccount"),old=select.value;
+ select.innerHTML="<option value=''>اختر حساباً</option>"+managedUsers.filter(x=>x.role!=="system_admin").map(x=>"<option value='"+esc(x.id)+"'>"+esc(x.display_name)+" – "+esc(x.username)+(x.active?"":" (موقوف)")+"</option>").join("");
+ if(managedUsers.some(x=>x.id===old))select.value=old;
+ renderPermissionEditor();
+}
+function renderPermissionEditor(){
+ const account=managedUsers.find(x=>x.id===$("#managedAccount").value);
+ const target=$("#permissionChoices");
+ if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;return;}
+ $("#managedDisplayName").value=account.display_name;
+ $("#disableManagedAccount").disabled=!account.active;
+ target.innerHTML=permissionCatalog.map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+}
+$("#managedAccount").addEventListener("change",renderPermissionEditor);
+$("#saveAccountPermissions").addEventListener("click",async()=>{
+ const id=$("#managedAccount").value;
+ if(!id)return;
+ const feedback=$("#permissionFeedback");
+ const permissions=[...$("#permissionChoices").querySelectorAll("[data-permission]:checked")].map(x=>x.dataset.permission);
+ try{
+  const display_name=$("#managedDisplayName").value.trim();
+  await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
+  await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
+  feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
+  feedback.className="ok";
+  await loadPermissionManagement();
+ }catch(error){feedback.textContent="تعذر الحفظ: "+error.message;feedback.className="error";}
+});
+$("#disableManagedAccount").addEventListener("click",async()=>{
+ const id=$("#managedAccount").value;
+ const account=managedUsers.find(x=>x.id===id);
+ if(!account||!account.active)return;
+ if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;
+ try{
+  await api("/api/admin/users/"+encodeURIComponent(id)+"/disable",{method:"POST"});
+  $("#permissionFeedback").textContent="تم إيقاف الحساب.";
+  $("#permissionFeedback").className="ok";
+  await loadPermissionManagement();await loadHrUsers();
+ }catch(error){$("#permissionFeedback").textContent=error.message;$("#permissionFeedback").className="error";}
+});
+async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRows").innerHTML=d.users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();loadPermissionManagement();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 refreshAuth();
