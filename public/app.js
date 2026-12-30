@@ -180,7 +180,7 @@ async function drawPortraitPreview(source){
  let image=source,bitmap=null;
  try{
   if(!(source instanceof HTMLCanvasElement)){
-   if(!("createImageBitmap" in window))throw Error("المتصفح لا يدعم معاينة الصورة بأمان.");
+   if(!("createImageBitmap" in window)){canvas.hidden=true;return false;}
    bitmap=await createImageBitmap(source);image=bitmap;
   }
   const width=image.width||image.videoWidth,height=image.height||image.videoHeight;
@@ -190,7 +190,7 @@ async function drawPortraitPreview(source){
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(image,(canvas.width-drawWidth)/2,(canvas.height-drawHeight)/2,drawWidth,drawHeight);
-  canvas.hidden=false;
+  canvas.hidden=false;return true;
  }finally{if(bitmap&&typeof bitmap.close==="function")bitmap.close();}
 }
 function clearPortraitPreview(){
@@ -249,7 +249,7 @@ $("#installApp").onclick=async()=>{
 };
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(async b=>{if(!b){msg("تعذر تجهيز الصورة");return;}try{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});await drawPortraitPreview(c);}catch(e){window.portraitFile=null;clearPortraitPreview();msg(e.message);}},"image/jpeg",.88);}catch(e){msg(e.message)}};
-$("#portraitFile").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size<1||f.size>5*1024*1024){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("اختر صورة JPEG أو PNG أو WebP لا تتجاوز 5 ميغابايت.");return;}try{await drawPortraitPreview(f);window.portraitFile=f;}catch(error){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("تعذر معاينة الصورة: "+error.message);}};
+$("#portraitFile").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size<1||f.size>5*1024*1024){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("اختر صورة JPEG أو PNG أو WebP لا تتجاوز 5 ميغابايت.");return;}try{const previewed=await drawPortraitPreview(f);window.portraitFile=f;if(!previewed)msg("تم اختيار الصورة. المعاينة غير مدعومة في هذا المتصفح.",true);}catch(error){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("تعذر معاينة الصورة: "+error.message);}};
 async function processImageInWorker(file,maxSide,quality) {
  if(!("Worker" in window)||!("createImageBitmap" in window)||!("OffscreenCanvas" in window))return null;
  return new Promise(resolve=>{
