@@ -130,7 +130,7 @@ async function loadEmployees(){
 }
 $("#employeeSearch")?.addEventListener("input",renderEmployeeRows);
 
-function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function esc(s){return String(s??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","\'":"&#39;"}[c]));}
 let employeeImportRows=[],employeeImportOffset=0,employeeImportDone=0,employeeImportFailed=0;
 const EMPLOYEE_IMPORT_BATCH_SIZE=10;
 const importStatus=document.createElement("p");
