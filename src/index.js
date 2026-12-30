@@ -475,7 +475,7 @@ async function route(req,env) {
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
     if(Number(count?.total||0)>5000) return json({error:"export_limit_exceeded",limit:5000},413);
     const rows=await env.DB.prepare("SELECT e.employee_number,e.full_name,e.job_title,e.phone_number,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY e.full_name,e.id LIMIT 5001").bind(...binds).all();
-    const cell=value=>{let v=String(value??"");if(/^[=+@\\-\\t\\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+    const cell=value=>{let v=String(value??"");if(v.length&&[61,43,45,64,9,13].includes(v.charCodeAt(0)))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
     const csv=["الرقم الوظيفي,الاسم الكامل,العنوان الوظيفي,رقم الهاتف,الوحدة التنظيمية,الحالة",
       ...rows.results.map(r=>[r.employee_number,r.full_name,r.job_title,r.phone_number,r.org_unit,r.active?"فعال":"موقوف"].map(cell).join(","))].join("\r\n");
     return new Response("\uFEFF"+csv,{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":"attachment; filename=employees-export.csv","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
