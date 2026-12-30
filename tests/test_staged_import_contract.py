@@ -1,0 +1,49 @@
+from pathlib import Path
+import unittest
+
+
+class StagedImportContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.worker = Path("src/index.js").read_text(encoding="utf-8")
+        cls.client = Path("public/app.js").read_text(encoding="utf-8")
+
+    def test_preview_is_permission_checked_and_bounded(self):
+        start = self.worker.index('if(path==="/api/hr/imports/preview"&&method==="POST")')
+        end = self.worker.index("const importFinalize=path.match", start)
+        route = self.worker[start:end]
+        self.assertIn('data.rows.length>10', route)
+        self.assertIn('hasPermission(env,user,"employees.write")', route)
+        self.assertIn('hasPermission(env,user,"org.write")', route)
+        self.assertIn("INSERT INTO import_batches", route)
+        self.assertIn("INSERT INTO import_batch_rows", route)
+
+    def test_finalize_requires_complete_staging_and_audits(self):
+        start = self.worker.index("const importFinalize=path.match")
+        end = self.worker.index("const importDetail=path.match", start)
+        route = self.worker[start:end]
+        self.assertIn('batch.status!=="preparing"', route)
+        self.assertIn("import_incomplete", route)
+        self.assertIn("import_preview_completed", route)
+        self.assertIn("env.DB.batch([", route)
+
+    def test_approval_and_cancellation_are_state_checked(self):
+        start = self.worker.index("const importCancel=path.match")
+        end = self.worker.index('if(path==="/api/hr/imports"&&method==="GET")', start)
+        route = self.worker[start:end]
+        self.assertIn('const importApprove=path.match', route)
+        self.assertIn('batch.status!=="staged"', route)
+        self.assertIn("import_approved", route)
+        self.assertIn("import_cancelled", route)
+        self.assertIn("env.DB.batch([", route)
+
+    def test_employee_and_org_unit_clients_use_staged_chunk_uploads(self):
+        self.assertIn('/api/hr/imports/preview', self.client)
+        self.assertIn('/finalize', self.client)
+        self.assertIn('continueEmployeeImportUpload', self.client)
+        self.assertIn('continueOrgImportUpload', self.client)
+        self.assertIn('orgImportChunkRow', self.client)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
