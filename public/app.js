@@ -1,5 +1,14 @@
 const $=s=>document.querySelector(s);
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
+const headerLogo=$(".logo");
+if(headerLogo){
+ headerLogo.src="/icon.svg";
+ headerLogo.alt="شعار مؤقت للمنصة؛ بانتظار رفع الشعار الرسمي لدائرة صحة بابل";
+ fetch("/api/public/logo",{credentials:"same-origin",cache:"no-store"})
+  .then(response=>response.ok?response.blob():null)
+  .then(blob=>{if(blob)headerLogo.src=URL.createObjectURL(blob);})
+  .catch(()=>{});
+}
 async function api(path,options={}) {
  const r=await fetch(path,{credentials:"same-origin",...options});
  const data=await r.json().catch(()=>({error:"invalid_response"}));
@@ -71,7 +80,7 @@ async function sanitizePortrait(file) {
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
-$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){msg(e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);const result=await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;$("#portraitPreview").hidden=true;$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، رقم الباج: "+result.badge_number+"، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const detail={approved_design_required:"لم تعتمد الإدارة تصميم الباج بعد.",official_logo_required:"يجب رفع الشعار الرسمي لدائرة صحة بابل أولاً.",official_logo_file_missing:"ملف الشعار الرسمي غير موجود في التخزين. أعد رفعه من لوحة الإدارة."};msg(detail[e.message]||e.message);}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{
  const btn=$("#bootstrapAdmin"), username=$("#firstAdminUser").value.trim(), display_name=$("#firstAdminName").value.trim(), password=$("#firstAdminPass").value, secret=$("#bootstrapSecret").value;
  if(!username||!display_name||!password||!secret){msg("أكمل جميع حقول تهيئة مسؤول النظام.");return;}
@@ -108,11 +117,11 @@ function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle"].fo
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
-async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;const rows=$("#orgUnitRows");if(rows){rows.innerHTML=d.org_units.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(x.kind)+"</td><td>فعالة</td><td><button type=\"button\" data-org-edit=\""+esc(x.id)+"\">تعديل</button> <button type=\"button\" data-org-disable=\""+esc(x.id)+"\">إيقاف</button></td></tr>").join("");rows.querySelectorAll("[data-org-edit]").forEach(b=>b.onclick=async()=>{const unit=byId[b.dataset.orgEdit];const name=prompt("اسم الوحدة",unit.name);if(name===null)return;const parent=prompt("معرف الوحدة الأعلى (اتركه فارغاً للقطاع فقط)",unit.parent_id||"");try{await api("/api/admin/org-units/"+unit.id,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,parent_id:parent||null})});msg("تم تحديث الوحدة.",true);loadUnits();}catch(e){msg(e.message);}});rows.querySelectorAll("[data-org-disable]").forEach(b=>b.onclick=async()=>{if(!confirm("إيقاف هذه الوحدة؟ لن يسمح النظام إذا كانت مرتبطة بموظفين أو وحدات فرعية أو طلبات فعالة."))return;try{await api("/api/admin/org-units/"+b.dataset.orgDisable+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:false})});msg("تم إيقاف الوحدة.",true);loadUnits();}catch(e){msg(e.message);}});}}catch(e){msg(e.message)}}
+async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;}catch(e){msg(e.message)}}
 function renderEmployeeRows(){
  const query=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
  const rows=(window.employeeCache||[]).filter(x=>[x.employee_number,x.full_name,x.job_title,x.org_unit].some(v=>String(v||"").toLocaleLowerCase().includes(query)));
- $("#employeeRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join("");
+ $("#employeeRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.badge_number||"—")+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join("");
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{
   const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);if(!e)return;
   $("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";
@@ -151,17 +160,25 @@ async function importNextEmployeeBatch(){
  const batch=employeeImportRows.slice(employeeImportOffset,employeeImportOffset+EMPLOYEE_IMPORT_BATCH_SIZE);
  if(!batch.length){importNext.hidden=true;return;}
  importNext.disabled=true;
- try{
-  const result=await api("/api/hr/employees/bulk",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employees:batch})});
-  employeeImportDone+=Number(result.created||0);
- }catch(e){employeeImportFailed+=batch.length;importStatus.textContent="فشلت الدفعة بالكامل ولم يُحفظ أي سجل منها: "+e.message;}
+ let batchDone=0,batchFailed=0;
+ for(const row of batch){
+  if(!row.employee_number||!row.full_name||!row.national_id){
+   batchFailed++;employeeImportFailed++;continue;
+  }
+  try{
+   await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(row)});
+   batchDone++;employeeImportDone++;
+  }catch{batchFailed++;employeeImportFailed++;}
+ }
  employeeImportOffset+=batch.length;
  const remaining=employeeImportRows.length-employeeImportOffset;
- importStatus.textContent+=" تمت معالجة "+employeeImportOffset+" من "+employeeImportRows.length+"؛ نجح "+employeeImportDone+" وفشل "+employeeImportFailed+"؛ المتبقي "+remaining+".";
- importNext.hidden=remaining===0;importNext.disabled=false;
+ importStatus.textContent="تمت معالجة "+employeeImportOffset+" من "+employeeImportRows.length+" سجل. نجح "+employeeImportDone+"، وفشل "+employeeImportFailed+". الدفعة الحالية: "+batchDone+" ناجح و"+batchFailed+" فاشل. المتبقي: "+remaining+".";
+ importNext.hidden=remaining===0;
+ importNext.disabled=false;
  importNext.textContent=remaining?"استيراد الدفعة التالية (حتى 10 موظفين)":"اكتمل الاستيراد";
  loadEmployees();
 }
+importNext.onclick=importNextEmployeeBatch;
 $("#excelFile").onchange=async e=>{
  try{
   const file=e.target.files[0];if(!file)return;
