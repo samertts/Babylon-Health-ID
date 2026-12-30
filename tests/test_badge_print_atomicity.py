@@ -31,6 +31,14 @@ class BadgePrintAtomicityContractTests(unittest.TestCase):
         self.assertIn('official_logo_file_missing', route)
         self.assertIn('approved_design_required', route)
 
+    def test_employee_request_requires_logo_and_active_approved_design(self):
+        start = self.worker.index('if(path==="/api/employee/request"&&method==="POST")')
+        end = self.worker.index('if(path==="/api/hr/employees"&&method==="POST")', start)
+        route = self.worker[start:end]
+        self.assertIn('approved_design_required', route)
+        self.assertIn('official_logo_required', route)
+        self.assertIn('official_logo_file_missing', route)
+
     def test_print_contains_unique_badge_number_and_expiration_date(self):
         start = self.worker.index('if(cardMatch&&method==="GET")')
         end = self.worker.index('const designFile=', start)
