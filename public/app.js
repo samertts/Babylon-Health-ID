@@ -130,7 +130,7 @@ function renderEmployeeRows(){
  const rows=window.employeeCache||[],q=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
  const filtered=rows.filter(x=>[x.employee_number,x.full_name,x.job_title,x.org_unit].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
  $("#employeeCount").textContent="المعروض "+filtered.length+" من أصل "+rows.length+" موظف";
- $("#employeeRows").innerHTML=filtered.length?filtered.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.source_type==="excel"?"Excel":"إدخال يدوي")+"</td><td><span class='status-chip "+(x.active?"":"bad")+"'>"+(x.active?"فعال":"موقوف")+"</span></td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-move-emp='"+esc(x.id)+"'>نقل</button> <button class='secondary' data-history-emp='"+esc(x.id)+"'>السجل</button> <button class='secondary' data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join(""):"<tr><td colspan='7'>"+(rows.length?"لا توجد نتائج مطابقة.":"لا توجد سجلات موظفين بعد.")+"</td></tr>";
+ $("#employeeRows").innerHTML=filtered.length?filtered.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.source_type==="excel"?"Excel":"إدخال يدوي")+"</td><td>"+esc(x.created_at||"—")+"</td><td><span class='status-chip "+(x.active?"":"bad")+"'>"+(x.active?"فعال":"موقوف")+"</span></td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-move-emp='"+esc(x.id)+"'>نقل</button> <button class='secondary' data-history-emp='"+esc(x.id)+"'>السجل</button> <button class='secondary' data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join(""):"<tr><td colspan='8'>"+(rows.length?"لا توجد نتائج مطابقة.":"لا توجد سجلات موظفين بعد.")+"</td></tr>";
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من زر النقل حتى يُحفظ التاريخ.");});
  $("#employeeRows").querySelectorAll("[data-move-emp]").forEach(b=>b.onclick=()=>{
   const employee=window.employeeCache.find(x=>x.id===b.dataset.moveEmp);if(!employee)return;
@@ -150,6 +150,14 @@ function renderEmployeeRows(){
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}catch(e){msg(e.message);b.disabled=false;}});
 }
+$("#showImportHistory")?.addEventListener("click",async()=>{
+ const panel=$("#importHistoryPanel");panel.hidden=false;$("#importHistorySummary").textContent="جارٍ تحميل السجل...";
+ try{
+  const d=await api("/api/hr/imports"),rows=d.imports||[];
+  $("#importHistorySummary").textContent="عمليات الاستيراد المسجلة: "+rows.length;
+  $("#importHistoryRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.import_type==="employees"?"الموظفون":"الهيكل التنظيمي")+"</td><td>"+esc(x.source_filename)+"</td><td>"+esc(({staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"})[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='6'>لا توجد عمليات استيراد.</td></tr>";
+ }catch(e){$("#importHistorySummary").textContent="تعذر تحميل السجل: "+e.message;}
+});
 $("#showUnassignedEmployees")?.addEventListener("click",async()=>{
  const panel=$("#unassignedEmployeesPanel");panel.hidden=false;$("#unassignedReportSummary").textContent="جارٍ إعداد التقرير...";
  try{const d=await api("/api/hr/employees/unassigned");$("#unassignedReportSummary").textContent="عدد الموظفين غير المرتبطين بوحدة تنظيمية: "+d.total+" (يعرض أول "+(d.employees||[]).length+" سجل).";
