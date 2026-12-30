@@ -230,6 +230,18 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         self.assertIn("employee_unit_history", source)
         self.assertIn("employee_unit_history", (ROOT / "migrations" / "0010_phase_two_employee_data.sql").read_text(encoding="utf-8"))
 
+    def test_ordinary_employee_update_keeps_assignment_immutable_and_audit_atomic(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('const employeeEdit=path.match(')
+        end = source.index('const employeeStatus=path.match(', start)
+        route = source[start:end]
+        self.assertIn("employee_unit_change_requires_move_endpoint", route)
+        self.assertIn("await env.DB.batch([", route)
+        self.assertIn("INSERT INTO audit_logs", route)
+        self.assertIn("audit_recorded:true", route)
+        update_sql = route.split('UPDATE employees SET ', 1)[1].split('"', 1)[0]
+        self.assertNotIn("org_unit_id=", update_sql)
+
     def test_employee_status_changes_require_confirmation_and_attribute_escaping(self):
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn("if(!confirm(", app)
