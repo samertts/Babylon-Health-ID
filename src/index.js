@@ -125,7 +125,9 @@ const PERMISSION_CATALOG={
  "designs.write":"رفع واعتماد وتفعيل التصاميم",
  "branding.write":"إدارة شعار الدائرة",
  "audit.read":"عرض سجل التدقيق",
- "stats.read":"عرض الإحصائيات"
+ "stats.read":"عرض الإحصائيات",
+ "users.read":"عرض حسابات المستخدمين",
+ "users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"
 };
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
@@ -718,6 +720,17 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
     return json({users:rows.results});
+  }
+  const enableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/enable$/i);
+  if(enableUser&&method==="POST") {
+    if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
+    if(enableUser[1]===user.id) return json({error:"cannot_change_current_admin"},409);
+    const result=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'hr_account_enabled','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=1)").bind(crypto.randomUUID(),user.id,enableUser[1],enableUser[1])
+    ]);
+    if(!result[0]?.meta?.changes) return json({error:"inactive_hr_user_not_found"},404);
+    return json({enabled:true});
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
