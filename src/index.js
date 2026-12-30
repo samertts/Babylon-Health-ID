@@ -358,7 +358,10 @@ async function route(req,env) {
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
       ]);
-    } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      throw e;
+    }
     return json({created:true,id},201);
   }
 
@@ -406,7 +409,10 @@ async function route(req,env) {
           .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1])
       ]);
       if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
-    } catch { return json({error:"duplicate_employee_or_invalid_unit"},409); }
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      throw e;
+    }
     return json({updated:true});
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
