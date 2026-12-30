@@ -81,6 +81,13 @@ async function session(req,env) {
   return row;
 }
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
+function pageOptions(url) {
+ const rawPage=Number(url.searchParams.get("page")||1),rawSize=Number(url.searchParams.get("page_size")||25);
+ const page=Number.isSafeInteger(rawPage)&&rawPage>0?Math.min(rawPage,100000):1;
+ const pageSize=Number.isSafeInteger(rawSize)&&rawSize>0?Math.min(rawSize,100):25;
+ return {page,pageSize,offset:(page-1)*pageSize,q:String(url.searchParams.get("q")||"").trim().slice(0,100)};
+}
+function pageMeta(p,total) { return {page:p.page,page_size:p.pageSize,total,total_pages:Math.max(1,Math.ceil(total/p.pageSize))}; }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
 
@@ -446,8 +453,12 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
-    return json({employees:rows.results});
+    const p=pageOptions(url),term="%"+p.q+"%";
+    const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ?":"";
+    const binds=p.q?[term,term,term,term]:[];
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY e.full_name LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    return json({employees:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
 
   if(path==="/api/admin/users"&&method==="POST") {
@@ -500,13 +511,21 @@ async function route(req,env) {
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
-    return json({users:rows.results});
+    const p=pageOptions(url),term="%"+p.q+"%";
+    const where=p.q?" AND (username LIKE ? OR display_name LIKE ?)":"";
+    const binds=p.q?[term,term]:[];
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE role='hr_manager'"+where).bind(...binds).first();
+    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager'"+where+" ORDER BY display_name LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    return json({users:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
-    return json({requests:rows.results});
+    const p=pageOptions(url),term="%"+p.q+"%";
+    const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ? OR r.status LIKE ? OR r.badge_condition LIKE ?":"";
+    const binds=p.q?[term,term,term,term,term,term]:[];
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY r.submitted_at DESC LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    return json({requests:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
   if(conditionMatch&&method==="POST") {
@@ -694,8 +713,12 @@ async function route(req,env) {
   }
   if(path==="/api/admin/audit"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 200").all();
-    return json({events:rows.results});
+    const p=pageOptions(url),term="%"+p.q+"%";
+    const where=p.q?" WHERE a.action LIKE ? OR a.entity_type LIKE ? OR a.entity_id LIKE ? OR a.created_at LIKE ? OR u.display_name LIKE ?":"";
+    const binds=p.q?[term,term,term,term,term]:[];
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id"+where).bind(...binds).first();
+    const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id"+where+" ORDER BY a.created_at DESC LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
+    return json({events:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   if(path==="/api/admin/settings"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
@@ -756,8 +779,11 @@ async function route(req,env) {
   }
   if(path==="/api/admin/designs"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
-    return json({designs:rows.results});
+    const p=pageOptions(url),term="%"+p.q+"%";
+    const where=p.q?" WHERE name LIKE ?":"";
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM badge_designs"+where).bind(...(p.q?[term]:[])).first();
+    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs"+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(...(p.q?[term]:[]),p.pageSize,p.offset).all();
+    return json({designs:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
   }
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
   if(designApprove&&method==="POST") {
