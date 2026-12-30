@@ -450,20 +450,20 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT row_number,payload_json,errors_json,warnings_json FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id).all();
     return json({batch,rows:rows.results.map(r=>{const p=JSON.parse(r.payload_json);delete p.national_id_hash;return {row_number:r.row_number,payload:p,errors:JSON.parse(r.errors_json),warnings:JSON.parse(r.warnings_json)};})});
   }
-  const importCancel=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/cancel$/i);
+  const importCancel=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/cancel$/i);
   if(importCancel&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT id,created_by,status FROM import_batches WHERE id=?").bind(importCancel[1]).first();
     if(!batch|| (user.role!=="system_admin"&&batch.created_by!==user.id))return json({error:"import_not_found"},404);
-    if(batch.status!=="staged")return json({error:"only_unapproved_imports_can_be_cancelled"},409);
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM import_batch_rows WHERE batch_id=?").bind(batch.id),
+    const results=await env.DB.batch([
       env.DB.prepare("UPDATE import_batches SET status='cancelled',cancelled_by=?,cancelled_at=CURRENT_TIMESTAMP WHERE id=? AND status='staged'").bind(user.id,batch.id),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"import_cancelled","import_batch",batch.id,"{}")
+      env.DB.prepare("DELETE FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='cancelled' AND b.cancelled_by=?)").bind(batch.id,batch.id,user.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='cancelled' AND b.cancelled_by=?)").bind(crypto.randomUUID(),user.id,"import_cancelled","import_batch",batch.id,"{}",batch.id,user.id)
     ]);
+    if(!results?.[0]?.meta?.changes)return json({error:"only_unapproved_imports_can_be_cancelled"},409);
     return json({cancelled:true});
   }
-  const importApprove=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/approve$/i);
+  const importApprove=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/approve$/i);
   if(importApprove&&method==="POST") {
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importApprove[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
@@ -472,16 +472,20 @@ async function route(req,env) {
     if(user.role!=="system_admin"&&batch.created_by!==user.id)return json({error:"import_not_found"},404);
     if(batch.status!=="staged")return json({error:"import_not_pending"},409);
     if(batch.error_count>0)return json({error:"import_contains_validation_errors",error_count:batch.error_count},409);
-    const statements=[];
+    const statements=[
+      env.DB.prepare("UPDATE import_batches SET status='approved',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='staged'").bind(user.id,batch.id)
+    ];
     if(batch.import_type==="employees"){
-      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.employee_number'),json_extract(payload_json,'$.full_name'),json_extract(payload_json,'$.normalized_name'),json_extract(payload_json,'$.national_id_hash'),json_extract(payload_json,'$.org_unit_id'),json_extract(payload_json,'$.job_title'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id));
-      statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,source_import_id,changed_by) SELECT lower(hex(randomblob(16))),json_extract(payload_json,'$.id'),json_extract(payload_json,'$.org_unit_id'),CURRENT_TIMESTAMP,'استيراد سجل الموظفين',?,? FROM import_batch_rows WHERE batch_id=?").bind(batch.id,user.id,batch.id));
+      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.employee_number'),json_extract(payload_json,'$.full_name'),json_extract(payload_json,'$.normalized_name'),json_extract(payload_json,'$.national_id_hash'),json_extract(payload_json,'$.org_unit_id'),json_extract(payload_json,'$.job_title'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved') ORDER BY row_number").bind(batch.id,batch.id));
+      statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,source_import_id,changed_by) SELECT lower(hex(randomblob(16))),json_extract(payload_json,'$.id'),json_extract(payload_json,'$.org_unit_id'),CURRENT_TIMESTAMP,'استيراد سجل الموظفين',?,? FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved')").bind(batch.id,user.id,batch.id,batch.id));
     } else {
-      statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.parent_id'),json_extract(payload_json,'$.kind'),json_extract(payload_json,'$.name'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id));
+      statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.parent_id'),json_extract(payload_json,'$.kind'),json_extract(payload_json,'$.name'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved') ORDER BY row_number").bind(batch.id,batch.id));
     }
-    statements.push(env.DB.prepare("UPDATE import_batches SET status='approved',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='staged'").bind(user.id,batch.id));
-    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"import_approved","import_batch",batch.id,JSON.stringify({type:batch.import_type,rows:batch.total_rows})));
-    try{await env.DB.batch(statements);}catch{return json({error:"import_commit_conflict_or_constraint_violation"},409);}
+    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved' AND b.approved_by=?)").bind(crypto.randomUUID(),user.id,"import_approved","import_batch",batch.id,JSON.stringify({type:batch.import_type,rows:batch.total_rows}),batch.id,user.id));
+    try{
+      const results=await env.DB.batch(statements);
+      if(!results?.[0]?.meta?.changes)return json({error:"import_not_pending"},409);
+    }catch{return json({error:"import_commit_conflict_or_constraint_violation"},409);}
     return json({approved:true,imported:batch.total_rows});
   }
 
