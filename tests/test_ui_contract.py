@@ -35,6 +35,14 @@ class UserInterfaceContractTests(unittest.TestCase):
         self.assertIn("new MutationObserver", app)
         self.assertIn("initializeResponsiveAdminTables();", app)
 
+    def test_admin_data_loads_only_when_its_section_is_opened(self):
+        app = (Path("public/app.js")).read_text(encoding="utf-8")
+        self.assertIn("function loadAdminPageData(panelSelector,pageId)", app)
+        self.assertIn("loadAdminPageData(panelSelector,selected.dataset.pageId)", app)
+        self.assertIn('page.dataset.dataLoaded==="1"', app)
+        self.assertNotIn('initializeAdminPages();loadStats();loadRequests();', app)
+        self.assertIn('employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}}', app)
+
     def test_release_application_hooks_are_preserved(self):
         required_ids = (
             "captureId", "takeId", "verify", "requestPanel", "submitRequest",
