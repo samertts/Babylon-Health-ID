@@ -790,7 +790,7 @@ async function route(req,env) {
           .bind(payload.id,batchId,rowNumber,payloadJson,errorsJson,warningsJson));
       }
     }else{
-      const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
+      const allowed={sector:[],division:["sector"],center:["division","sector"],unit:["center"]};
       const incomingRefs=[...new Set(data.rows.map(row=>String(row?.ref||"").trim()).filter(Boolean))];
       const parentRefs=[...new Set(data.rows.map(row=>String(row?.parent_ref||"").trim()).filter(Boolean))];
       const allRefs=[...new Set([...incomingRefs,...parentRefs])];
@@ -1353,7 +1353,7 @@ async function route(req,env) {
     if(parentId) {
       const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
       if(!parent) return json({error:"parent_unit_not_found"},404);
-      const allowed={division:["sector"],center:["division"],unit:["center"]};
+      const allowed={division:["sector"],center:["division","sector"],unit:["center"]};
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
@@ -1384,7 +1384,7 @@ async function route(req,env) {
     if(parentId) {
       const parent=await env.DB.prepare("SELECT id,kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
       if(!parent)return json({error:"parent_unit_not_found"},404);
-      const allowed={division:["sector"],center:["division"],unit:["center"]};
+      const allowed={division:["sector"],center:["division","sector"],unit:["center"]};
       if(!allowed[current.kind]?.includes(parent.kind))return json({error:"invalid_parent_unit_type"},400);
       const cycle=await env.DB.prepare("WITH RECURSIVE descendants(id) AS (SELECT id FROM org_units WHERE parent_id=? UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 AS found FROM descendants WHERE id=? LIMIT 1").bind(current.id,parentId).first();
       if(cycle)return json({error:"org_unit_cycle_not_allowed"},409);
