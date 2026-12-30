@@ -647,15 +647,18 @@ async function route(req,env) {
     if(data.type==="org_units"&&!await hasPermission(env,user,"org.write"))return json({error:"forbidden"},403);
     if(data.type==="employees"&&(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32))return json({error:"server_not_configured"},503);
 
-    const isNew=!data.batch_id;
-    const batchId=isNew?crypto.randomUUID():String(data.batch_id);
-    let batch=null,totalRows=Number(data.total_rows),fileName="";
+    const requestedBatchId=data.batch_id?String(data.batch_id):null;
+    if(requestedBatchId&&!/^[0-9a-f-]{36}$/i.test(requestedBatchId))return json({error:"invalid_batch_id"},400);
+    let batch=requestedBatchId?await env.DB.prepare("SELECT id,import_type,status,source_filename,total_rows,created_by FROM import_batches WHERE id=?").bind(requestedBatchId).first():null;
+    const isNew=!requestedBatchId||(!batch&&data.create===true);
+    const batchId=requestedBatchId||crypto.randomUUID();
+    let totalRows=Number(data.total_rows),fileName="";
     if(isNew){
+      if(requestedBatchId&&data.create!==true)return json({error:"import_not_found"},404);
       if(!Number.isSafeInteger(totalRows)||totalRows<1||totalRows>1000||data.rows.length>totalRows)
         return json({error:"invalid_import_total_rows",max_total_rows:1000},400);
       fileName=String(data.source_filename||"workbook.xlsx").replace(/[\/\\r\\n]/g,"_").slice(0,120);
     }else{
-      batch=await env.DB.prepare("SELECT id,import_type,status,source_filename,total_rows,created_by FROM import_batches WHERE id=?").bind(batchId).first();
       if(!batch)return json({error:"import_not_found"},404);
       if(batch.import_type!==data.type)return json({error:"import_type_mismatch"},409);
       if(batch.status!=="preparing")return json({error:"import_not_preparing"},409);
