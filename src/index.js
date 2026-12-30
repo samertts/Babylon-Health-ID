@@ -683,6 +683,8 @@ async function route(req,env) {
     }
     for(let i=0;i<data.rows.length;i++){
       const row=data.rows[i]||{},errors=[],warnings=[];
+      const requestedRowNumber=Number(row.source_row_number);
+      const rowNumber=Number.isSafeInteger(requestedRowNumber)&&requestedRowNumber>=2?requestedRowNumber:i+2;
       let payload={id:crypto.randomUUID()};
       if(data.type==="employees"){
         const input=employeeInputs[i],{employeeNo,fullName,national,phone,jobTitle,unitId,noKey,nameKey,nationalHash}=input;
@@ -728,7 +730,7 @@ async function route(req,env) {
       }
       errorsTotal+=errors.length;warningsTotal+=warnings.length;
       statements.push(env.DB.prepare("INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json,errors_json,warnings_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),batchId,i+2,JSON.stringify(payload),JSON.stringify(errors),JSON.stringify(warnings)));
+        .bind(crypto.randomUUID(),batchId,rowNumber,JSON.stringify(payload),JSON.stringify(errors),JSON.stringify(warnings)));
     }
     statements.unshift(env.DB.prepare("INSERT INTO import_batches(id,import_type,status,source_filename,total_rows,error_count,warning_count,created_by) VALUES(?,?,'staged',?,?,?,?,?)")
       .bind(batchId,data.type,fileName,data.rows.length,errorsTotal,warningsTotal,user.id));
