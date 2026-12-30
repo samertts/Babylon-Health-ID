@@ -134,6 +134,9 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
+ // Account administration is a platform-wide privilege. It must never be
+ // delegated to an HR manager or another non-superuser account.
+ if(key==="users.manage")return false;
  if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
  const row=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
  return !!row;
@@ -619,6 +622,9 @@ async function route(req,env) {
     if(!Array.isArray(data?.permissions)||data.permissions.length>Object.keys(PERMISSION_CATALOG).length) return json({error:"invalid_permissions"},400);
     const permissions=[...new Set(data.permissions)];
     if(permissions.some(key=>typeof key!=="string"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))) return json({error:"unknown_permission"},400);
+    // Defense in depth: even if this endpoint is later refactored, no
+    // delegated account may receive platform-wide user-management rights.
+    if(permissions.includes("users.manage")) return json({error:"users_manage_reserved_for_system_admin"},403);
     const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
     try {
