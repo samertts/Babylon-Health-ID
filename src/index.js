@@ -450,7 +450,7 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT row_number,payload_json,errors_json,warnings_json FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id).all();
     return json({batch,rows:rows.results.map(r=>{const p=JSON.parse(r.payload_json);delete p.national_id_hash;return {row_number:r.row_number,payload:p,errors:JSON.parse(r.errors_json),warnings:JSON.parse(r.warnings_json)};})});
   }
-  const importCancel=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/cancel$/i);
+  const importCancel=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/cancel$/i);
   if(importCancel&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT id,created_by,status FROM import_batches WHERE id=?").bind(importCancel[1]).first();
@@ -463,7 +463,7 @@ async function route(req,env) {
     if(!results?.[0]?.meta?.changes)return json({error:"only_unapproved_imports_can_be_cancelled"},409);
     return json({cancelled:true});
   }
-  const importApprove=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/approve$/i);
+  const importApprove=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/approve$/i);
   if(importApprove&&method==="POST") {
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importApprove[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
