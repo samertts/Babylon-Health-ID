@@ -1246,7 +1246,8 @@ async function route(req,env) {
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
-    const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Baghdad"});
+    const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const today=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
     if(existing.valid_until<today) return json({error:"badge_expired"},409);
     try {
       const results=await env.DB.batch([
