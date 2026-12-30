@@ -556,7 +556,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/employees"&&method==="POST") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
@@ -579,17 +579,17 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/employees"&&method==="GET") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"employees.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
     return json({employees:rows.results});
   }
 
   if(path==="/api/admin/permissions/catalog"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     return json({permissions:Object.entries(PERMISSION_CATALOG).map(([key,label])=>({key,label}))});
   }
   if(path==="/api/admin/users"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"badges.condition")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
     const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
     const byUser={};
@@ -598,7 +598,7 @@ async function route(req,env) {
   }
   const permissionTarget=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/permissions$/i);
   if(permissionTarget&&method==="PUT") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.review")) return json({error:"forbidden"},403);
     if(permissionTarget[1]===user.id) return json({error:"system_admin_permissions_are_immutable"},409);
     const data=await bodyJson(req);
     if(!Array.isArray(data?.permissions)||data.permissions.length>Object.keys(PERMISSION_CATALOG).length) return json({error:"invalid_permissions"},400);
@@ -621,7 +621,7 @@ async function route(req,env) {
   }
   const userUpdate=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)$/i);
   if(userUpdate&&method==="PUT") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.review")) return json({error:"forbidden"},403);
     if(userUpdate[1]===user.id) return json({error:"cannot_edit_current_admin"},409);
     const data=await bodyJson(req);
     const displayName=String(data?.display_name||"").trim();
@@ -635,7 +635,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/admin/users"&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
     const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
     if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
@@ -658,7 +658,7 @@ async function route(req,env) {
 
   const employeeEdit=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)$/i);
   if(employeeEdit&&method==="PUT") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
@@ -683,7 +683,7 @@ async function route(req,env) {
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
   if(employeeStatus&&method==="POST") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
     const results=await env.DB.batch([
@@ -698,7 +698,7 @@ async function route(req,env) {
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     if(disableUser[1]===user.id) return json({error:"cannot_disable_current_admin"},409);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(disableUser[1]),
@@ -711,18 +711,18 @@ async function route(req,env) {
     return json({disabled:true});
   }
   if(path==="/api/admin/users"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
     return json({users:rows.results});
   }
   if(path==="/api/admin/requests"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
   if(conditionMatch&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"stats.read")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
     const current=await env.DB.prepare("SELECT status,badge_condition FROM badge_requests WHERE id=?").bind(conditionMatch[1]).first();
@@ -741,7 +741,7 @@ async function route(req,env) {
   }
   const replacementMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/replace$/i);
   if(replacementMatch&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"audit.read")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
@@ -799,7 +799,7 @@ async function route(req,env) {
 
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"branding.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
@@ -858,7 +858,7 @@ async function route(req,env) {
 
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
   if(photoMatch&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
     if(!row) return json({error:"not_found"},404);
@@ -870,7 +870,7 @@ async function route(req,env) {
 
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"branding.write")) return json({error:"forbidden"},403);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=date('now')").bind(printedMatch[1]),
       env.DB.prepare(
@@ -893,7 +893,7 @@ async function route(req,env) {
 
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.write")) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -908,7 +908,7 @@ async function route(req,env) {
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const col=designFile[2]==="front"?"front_key":"back_key";
     const row=await env.DB.prepare("SELECT "+col+" AS object_key FROM badge_designs WHERE id=?").bind(designFile[1]).first();
@@ -919,7 +919,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/admin/stats"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.write")) return json({error:"forbidden"},403);
     const [employees,activeEmployees,requests,byStatus,byCondition,units,users]=await Promise.all([
       env.DB.prepare("SELECT COUNT(*) AS n FROM employees").first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE active=1").first(),
@@ -942,7 +942,7 @@ async function route(req,env) {
     return json({settings:rows.results});
   }
   if(path==="/api/org-units"&&method==="GET") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"org.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
     return json({org_units:rows.results});
   }
