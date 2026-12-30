@@ -469,7 +469,9 @@ async function route(req,env) {
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]).run();
+    const note=String(data.note||"").trim().slice(0,500);
+    if(data.status==="rejected"&&note.length<5) return json({error:"rejection_reason_required"},400);
+    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,note,review[1]).run();
     if(!result.meta.changes) return json({error:"request_not_pending"},409);
     await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
     return json({reviewed:true,status:data.status});
