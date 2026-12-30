@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS import_batches (
   cancelled_by TEXT REFERENCES users(id),
   cancelled_at TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_employees_number_lower ON employees(lower(employee_number));
 CREATE INDEX IF NOT EXISTS idx_import_batches_status_created ON import_batches(status,created_at);
 CREATE INDEX IF NOT EXISTS idx_import_batches_creator ON import_batches(created_by,created_at);
 
