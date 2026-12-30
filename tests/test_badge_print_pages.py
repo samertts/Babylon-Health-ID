@@ -89,6 +89,7 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("URL.createObjectURL(fileBlob)", source)
         self.assertIn("نسخة مستقلة محفوظة على جهازك", source)
         self.assertIn("badgeFilename", source)
+        self.assertIn("النسخة المنزلة تتضمن بيانات الموظف وصورته", source)
 
     def test_print_action_supports_device_print_and_save_as_pdf(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
