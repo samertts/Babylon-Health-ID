@@ -641,7 +641,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/imports/preview"&&method==="POST") {
     const data=await bodyJson(req,1024*1024);
-    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>1000)
+    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>500)
       return json({error:"invalid_import_preview_payload"},400);
     if(data.type==="employees"&&!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     if(data.type==="org_units"&&!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
@@ -871,10 +871,13 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields_or_phone"},400);
     try {
+      const current=await env.DB.prepare("SELECT id,org_unit_id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
+      if(!current)return json({error:"employee_not_found"},404);
+      if((data.org_unit_id||null)!==(current.org_unit_id||null))return json({error:"employee_unit_change_requires_move_endpoint"},409);
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),phone,employeeEdit[1]),
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1]),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'employee_updated','employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)")
           .bind(crypto.randomUUID(),user.id,employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1],employeeNo)
@@ -1191,6 +1194,52 @@ async function route(req,env) {
       return json({error:"org_unit_creation_temporarily_unavailable"},503);
     }
     return json({created:true,id},201);
+  }
+  const orgUnitRoute=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)$/i);
+  if(orgUnitRoute&&method==="PUT") {
+    if(!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
+    const data=await bodyJson(req),name=String(data?.name||"").trim();
+    if(name.length<2||name.length>120)return json({error:"invalid_org_unit"},400);
+    const current=await env.DB.prepare("SELECT id,parent_id,kind,active FROM org_units WHERE id=?").bind(orgUnitRoute[1]).first();
+    if(!current||!current.active)return json({error:"org_unit_not_found"},404);
+    const parentId=data.parent_id||null;
+    if(current.kind==="sector"&&parentId)return json({error:"sector_cannot_have_parent"},400);
+    if(current.kind!=="sector"&&!parentId)return json({error:"parent_required_for_this_unit_type"},400);
+    if(parentId) {
+      const parent=await env.DB.prepare("SELECT id,kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
+      if(!parent)return json({error:"parent_unit_not_found"},404);
+      const allowed={division:["sector"],center:["division"],unit:["center"]};
+      if(!allowed[current.kind]?.includes(parent.kind))return json({error:"invalid_parent_unit_type"},400);
+      const cycle=await env.DB.prepare("WITH RECURSIVE descendants(id) AS (SELECT id FROM org_units WHERE parent_id=? UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 AS found FROM descendants WHERE id=? LIMIT 1").bind(current.id,parentId).first();
+      if(cycle)return json({error:"org_unit_cycle_not_allowed"},409);
+    }
+    try {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE org_units SET name=?,parent_id=? WHERE id=?").bind(name,parentId,current.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_updated","org_unit",current.id,JSON.stringify({name,parent_id:parentId}))
+      ]);
+    } catch(error) {
+      if(/unique|constraint|foreign key/i.test(String(error?.message||"")))return json({error:"org_unit_conflict_or_invalid_parent"},409);
+      console.error("org_unit_update_failed",error?.name||"Error");
+      return json({error:"org_unit_update_temporarily_unavailable"},503);
+    }
+    return json({updated:true});
+  }
+  const deactivateOrg=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)\/deactivate$/i);
+  if(deactivateOrg&&method==="POST") {
+    if(!await hasPermission(env,user,"org.write"))return json({error:"forbidden"},403);
+    const id=deactivateOrg[1];
+    const unit=await env.DB.prepare("SELECT id,active FROM org_units WHERE id=?").bind(id).first();
+    if(!unit||!unit.active)return json({error:"org_unit_not_found"},404);
+    const child=await env.DB.prepare("SELECT id FROM org_units WHERE parent_id=? AND active=1 LIMIT 1").bind(id).first();
+    if(child)return json({error:"active_child_units_exist"},409);
+    const employee=await env.DB.prepare("SELECT id FROM employees WHERE org_unit_id=? AND active=1 LIMIT 1").bind(id).first();
+    if(employee)return json({error:"active_employees_assigned"},409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE org_units SET active=0 WHERE id=? AND active=1").bind(id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_deactivated","org_unit",id,"{}")
+    ]);
+    return json({deactivated:true});
   }
   if(path==="/api/public/logo"&&method==="GET") {
     const setting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
