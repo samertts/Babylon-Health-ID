@@ -314,6 +314,8 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
+    if(!await rateLimit(env,req,"badge_request",20)) return json({error:"too_many_requests"},429);
     const requestLength=Number(req.headers.get("Content-Length")||0);
     if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
