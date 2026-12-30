@@ -16,6 +16,7 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("/vendor/qrcode.min.js", source)
         self.assertIn("باج تعريفي", source)
         self.assertIn("صالح لغاية", source)
+        self.assertIn('if(!row.badge_number) return json({error:"badge_number_not_assigned"},409)', source)
         self.assertIn("const unitLabels={sector:", source)
         self.assertIn('division:"الشعبة"', source)
         self.assertIn('center:"المركز الصحي"', source)
