@@ -1281,11 +1281,13 @@ async function route(req,env) {
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
-    if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
+    const canReadAll=await hasPermission(env,user,"designs.read");
+    const canPrint=await hasPermission(env,user,"requests.print");
+    if(!canReadAll&&!canPrint) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const col=designFile[2]==="front"?"front_key":"back_key";
-    const row=await env.DB.prepare("SELECT "+col+" AS object_key FROM badge_designs WHERE id=?").bind(designFile[1]).first();
-    if(!row) return json({error:"not_found"},404);
+    const row=await env.DB.prepare("SELECT "+col+" AS object_key,approved FROM badge_designs WHERE id=?").bind(designFile[1]).first();
+    if(!row||(!canReadAll&&!row.approved)) return json({error:"not_found"},404);
     const response=await getPrivateFileResponse(env,row.object_key);
     if(!response) return json({error:"file_not_found"},404);
     return response;
