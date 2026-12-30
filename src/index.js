@@ -588,7 +588,7 @@ async function route(req,env) {
       if(descendant) return json({error:"org_unit_cycle_not_allowed"},409);
     }
     await env.DB.batch([
-      env.DB.prepare("UPDATE org_units SET name=?,parent_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(data.name).trim(),parentId,current.id),
+      env.DB.prepare("UPDATE org_units SET name=?,parent_id=? WHERE id=?").bind(String(data.name).trim(),parentId,current.id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_updated","org_unit",current.id,JSON.stringify({name:String(data.name).trim(),parent_id:parentId}))
     ]);
     return json({updated:true});
@@ -604,7 +604,7 @@ async function route(req,env) {
     const assigned=await env.DB.prepare("SELECT id FROM employees WHERE org_unit_id=? AND active=1 LIMIT 1").bind(id).first();
     if(assigned) return json({error:"active_employees_assigned"},409);
     await env.DB.batch([
-      env.DB.prepare("UPDATE org_units SET active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=1").bind(id),
+      env.DB.prepare("UPDATE org_units SET active=0 WHERE id=? AND active=1").bind(id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_deactivated","org_unit",id,"{}")
     ]);
     return json({deactivated:true});
