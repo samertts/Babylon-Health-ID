@@ -1,0 +1,36 @@
+from pathlib import Path
+import json
+import unittest
+
+
+class PwaPrivacyContractTests(unittest.TestCase):
+    def test_manifest_is_valid_and_installable(self):
+        manifest = json.loads(
+            Path("public/manifest.webmanifest").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["start_url"], "/")
+        self.assertEqual(manifest["scope"], "/")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertIn("ar", manifest["lang"])
+
+    def test_service_worker_never_caches_api_requests(self):
+        worker = Path("public/sw.js").read_text(encoding="utf-8")
+        self.assertIn('url.pathname.startsWith("/api/")', worker)
+        self.assertIn("request.method !== \"GET\"", worker)
+        self.assertIn('caches.match("/offline.html")', worker)
+        self.assertIn('"/offline.html"', worker)
+
+    def test_offline_fallback_warns_against_local_personal_data_storage(self):
+        offline = Path("public/offline.html").read_text(encoding="utf-8")
+        self.assertIn("لا تُحفظ الأرقام الوطنية أو الصور أو الطلبات محلياً", offline)
+        self.assertIn("يلزم الاتصال بالإنترنت", offline)
+
+    def test_app_registers_service_worker_only_over_secure_origins(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        self.assertIn('navigator.serviceWorker.register("/sw.js"', app)
+        self.assertIn('location.protocol === "https:"', app)
+        self.assertIn('location.hostname === "localhost"', app)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
