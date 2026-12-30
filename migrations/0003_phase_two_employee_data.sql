@@ -51,4 +51,4 @@ CREATE INDEX IF NOT EXISTS idx_employee_unit_history_current ON employee_unit_hi
 
 INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by)
 SELECT lower(hex(randomblob(16))),id,org_unit_id,created_at,'ترحيل أولي من السجل الحالي',NULL
-FROM employees WHERE org_unit_id IS NOT NULL;
+FROM employees;
