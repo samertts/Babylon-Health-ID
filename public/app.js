@@ -12,6 +12,37 @@ function loadScript(src,globalName){
  scriptLoads.set(src,promise);return promise;
 }
 
+
+function adminDialog({title,message,mode="confirm",defaultValue="",options=[]}){
+ return new Promise(resolve=>{
+  const dialog=document.createElement("dialog");
+  dialog.setAttribute("aria-labelledby","adminDialogTitle");
+  dialog.style.cssText="width:min(92vw,460px);max-width:460px;border:1px solid #d8dee8;border-radius:14px;padding:0;box-shadow:0 18px 55px #0003;color:#172033";
+  const form=document.createElement("form");form.method="dialog";form.style.cssText="padding:22px;display:grid;gap:14px";
+  const heading=document.createElement("h2");heading.id="adminDialogTitle";heading.textContent=title;heading.style.cssText="font-size:1.2rem;margin:0";
+  const description=document.createElement("p");description.textContent=message;description.style.cssText="margin:0;line-height:1.7;color:#475569";
+  form.append(heading,description);
+  let field=null;
+  if(mode==="text"||mode==="choice"){
+   field=mode==="text"?document.createElement("textarea"):document.createElement("select");
+   field.setAttribute("aria-label",title);field.style.cssText="width:100%;box-sizing:border-box;padding:11px;border:1px solid #94a3b8;border-radius:8px;font:inherit";
+   if(mode==="text"){field.rows=3;field.maxLength=500;field.required=true;field.minLength=3;field.value=defaultValue;field.placeholder="اكتب السبب (3 أحرف على الأقل)";}
+   else for(const item of options){const option=document.createElement("option");option.value=item.value;option.textContent=item.label;field.append(option);}
+   form.append(field);
+  }
+  const actions=document.createElement("div");actions.style.cssText="display:flex;gap:10px;justify-content:flex-start;flex-wrap:wrap";
+  const cancel=document.createElement("button");cancel.type="button";cancel.textContent="إلغاء";cancel.className="secondary";
+  const submit=document.createElement("button");submit.type="submit";submit.textContent=mode==="confirm"?"تأكيد":"متابعة";
+  cancel.addEventListener("click",()=>dialog.close("cancel"));
+  actions.append(cancel,submit);form.append(actions);dialog.append(form);document.body.append(dialog);
+  const finish=value=>{dialog.remove();resolve(value);};
+  dialog.addEventListener("close",()=>finish(dialog.returnValue==="submit"?(mode==="confirm"?true:field?.value??null):null),{once:true});
+  form.addEventListener("submit",event=>{event.preventDefault();if(field&&!field.reportValidity())return;dialog.close("submit");});
+  dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close("cancel");});
+  dialog.showModal();(field||submit).focus();
+ });
+}
+
 const msg=(s,ok=false)=>{const e=$("#message");e.textContent=s;e.className=ok?"ok":"error";};
 function refreshOfficialLogo(){
  const logo=$("#officialLogo"),fallback=$("#logoFallback");
@@ -367,7 +398,7 @@ function renderOrgRows(){
   refreshOrgParentOptions();$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;
  });
  $("#orgRows").querySelectorAll("[data-org-disable]").forEach(b=>b.onclick=async()=>{
-  if(!confirm("إيقاف الوحدة؟ يجب معالجة الوحدات التابعة والموظفين أولاً."))return;
+  if(!await adminDialog({title:"إيقاف الوحدة",message:"يجب معالجة الوحدات التابعة والموظفين أولاً."}))return;
   b.disabled=true;
   try{await api("/api/admin/org-units/"+encodeURIComponent(b.dataset.orgDisable)+"/deactivate",{method:"POST"});msg("تم إيقاف الوحدة.",true);await loadUnits();await loadAudit();}
   catch(e){msg(e.message==="active_child_units_exist"?"توجد وحدات تابعة فعالة.":e.message==="active_employees_assigned"?"توجد سجلات موظفين فعالة مرتبطة بهذه الوحدة.":e.message);}
@@ -402,7 +433,7 @@ async function loadEmployees(){try{
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
-  if(!confirm(b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"))return;
+  if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
   try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
   catch(e){msg(e.message);}
  });
@@ -433,7 +464,7 @@ $("#saveEmployeeMove").onclick=async()=>{
 $("#cancelEmployeeMove").onclick=()=>{$("#employeeMovePanel").hidden=true;};
 $("#closeEmployeeHistory").onclick=()=>{$("#employeeHistoryPanel").hidden=true;};
 async function cancelImportBatch(id){
- if(!confirm("إلغاء دفعة الاستيراد؟ لن تُضاف سجلاتها إلى النظام."))return;
+ if(!await adminDialog({title:"إلغاء دفعة الاستيراد",message:"لن تُضاف سجلات هذه الدفعة إلى النظام."}))return;
  try{
   await api("/api/hr/imports/"+encodeURIComponent(id)+"/cancel",{method:"POST"});
   if(id===activeEmployeeImportId){
@@ -834,21 +865,21 @@ async function loadRequests(){try{
  }).join("");
  $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+encodeURIComponent(b.dataset.photo)+"/photo","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+encodeURIComponent(b.dataset.card)+"/card","_blank","noopener"));
- $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>{if(confirm("هل راجعت بيانات الموظف والصورة وتوافق على إصدار الباج؟"))review(b.dataset.approve,"approved");});
- $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>{const note=prompt("اكتب سبب رفض الطلب (إلزامي):");if(note&&note.trim())review(b.dataset.reject,"rejected",note.trim());});
+ $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=async()=>{if(await adminDialog({title:"اعتماد طلب الباج",message:"هل راجعت بيانات الموظف والصورة وتوافق على إصدار الباج؟"}))await review(b.dataset.approve,"approved");});
+ $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=async()=>{const note=await adminDialog({title:"سبب رفض الطلب",message:"سبب الرفض إلزامي وسيُحفظ ضمن سجل المراجعة.",mode:"text"});if(note)await review(b.dataset.reject,"rejected",note.trim());});
  $("#requestRows").querySelectorAll("[data-replace]").forEach(b=>b.onclick=async()=>{
-  const reason=prompt("اكتب سبب استبدال الباج التالف أو المفقود (إلزامي):");
-  if(!reason||reason.trim().length<3)return;
-  if(!confirm("سيُنشأ طلب استبدال بانتظار الاعتماد، وسيبقى الباج القديم غير صالح. هل تريد المتابعة؟"))return;
+  const reason=await adminDialog({title:"سبب استبدال الباج",message:"اكتب سبباً واضحاً لاستبدال الباج التالف أو المفقود.",mode:"text"});
+  if(!reason)return;
+  if(!await adminDialog({title:"تأكيد طلب الاستبدال",message:"سيُنشأ طلب استبدال بانتظار الاعتماد، وسيبقى الباج القديم غير صالح."}))return;
   try{
    await api("/api/admin/requests/"+encodeURIComponent(b.dataset.replace)+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
    msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
   }catch(e){const errors={employee_has_pending_request:"لدى الموظف طلب باج قيد المراجعة بالفعل.",replacement_request_already_exists:"يوجد طلب استبدال قيد المراجعة أو معتمد لهذا الباج."};msg(errors[e.message]||e.message);}
  });
  $("#requestRows").querySelectorAll("[data-condition]").forEach(b=>b.onclick=async()=>{
-  const choice=prompt("حدد حالة الباج بكتابة إحدى الكلمات التالية:\nactive = سليم\ndamaged = تالف\nlost = مفقود","active");
-  if(!["active","damaged","lost"].includes(choice))return;
-  const note=prompt("اكتب سبب تحديث الحالة (إلزامي):");if(!note||note.trim().length<3)return;
+  const choice=await adminDialog({title:"تحديث حالة الباج",message:"اختر الحالة الجديدة.",mode:"choice",options:[{value:"active",label:"سليم"},{value:"damaged",label:"تالف"},{value:"lost",label:"مفقود"}]});
+  if(!choice)return;
+  const note=await adminDialog({title:"سبب تحديث الحالة",message:"يجب تسجيل سبب واضح للعملية.",mode:"text"});if(!note)return;
   try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.condition)+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();}catch(e){msg(e.message);}
  });
  }catch(e){msg(e.message)}}
@@ -948,7 +979,7 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
  const id=$("#managedAccount").value;
  const account=managedUsers.find(x=>x.id===id);
  if(!account||!account.active)return;
- if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;
+ if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;
  try{
   await api("/api/admin/users/"+encodeURIComponent(id)+"/disable",{method:"POST"});
   $("#permissionFeedback").textContent="تم إيقاف الحساب.";
@@ -956,7 +987,7 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
   await loadPermissionManagement();await loadHrUsers();
  }catch(error){$("#permissionFeedback").textContent=error.message;$("#permissionFeedback").className="error";}
 });
-async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("إعادة تفعيل هذا الحساب؟ ستبقى صلاحياته الحالية كما هي."))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
+async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 
