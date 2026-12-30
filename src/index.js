@@ -834,9 +834,18 @@ async function route(req,env) {
         .bind(errorsTotal,warningsTotal,batchId));
       statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),user.id,isNew?"import_started":"import_chunk_uploaded","import_batch",batchId,JSON.stringify({type:data.type,rows:newRows,error_count:errorsTotal,warning_count:warningsTotal})));
-      await env.DB.batch(statements);
+      try{await env.DB.batch(statements);}
+      catch(error){
+        const message=String(error?.message||"");
+        if(message.includes("import_batch_not_preparing"))return json({error:"import_not_preparing"},409);
+        if(message.includes("import_batch_rows"))return json({error:"import_chunk_conflict"},409);
+        if(message.includes("import_batches"))return json({error:"import_batch_conflict"},409);
+        console.error("import_chunk_write_failed",error?.name||"Error");
+        return json({error:"import_chunk_temporarily_unavailable"},503);
+      }
     }else if(isNew){
-      await env.DB.batch(statements);
+      try{await env.DB.batch(statements);}
+      catch(error){console.error("import_batch_create_failed",error?.name||"Error");return json({error:"import_batch_temporarily_unavailable"},503);}
     }
     const progress=await env.DB.prepare("SELECT b.total_rows,b.error_count,b.warning_count,(SELECT COUNT(*) FROM import_batch_rows r WHERE r.batch_id=b.id) AS processed_rows FROM import_batches b WHERE b.id=?").bind(batchId).first();
     return json({batch_id:batchId,status:"preparing",total_rows:progress.total_rows,processed_rows:Number(progress.processed_rows||0),error_count:progress.error_count,warning_count:progress.warning_count},isNew?201:200);
