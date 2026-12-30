@@ -44,7 +44,10 @@ class BadgePrintAtomicityContractTests(unittest.TestCase):
         end = self.worker.index('const designFile=', start)
         route = self.worker[start:end]
         self.assertIn('row.badge_number', route)
-        self.assertIn('31/12/2027', route)
+        self.assertIn('expiryLabel', route)
+        self.assertIn('valid_until', route)
+        self.assertIn('badge_not_active', route)
+        self.assertIn('badge_expired', route)
         self.assertIn('باج تعريفي', route)
 
     def test_only_approved_requests_can_be_printed(self):
