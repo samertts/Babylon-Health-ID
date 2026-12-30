@@ -1078,11 +1078,6 @@ async function route(req,env) {
     if(!results[0]?.meta?.changes) return json({error:"hr_user_not_found"},404);
     return json({disabled:true});
   }
-  if(path==="/api/admin/users"&&method==="GET") {
-    if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
-    return json({users:rows.results});
-  }
   const enableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/enable$/i);
   if(enableUser&&method==="POST") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
