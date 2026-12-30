@@ -54,7 +54,16 @@ class InitialMigrationTests(unittest.TestCase):
             )
         }
         self.assertIn("badge_number", columns)
-        self.assertIn("idx_badge_requests_badge_number", indexes)
+        self.assertIn("valid_until", columns)
+        self.assertIn("badge_condition", columns)
+        self.assertIn("condition_note", columns)
+        self.assertIn("condition_updated_at", columns)
+        employee_columns = {
+            row["name"]
+            for row in self.db.execute("PRAGMA table_info(employees)")
+        }
+        self.assertIn("phone_number", employee_columns)
+        self.assertIn("idx_badge_requests_number", indexes)
 
     def test_only_one_system_admin_is_allowed(self):
         self.db.execute(
