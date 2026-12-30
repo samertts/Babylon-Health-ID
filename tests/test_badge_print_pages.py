@@ -21,6 +21,9 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn('center:"المركز الصحي"', source)
         self.assertIn('unit:"الوحدة"', source)
         self.assertIn("const validUntil=", source)
+        self.assertIn("const workplaceText=", source)
+        self.assertIn('filter(item=>item.kind!=="sector")', source)
+        self.assertIn('esc(workplaceText)', source)
 
     def test_printers_can_read_approved_design_assets_without_draft_access(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
