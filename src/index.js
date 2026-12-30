@@ -672,6 +672,44 @@ async function route(req,env) {
     }
     return json({updated:true,permissions});
   }
+  const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
+  if(userScopes&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
+    const data=await bodyJson(req);
+    if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
+    const scopes=[],seen=new Set();
+    for(const item of data.scopes) {
+      const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
+      if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
+      const [grant,unit]=await Promise.all([
+        env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
+        env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
+      ]);
+      if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
+      scopes.push({key,unitId});
+    }
+    try {
+      const statements=[
+        env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
+        ...scopes.map(scope=>env.DB.prepare("INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),target.id,scope.key,scope.unitId,user.id)),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_scopes_replaced","user",target.id,JSON.stringify({scope_count:scopes.length}))
+      ];
+      await env.DB.batch(statements);
+    } catch(error) {
+      console.error("[admin] scope_update_failed",error?.name||"Error");
+      return json({error:"scope_update_failed"},503);
+    }
+    return json({updated:true,scope_count:scopes.length});
+  }
+  if(userScopes&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT s.permission_key,s.org_unit_id,o.name AS org_unit,o.kind FROM user_permission_scopes s JOIN org_units o ON o.id=s.org_unit_id WHERE s.user_id=? ORDER BY s.permission_key,o.name").bind(userScopes[1]).all();
+    return json({scopes:rows.results||[]});
+  }
+
   const userUpdate=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)$/i);
   if(userUpdate&&method==="PUT") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
