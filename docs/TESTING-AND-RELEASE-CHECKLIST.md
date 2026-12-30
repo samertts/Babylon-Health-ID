@@ -14,7 +14,7 @@
 - Cloudflare Workers KV binding باسم `BABYLON_HEALTH_FILES`.
 - Worker secrets مستقلة: `BOOTSTRAP_SECRET` و`NATIONAL_ID_PEPPER`، كل منها عشوائي لا يقل عن 32 بايت. لا تستخدم القيمة نفسها للسرين ولا تضعهما في Git.
 - لا يتطلب النظام R2 أو خدمة تخزين مدفوعة.
-- OCR وقراءة Excel يعملان من المتصفح؛ ملفات المكتبات الخارجية محملة من CDN حالياً، لذلك يلزم اتصال بالإنترنت لتحميلها أول مرة. لم يُعتمد OCR كإثبات هوية.
+- QR Code للطباعة يستخدم مكتبة محلية ضمن `public/vendor/` ويعمل دون CDN. OCR وقراءة Excel يعملان من المتصفح؛ بعض مكتباتهما الخارجية محملة من CDN حالياً، لذلك يلزم اتصال بالإنترنت لتحميلها أول مرة. لم يُعتمد OCR كإثبات هوية.
 
 ## 3. ترتيب تهيئة قاعدة البيانات
 
@@ -28,7 +28,7 @@
    - `0004_push_subscriptions.sql`
    - `0005_fcm_registration_tokens.sql`
    - `0006_badge_replacement_workflow.sql`
-   - `0007_replacement_approval_semantics.sql`
+   - `0007_replacement_approval_semantics.sql`\n   - `0008_badge_integrity_guards.sql`
 5. تحقق من وجود أعمدة `employees.phone_number` و`badge_requests.badge_number` و`valid_until` و`badge_condition`.
 6. تحقق من وجود فهرس uniqueness لرقم الباج.
 
@@ -80,7 +80,7 @@
 
 ## 7. حدود معروفة يجب إغلاقها قبل الإنتاج
 
-- لا يوجد نشر Cloudflare مؤكد من هذه الخطة؛ يلزم ربط الحساب والتحقق من D1 وKV وsecrets.
+- نجاح GitHub Actions وWrangler dry-run لا يثبت نشر أحدث commit. يوجد سجل سابق لنشر Preview على commit أقدم، لكن نشر commit الحالي والتحقق الحي من D1 وKV وsecrets ما زال مطلوباً.
 - لا يوجد اختبار E2E حي على حساب Cloudflare حتى الآن.
 - أضيف مسار طلب استبدال للباج التالف أو المفقود مع ربط الطلب الجديد بالقديم وقيد يمنع تكرار الاستبدال؛ يجب اختباره في بيئة Preview بعد تطبيق migration 0006 قبل اعتماده تشغيلياً.
 - لم يُنفذ إجراء نسخ احتياطي واستعادة D1 وKV داخل التطبيق؛ لا تضف زر Restore قبل تصميم صلاحياته واختباره على نسخة منفصلة.
