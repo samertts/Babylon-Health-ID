@@ -84,6 +84,7 @@ Synthetic D1 checks passed:
 - Duplicate pending badge request was rejected by the unique pending-request index.
 - Deactivating a unit assigned to an active employee was rejected by `trg_org_units_update_parent`.
 - A second pending badge request after approval of an active badge was rejected by `trg_badge_request_no_existing_active_badge`.
+- A synthetic approved badge transitioned to `printed` with one audit row; replaying the same print transition made no additional change and created no duplicate audit row. The synthetic employee, badge request, and audit row were removed afterward.
 - All synthetic records were removed; final application-table counts are zero.
 
 The Preview Worker was deployed with the matching Worker source and all ten public asset files. It has isolated D1/KV bindings, independent random Preview secrets, and Workers Logs/Traces enabled. Cloudflare's resource diagram confirms the deployment and the Preview bindings.
