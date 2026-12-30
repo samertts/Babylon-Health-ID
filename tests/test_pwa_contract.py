@@ -25,6 +25,16 @@ class PwaPrivacyContractTests(unittest.TestCase):
         self.assertIn("لا تُحفظ الأرقام الوطنية أو الصور أو الطلبات محلياً", offline)
         self.assertIn("يلزم الاتصال بالإنترنت", offline)
 
+    def test_portrait_preview_uses_canvas_not_raw_blob_urls(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        html = Path("public/index.html").read_text(encoding="utf-8")
+        self.assertIn("async function drawPortraitPreview(source)", app)
+        self.assertIn("ctx.drawImage(image", app)
+        self.assertNotIn("URL.createObjectURL(f)", app)
+        self.assertNotIn("URL.createObjectURL(b)", app)
+        self.assertIn('<canvas id="portraitPreview"', html)
+        self.assertIn('accept="image/jpeg,image/png,image/webp"', html)
+
     def test_api_ids_are_escaped_before_html_insertion(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
         for attribute in (
