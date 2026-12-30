@@ -521,35 +521,8 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/employees/bulk"&&method==="POST") {
-    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
-    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
-    const data=await bodyJson(req,256*1024);
-    if(!data||!Array.isArray(data.employees)||data.employees.length<1||data.employees.length>10) return json({error:"bulk_employee_count_must_be_1_to_10"},400);
-    const seenNumbers=new Set(),seenNational=new Set(),prepared=[];
-    for(const item of data.employees) {
-      if(!item||typeof item!=="object"||Array.isArray(item)) return json({error:"invalid_employee_row"},400);
-      const employeeNo=String(item.employee_number||"").trim(),fullName=String(item.full_name||"").trim(),national=normalizeNationalId(item.national_id);
-      if(employeeNo.length<2||employeeNo.length>40||fullName.length<5||fullName.length>160||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
-      const noKey=employeeNo.toLowerCase(),nationalHash=await hmac(national,env.NATIONAL_ID_PEPPER);
-      if(seenNumbers.has(noKey)||seenNational.has(nationalHash)) return json({error:"duplicate_employee_inside_import"},409);
-      seenNumbers.add(noKey);seenNational.add(nationalHash);
-      prepared.push({id:crypto.randomUUID(),employeeNo,fullName,nationalHash,jobTitle:String(item.job_title||"").trim().slice(0,160)});
-    }
-    const statements=[];
-    for(const e of prepared) {
-      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,job_title) VALUES(?,?,?,?,?,?)")
-        .bind(e.id,e.employeeNo,e.fullName,normalizeName(e.fullName),e.nationalHash,e.jobTitle));
-      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),user.id,"employee_created","employee",e.id,JSON.stringify({employee_number:e.employeeNo,source:"bulk_import"})));
-    }
-    try {
-      await env.DB.batch(statements);
-    } catch(e) {
-      console.error("[hr] bulk_employee_transaction_failed",e?.name||"Error");
-      if(/unique|constraint|foreign key/i.test(String(e?.message||""))) return json({error:"bulk_import_conflict_no_rows_committed"},409);
-      return json({error:"bulk_import_failed_no_rows_committed"},503);
-    }
-    return json({created:prepared.length,atomic:true},201);
+    if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
+    return json({error:"staged_import_required"},409);
   }
 
   if(path==="/api/hr/employees"&&method==="GET") {
@@ -765,32 +738,8 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
   if(path==="/api/admin/org-units/import"&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const data=await bodyJson(req),rows=data?.units;
-    if(!Array.isArray(rows)||rows.length<1||rows.length>10) return json({error:"org_import_batch_must_contain_1_to_10_rows"},400);
-    const ids=new Map(),seen=new Set(),statements=[];
-    const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
-    for(let i=0;i<rows.length;i++){
-      const row=rows[i],name=String(row?.name||"").trim(),kind=String(row?.kind||""),ref=String(row?.ref||"").trim();
-      if(name.length<2||name.length>120||!allowed[kind]||!ref||ref.length>64||seen.has(ref)) return json({error:"invalid_or_duplicate_org_import_row",row:i+1},400);
-      seen.add(ref);
-      const parentId=row.parent_ref?ids.get(String(row.parent_ref)):row.parent_id||null;
-      if(kind==="sector"&&parentId) return json({error:"sector_cannot_have_parent",row:i+1},400);
-      if(kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type",row:i+1},400);
-      if(parentId){
-        let parentKind;
-        if(row.parent_ref){const parentIndex=rows.findIndex(x=>String(x.ref)===String(row.parent_ref));const p=parentIndex>=0&&parentIndex<i&&ids.has(String(row.parent_ref))?rows[parentIndex]:null;parentKind=p?.kind;}
-        else {const p=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();parentKind=p?.kind;}
-        if(!parentKind||!allowed[kind].includes(parentKind)) return json({error:"invalid_or_missing_parent",row:i+1},400);
-      }
-      const duplicate=await env.DB.prepare("SELECT id FROM org_units WHERE active=1 AND kind=? AND lower(name)=lower(?) LIMIT 1").bind(kind,name).first();
-      if(duplicate) return json({error:"duplicate_active_org_unit",row:i+1},409);
-      const id=crypto.randomUUID();ids.set(ref,id);
-      statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,kind,name));
-      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_imported","org_unit",id,JSON.stringify({kind,name,source:"admin_excel_import"})));
-    }
-    await env.DB.batch(statements);
-    return json({imported:rows.length,ids:Object.fromEntries(ids)});
+    if(!requireRole(user,["system_admin"]))return json({error:"forbidden"},403);
+    return json({error:"staged_import_required"},409);
   }
   const orgUnitRoute=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)$/i);
   if(orgUnitRoute&&method==="PUT") {
