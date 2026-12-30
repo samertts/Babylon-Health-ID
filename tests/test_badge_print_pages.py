@@ -22,6 +22,13 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn('unit:"الوحدة"', source)
         self.assertIn("const validUntil=", source)
 
+    def test_printers_can_read_approved_design_assets_without_draft_access(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('const canReadAll=await hasPermission(env,user,"designs.read")', source)
+        self.assertIn('const canPrint=await hasPermission(env,user,"requests.print")', source)
+        self.assertIn("if(!canReadAll&&!canPrint)", source)
+        self.assertIn("if(!row||(!canReadAll&&!row.approved))", source)
+
     def test_qr_payload_contains_badge_status_url_only(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn('verifyUrl.searchParams.set("number",row.badge_number)', source)
