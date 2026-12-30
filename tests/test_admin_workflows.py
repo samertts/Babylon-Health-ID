@@ -36,6 +36,15 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
     def test_verification_token_is_consumed_only_after_request_creation(self):
         self.assertIn('employee_id IN (SELECT employee_id FROM badge_requests WHERE id=?)', self.source)
 
+    def test_inactive_employees_cannot_be_approved_or_printed(self):
+        self.assertIn("AND employee_id IN (SELECT id FROM employees WHERE active=1)", self.source)
+        self.assertIn('if(!existing.active) return json({error:"employee_inactive"},409);', self.source)
+        self.assertIn('if(!row.employee_active) return json({error:"employee_inactive"},409);', self.source)
+
+    def test_review_and_print_audits_are_written_only_for_state_transitions(self):
+        self.assertGreaterEqual(self.source.count("WHERE changes()>0"), 2)
+        self.assertIn("NOT EXISTS(SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)", self.source)
+
     def test_org_parent_selector_is_filtered_by_unit_kind(self):
         self.assertIn('parentKinds={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]}', self.app)
         self.assertIn('$("#parentUnit").required=kind!=="sector"', self.app)
