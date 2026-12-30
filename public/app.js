@@ -169,6 +169,8 @@ $("#applyExcelImport").onclick=async()=>{
   msg("اكتمل الاستيراد الذرّي: أضيف "+done+" موظفاً في معاملة واحدة. لم تُحفظ أي سجلات عند فشل العملية.",true);
   await loadEmployees();
   excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";
+ }catch(error){
+  msg("فشل الاستيراد الذرّي؛ لم تُحفظ سجلات من هذه الدفعة. السبب: "+error.message);
  }finally{btn.disabled=false;}
 };
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
