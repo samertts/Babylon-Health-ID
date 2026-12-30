@@ -641,7 +641,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/imports/preview"&&method==="POST") {
     const data=await bodyJson(req,1024*1024);
-    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>500)
+    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>1000)
       return json({error:"invalid_import_preview_payload"},400);
     if(data.type==="employees"&&!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     if(data.type==="org_units"&&!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
