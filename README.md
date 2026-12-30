@@ -35,7 +35,8 @@ KV مخزن موزع ذو اتساق نهائي وليس مخزناً معامل
 
 ## الملفات المهمة
 - `src/index.js`: Worker API والتخزين عبر KV.
-- `public/index.html` و`public/app.js`: الواجهة والكاميرا وOCR.
+- `public/index.html` و`public/app.js`: الواجهة والكاميرا وOCR والتنقل بين صفحات لوحة الإدارة داخل النافذة نفسها.
+- محرك الطباعة يخصص مساحة علوية 10 ملم لثقب الحمال، ويعرض QR خلفياً بمقاس 25×25 ملم يشير إلى خدمة التحقق العامة من حالة الباج فقط؛ لا يتضمن QR الاسم أو الرقم الوطني أو الهاتف. توليد الرمز يعتمد على نسخة محلية مرخصة MIT من QRCode.js ضمن `public/vendor/`، ولذلك لا يحتاج اتصالاً خارجياً لتوليد QR أثناء الطباعة.
 - `public/manifest.webmanifest` و`public/sw.js` و`public/push.js`: تثبيت PWA وإشعارات FCM للموظف دون تطبيق منفصل.
 - `docs/PUSH-NOTIFICATIONS-SETUP.md`: إعداد Firebase وCloudflare وإضافة أسرار الإشعارات.
 - `migrations/0001_initial.sql` إلى `migrations/0008_badge_integrity_guards.sql`: مخطط D1 وترحيلات سلامة إصدار الباجات.
