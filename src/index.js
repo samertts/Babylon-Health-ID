@@ -455,6 +455,17 @@ async function route(req,env) {
     ]);
     return json({disabled:true});
   }
+  const enableUser=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/enable$/i);
+  if(enableUser&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]).first();
+    if(!target) return json({error:"inactive_hr_user_not_found"},404);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_enabled","user",enableUser[1],"{}")
+    ]);
+    return json({enabled:true});
+  }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
