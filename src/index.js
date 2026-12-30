@@ -690,19 +690,34 @@ async function route(req,env) {
         });
       }
 
-      const units=await env.DB.prepare("SELECT id,parent_id,name FROM org_units WHERE active=1").all();
-      const unitRows=units.results||[],byUnitId=new Map(unitRows.map(unit=>[unit.id,unit]));
-      const activeUnitIds=new Set(unitRows.map(unit=>unit.id)),unitPathIds=new Map();
-      for(const unit of unitRows){
-        const parts=[];let current=unit,depth=0;
-        while(current&&depth++<5){parts.unshift(current.name);current=byUnitId.get(current.parent_id);}
-        const pathKey=normalizeName(parts.join(" "));
-        if(unitPathIds.has(pathKey))unitPathIds.set(pathKey,null);else unitPathIds.set(pathKey,unit.id);
+      const activeUnitIds=new Set(),explicitUnitIds=[...new Set(employeeInputs.map(x=>x.unitId).filter(Boolean))];
+      if(explicitUnitIds.length){
+        const active=await env.DB.prepare("SELECT id FROM org_units WHERE active=1 AND id IN ("+explicitUnitIds.map(()=>"?").join(",")+")").bind(...explicitUnitIds).all();
+        for(const unit of active.results||[])activeUnitIds.add(unit.id);
       }
-      for(const input of employeeInputs){
-        if(!input.unitId&&input.unitPath){
+      const pathInputs=employeeInputs.filter(x=>!x.unitId&&x.unitPath);
+      if(pathInputs.length){
+        const lastNames=[...new Set(pathInputs.map(x=>x.unitPath.split("/").pop().trim()).filter(Boolean))];
+        const paths=await env.DB.prepare(
+          "WITH RECURSIVE chain(leaf_id,id,parent_id,name,depth) AS ("+
+          "SELECT o.id,o.id,o.parent_id,o.name,0 FROM org_units o WHERE o.active=1 AND trim(o.name) IN ("+lastNames.map(()=>"?").join(",")+") "+
+          "UNION ALL SELECT c.leaf_id,p.id,p.parent_id,p.name,c.depth+1 FROM org_units p JOIN chain c ON p.id=c.parent_id WHERE p.active=1 AND c.depth<4) "+
+          "SELECT leaf_id,name,depth FROM chain"
+        ).bind(...lastNames).all();
+        const byLeaf=new Map();
+        for(const item of paths.results||[]){
+          if(!byLeaf.has(item.leaf_id))byLeaf.set(item.leaf_id,[]);
+          byLeaf.get(item.leaf_id).push({name:item.name,depth:Number(item.depth)});
+        }
+        const unitPathIds=new Map();
+        for(const [leaf,parts] of byLeaf){
+          parts.sort((a,b)=>b.depth-a.depth);
+          const pathKey=normalizeName(parts.map(x=>x.name).join(" "));
+          if(unitPathIds.has(pathKey))unitPathIds.set(pathKey,null);else unitPathIds.set(pathKey,leaf);
+        }
+        for(const input of pathInputs){
           const resolved=unitPathIds.get(normalizeName(input.unitPath));
-          if(resolved)input.unitId=resolved;else input.unitPathInvalid=true;
+          if(resolved){input.unitId=resolved;activeUnitIds.add(resolved);}else input.unitPathInvalid=true;
         }
       }
 
