@@ -356,6 +356,38 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  if(path==="/api/hr/employees/bulk"&&method==="POST") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
+    const data=await bodyJson(req,1024*1024);
+    if(!data||!Array.isArray(data.employees)||data.employees.length<1||data.employees.length>200) return json({error:"bulk_employee_count_must_be_1_to_200"},400);
+    const seenNumbers=new Set(),seenNational=new Set(),prepared=[];
+    for(const item of data.employees) {
+      if(!item||typeof item!=="object"||Array.isArray(item)) return json({error:"invalid_employee_row"},400);
+      const employeeNo=String(item.employee_number||"").trim(),fullName=String(item.full_name||"").trim(),national=normalizeNationalId(item.national_id);
+      if(employeeNo.length<2||employeeNo.length>40||fullName.length<5||fullName.length>160||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
+      const noKey=employeeNo.toLowerCase(),nationalHash=await hmac(national,env.NATIONAL_ID_PEPPER);
+      if(seenNumbers.has(noKey)||seenNational.has(nationalHash)) return json({error:"duplicate_employee_inside_import"},409);
+      seenNumbers.add(noKey);seenNational.add(nationalHash);
+      prepared.push({id:crypto.randomUUID(),employeeNo,fullName,nationalHash,jobTitle:String(item.job_title||"").trim().slice(0,160)});
+    }
+    const statements=[];
+    for(const e of prepared) {
+      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,job_title) VALUES(?,?,?,?,?,?)")
+        .bind(e.id,e.employeeNo,e.fullName,normalizeName(e.fullName),e.nationalHash,e.jobTitle));
+      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"employee_created","employee",e.id,JSON.stringify({employee_number:e.employeeNo,source:"bulk_import"})));
+    }
+    try {
+      await env.DB.batch(statements);
+    } catch(e) {
+      console.error("[hr] bulk_employee_transaction_failed",e?.name||"Error");
+      if(/unique|constraint|foreign key/i.test(String(e?.message||""))) return json({error:"bulk_import_conflict_no_rows_committed"},409);
+      return json({error:"bulk_import_failed_no_rows_committed"},503);
+    }
+    return json({created:prepared.length,atomic:true},201);
+  }
+
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
