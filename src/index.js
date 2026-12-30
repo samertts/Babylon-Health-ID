@@ -433,7 +433,7 @@ async function route(req,env) {
       .bind(user.role,user.id).all();
     return json({imports:rows.results});
   }
-  const importDetail=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)$/i);
+  const importDetail=path.match(/^\/api\\/hr\\/imports\\/([0-9a-f-]+)$/i);
   if(importDetail&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=? AND (?='system_admin' OR created_by=?)").bind(importDetail[1],user.role,user.id).first();
@@ -441,7 +441,7 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT row_number,payload_json,errors_json,warnings_json FROM import_batch_rows WHERE batch_id=? ORDER BY row_number").bind(batch.id).all();
     return json({batch,rows:rows.results.map(r=>{const p=JSON.parse(r.payload_json);delete p.national_id_hash;return {row_number:r.row_number,payload:p,errors:JSON.parse(r.errors_json),warnings:JSON.parse(r.warnings_json)};})});
   }
-  const importCancel=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/cancel$/i);
+  const importCancel=path.match(/^\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/cancel$/i);
   if(importCancel&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT id,created_by,status FROM import_batches WHERE id=?").bind(importCancel[1]).first();
@@ -454,7 +454,7 @@ async function route(req,env) {
     ]);
     return json({cancelled:true});
   }
-  const importApprove=path.match(/^\\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/approve$/i);
+  const importApprove=path.match(/^\/api\\/hr\\/imports\\/([0-9a-f-]+)\\/approve$/i);
   if(importApprove&&method==="POST") {
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importApprove[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
@@ -483,7 +483,7 @@ async function route(req,env) {
     return json({employees:rows.results,total:Number(total?.total||0)});
   }
 
-  const employeeMove=path.match(/^\\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/move$/i);
+  const employeeMove=path.match(/^\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/move$/i);
   if(employeeMove&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const data=await bodyJson(req),targetId=data?.org_unit_id?String(data.org_unit_id):null,reason=String(data?.reason||"").trim();
@@ -505,7 +505,7 @@ async function route(req,env) {
     await env.DB.batch(statements);
     return json({moved:true,from_org_unit_id:employee.org_unit_id,to_org_unit_id:targetId});
   }
-  const employeeHistory=path.match(/^\\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/history$/i);
+  const employeeHistory=path.match(/^\/api\\/hr\\/employees\\/([0-9a-f-]+)\\/history$/i);
   if(employeeHistory&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"]))return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? ORDER BY h.valid_from DESC").bind(employeeHistory[1]).all();
