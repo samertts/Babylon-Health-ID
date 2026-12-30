@@ -327,10 +327,11 @@ async function route(req,env) {
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
     await putPrivateFile(env,key,photo);
     const requestId=crypto.randomUUID();
+    const badgeNumber="BHI-"+new Date().getUTCFullYear()+"-"+crypto.randomUUID().replace(/-/g,"").slice(0,12).toUpperCase();
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,key,tokenHash,now),
+        env.DB.prepare("INSERT INTO badge_requests(id,badge_number,employee_id,portrait_key,design_id,status) SELECT ?,?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,badgeNumber,key,tokenHash,now),
         env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(tokenHash,now)
       ]);
       if(!results[0]?.meta?.changes) {
@@ -338,7 +339,7 @@ async function route(req,env) {
         return json({error:"verification_already_used_or_expired"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
-    return json({submitted:true,request_id:requestId,status:"pending"},201);
+    return json({submitted:true,request_id:requestId,badge_number:badgeNumber,status:"pending"},201);
   }
 
   if(path==="/api/hr/employees"&&method==="POST") {
@@ -521,13 +522,18 @@ async function route(req,env) {
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.status,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.approved=1 AND d.active=1 WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(!row.design_id) return json({error:"approved_design_required"},409);
+    const officialLogo=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
+    if(!officialLogo?.value) return json({error:"official_logo_required"},409);
+    const logoObject=await env.BABYLON_HEALTH_FILES?.get(officialLogo.value);
+    if(!logoObject) return json({error:"official_logo_file_missing"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
     const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
     const back=row.design_id?"/api/admin/designs/"+row.design_id+"/back":"";
-    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:54mm 86mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif}.sheet{width:54mm;height:86mm;page-break-after:always;position:relative;overflow:hidden;background:#fff;border:1px solid #ddd}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.content{position:relative;z-index:1;height:100%;padding:3mm;text-align:center;display:flex;flex-direction:column;align-items:center}.logo{width:16mm;height:16mm;object-fit:contain;margin-bottom:1mm}.portrait{width:25mm;height:30mm;object-fit:cover;border:1px solid #777;border-radius:2mm;margin:1mm}.name{font-weight:bold;font-size:11pt;margin-top:1mm}.meta{font-size:8pt;line-height:1.5}.backtext{margin:auto;font-size:12pt;font-weight:bold;color:#092e57}.no-print{padding:10px} @media print{.no-print{display:none}}</style><div class='no-print'><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted'>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script>document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='name'>"+esc(row.full_name)+"</div><div class='meta'>"+esc(row.job_title)+"<br>الرقم الوظيفي: "+esc(row.employee_number)+"<br>"+esc(row.org_unit)+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='content'><div class='backtext'>قطاع الهاشمية<br>دائرة صحة بابل<br>وزارة الصحة<br><br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div></div></section></html>";
+    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:54mm 86mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif}.sheet{width:54mm;height:86mm;page-break-after:always;position:relative;overflow:hidden;background:#fff;border:1px solid #ddd}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.content{position:relative;z-index:1;height:100%;padding:3mm;text-align:center;display:flex;flex-direction:column;align-items:center}.logo{width:16mm;height:16mm;object-fit:contain;margin-bottom:1mm}.portrait{width:25mm;height:30mm;object-fit:cover;border:1px solid #777;border-radius:2mm;margin:1mm}.name{font-weight:bold;font-size:11pt;margin-top:1mm}.meta{font-size:8pt;line-height:1.5}.backtext{margin:auto;font-size:12pt;font-weight:bold;color:#092e57}.no-print{padding:10px} @media print{.no-print{display:none}}</style><div class='no-print'><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted'>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script>document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل<br><b>باج تعريفي</b></div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='name'>"+esc(row.full_name)+"</div><div class='meta'>"+esc(row.job_title)+"<br>الرقم الوظيفي: "+esc(row.employee_number)+"<br>الشعبة / المركز الصحي / الوحدة: "+esc(row.org_unit)+"<br>رقم الباج: "+esc(row.badge_number)+"<br>صالح لغاية: 31/12/2027</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='content'><div class='backtext'>قطاع الهاشمية<br>دائرة صحة بابل<br>وزارة الصحة<br><br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div></div></section></html>";
     return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"}});
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
