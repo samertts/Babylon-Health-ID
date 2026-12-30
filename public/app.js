@@ -419,11 +419,11 @@ let stagedExcelRows=[];
 function normalizeDigits(value){return String(value??"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
 function readExcelField(row,keys){const entries=Object.entries(row);for(const key of keys){const hit=entries.find(([k])=>String(k).trim().toLowerCase()===key.toLowerCase());if(hit&&String(hit[1]).trim()!=="")return String(hit[1]).trim();}return "";}
 function renderExcelPreview(){
- const valid=stagedExcelRows.filter(x=>x.valid).length,invalid=stagedExcelRows.length-valid;
+ const valid=stagedExcelRows.filter(x=>x.valid).length,invalid=stagedExcelRows.length-valid,warnings=stagedExcelRows.filter(x=>x.warning).length;
  $("#excelPreview").hidden=stagedExcelRows.length===0;
- $("#excelSummary").textContent="عدد السجلات: "+stagedExcelRows.length+" | صالحة: "+valid+" | تحتاج تصحيحاً: "+invalid;
+ $("#excelSummary").textContent="عدد السجلات: "+stagedExcelRows.length+" | صالحة: "+valid+" | تحتاج تصحيحاً: "+invalid+" | تحذيرات: "+warnings;
  $("#confirmExcelImport").disabled=valid===0;
- $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?"<span class='ok'>صالحة</span>":"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
+ $("#excelPreviewRows").innerHTML=stagedExcelRows.slice(0,200).map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.national_id?("••••"+x.national_id.slice(-4)):"—")+"</td><td>"+(x.valid?(x.warning?"<span class='notice'>"+esc(x.warning)+"</span>":"<span class='ok'>صالحة</span>"):"<span class='error'>"+esc(x.error)+"</span>")+"</td></tr>").join("");
  if(stagedExcelRows.length>200)$("#excelSummary").textContent+=" | المعروض أول 200 سجل";
 }
 $("#excelFile").onchange=async e=>{try{
@@ -485,7 +485,7 @@ $("#confirmExcelImport").onclick=async()=>{
     if(!result)return row;
     const errors=Array.isArray(result.errors)?result.errors:[];
     const warnings=Array.isArray(result.warnings)?result.warnings:[];
-    return {...row,valid:errors.length===0,error:errors.length?errors.join(" / "):(warnings.length?"تحذير: "+warnings.join(" / "):"اجتاز التحقق على الخادم")};
+    return {...row,valid:errors.length===0,error:errors.join(" / "),warning:warnings.join(" / ")};
    });
    renderExcelPreview();
    $("#excelSummary").textContent+=" | رقم الدفعة: "+preview.batch_id+" | أخطاء الخادم: "+preview.error_count+" | التحذيرات: "+preview.warning_count;
