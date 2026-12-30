@@ -109,13 +109,23 @@ $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
 async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;}catch(e){msg(e.message)}}
+function renderEmployeeRows(){
+ const rows=window.employeeCache||[],q=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
+ const filtered=rows.filter(x=>[x.employee_number,x.full_name,x.job_title].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
+ $("#employeeCount").textContent="المعروض "+filtered.length+" من أصل "+rows.length+" موظف";
+ $("#employeeRows").innerHTML=filtered.length?filtered.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td><span class='status-chip "+(x.active?"":"bad")+"'>"+(x.active?"فعال":"موقوف")+"</span></td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join(""):"<tr><td colspan='5'>"+(rows.length?"لا توجد نتائج مطابقة.":"لا توجد سجلات موظفين بعد.")+"</td></tr>";
+ $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي، أو أدخل رقماً جديداً لتحديثه.");});
+ $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}catch(e){msg(e.message);b.disabled=false;}});
+}
 async function loadEmployees(){try{
- const d=await api("/api/hr/employees");window.employeeCache=d.employees;
- $("#employeeRows").innerHTML=d.employees.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td><button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button></td></tr>").join("");
+ $("#employeeRows").innerHTML="<tr><td colspan='5'>جارٍ تحميل سجل الموظفين...</td></tr>";
+ const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];renderEmployeeRows();
+ }catch(e){$("#employeeRows").innerHTML="<tr><td colspan='5'>تعذر تحميل السجل. حاول تحديث الصفحة.</td></tr>";msg(e.message)}}
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي، أو أدخل رقماً جديداً لتحديثه.");});
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);loadEmployees();}catch(e){msg(e.message)}});
  }catch(e){msg(e.message)}}
 
+$("#employeeSearch")?.addEventListener("input",renderEmployeeRows);
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 let excelImportRows=[];
 function excelValue(row,en,ar){return String(row[en]??row[ar]??"").trim();}
@@ -154,13 +164,13 @@ $("#excelFile").onchange=async e=>{try{
  if(!wb.SheetNames.length)throw Error("الملف لا يحتوي أوراق عمل.");
  const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});
  if(!rows.length||rows.length>1000)throw Error("يجب أن يحتوي الملف من 1 إلى 1000 صف بيانات.");
- excelImportRows=validateExcelRows(rows);renderExcelPreview();
- }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;msg("تعذر فحص الملف: "+err.message)}};
-$("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;};
+ excelImportRows=validateExcelRows(rows);$("#excelFileStatus").textContent="تم فحص "+file.name+" ("+Math.ceil(file.size/1024)+" KB).";renderExcelPreview();
+ }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="فشل فحص الملف.";msg("تعذر فحص الملف: "+err.message)}};
+$("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="لم يتم اختيار ملف.";};
 $("#applyExcelImport").onclick=async()=>{
  const btn=$("#applyExcelImport");if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;if(excelImportRows.length>10){msg("الحد الآمن للدفعة الواحدة هو 10 موظفين. قسّم الملف إلى ملفات أصغر ثم أعد المعاينة.");return;}
  if(!confirm("سيتم إرسال "+excelImportRows.length+" سجلاً إلى قاعدة البيانات. تأكد من أنك تعمل على بيئة الاختبار Preview وأن لديك نسخة احتياطية. متابعة؟"))return;
- btn.disabled=true;let done=0,failed=0;
+ btn.disabled=true;btn.textContent="جارٍ حفظ الدفعة...";let done=0,failed=0;
  try{
   try{
    const result=await api("/api/hr/employees/bulk",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employees:excelImportRows.map(row=>({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title}))})});
@@ -171,7 +181,7 @@ $("#applyExcelImport").onclick=async()=>{
   excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";
  }catch(error){
   msg("فشل الاستيراد الذرّي؛ لم تُحفظ سجلات من هذه الدفعة. السبب: "+error.message);
- }finally{btn.disabled=false;}
+ }finally{btn.disabled=false;btn.textContent="اعتماد الاستيراد";}
 };
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
