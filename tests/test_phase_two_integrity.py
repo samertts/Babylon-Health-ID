@@ -116,12 +116,15 @@ class PhaseTwoMigrationTests(unittest.TestCase):
         self.assertIsNone(rows[0]["valid_to"])
         self.assertEqual(rows[0]["reason"], "ترحيل أولي من السجل الحالي")
 
-    def test_only_canonical_sector_division_center_unit_chain_is_allowed(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute(
-                "INSERT INTO org_units(id,parent_id,kind,name) "
-                "VALUES('bad-center','sector','center','Bad Center')"
-            )
+    def test_primary_centers_may_be_direct_children_of_sector(self):
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) "
+            "VALUES('main-center','sector','center','Main Center')"
+        )
+        self.assertEqual(
+            self.db.execute("SELECT parent_id FROM org_units WHERE id='main-center'").fetchone()[0],
+            "sector",
+        )
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
                 "INSERT INTO org_units(id,parent_id,kind,name) "
@@ -251,7 +254,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
     def test_org_api_and_ui_use_the_same_strict_hierarchy(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('center:["division"],unit:["center"]', source)
+        self.assertIn('center:["division","sector"],unit:["center"]', source)
         self.assertIn('center:["division"],unit:["center"]', app)
         self.assertIn('parent_id IS ?', source)
         self.assertIn('parent_id:resolvedParent', source)
