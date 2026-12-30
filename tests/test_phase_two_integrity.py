@@ -176,7 +176,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
     def test_employee_import_is_server_staged_and_phone_is_required(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('path==="/api/hr/imports/preview"', source)
-        self.assertIn('data.rows.length>500', source)
+        self.assertIn('data.rows.length>1000', source)
         self.assertIn('normalizePhone(row?.phone_number)', source)
         self.assertIn('validPhone(phone)', source)
         self.assertIn('org_unit_path', source)
