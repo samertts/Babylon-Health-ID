@@ -30,6 +30,8 @@ class PwaPrivacyContractTests(unittest.TestCase):
         self.assertIn('navigator.serviceWorker.register("/sw.js"', app)
         self.assertIn('location.protocol === "https:"', app)
         self.assertIn('location.hostname === "localhost"', app)
+        self.assertIn("function registerPwaServiceWorker()", app)
+        self.assertIn("registerPwaServiceWorker();", app)
 
 
 if __name__ == "__main__":
