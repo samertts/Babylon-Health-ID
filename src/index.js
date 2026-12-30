@@ -428,8 +428,9 @@ async function route(req,env) {
     }
     statements.unshift(env.DB.prepare("INSERT INTO import_batches(id,import_type,status,source_filename,total_rows,error_count,warning_count,created_by) VALUES(?,?,'staged',?,?,?,?,?)")
       .bind(batchId,data.type,fileName,data.rows.length,errorsTotal,warningsTotal,user.id));
+    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),user.id,"import_preview_created","import_batch",batchId,JSON.stringify({type:data.type,total_rows:data.rows.length,error_count:errorsTotal,warning_count:warningsTotal})));
     await env.DB.batch(statements);
-    await audit(env,user,"import_preview_created","import_batch",batchId,{type:data.type,total_rows:data.rows.length,error_count:errorsTotal,warning_count:warningsTotal});
     return json({batch_id:batchId,status:"staged",total_rows:data.rows.length,error_count:errorsTotal,warning_count:warningsTotal,can_approve:errorsTotal===0},201);
   }
 
