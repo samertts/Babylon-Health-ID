@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
   pull_request:
-    branches: [main]
+    branches: [main, release/badge-identity-current-main]
   workflow_dispatch:
 
 permissions:
