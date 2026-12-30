@@ -453,72 +453,95 @@ $("#excelFile").onchange=async e=>{try{
  msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};
 $("#downloadExcelTemplate").onclick=async()=>{try{const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");const ws=XLSX.utils.aoa_to_sheet([["الرقم الوظيفي","الاسم الكامل","الرقم الوطني","رقم الهاتف","العنوان الوظيفي","المسار التنظيمي"]]);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"الموظفون");XLSX.writeFile(wb,"Babylon-Employees-Template.xlsx");}catch(e){msg(e.message)}};
-let activeEmployeeImportId=null,activeEmployeeImportCanApprove=false;
+let activeEmployeeImportId=null,activeEmployeeImportCanApprove=false,activeEmployeeImportRows=[],activeEmployeeNextIndex=0,activeEmployeeImportFinalized=false,activeEmployeeImportReady=false;
+function employeeImportChunkRow(row){
+ return {employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,phone_number:row.phone_number,job_title:row.job_title,org_unit_path:row.org_unit_path,source_row_number:row.line};
+}
+async function continueEmployeeImportUpload(){
+ const id=activeEmployeeImportId,rows=activeEmployeeImportRows;
+ if(!id)return;
+ while(activeEmployeeNextIndex<rows.length){
+  const chunk=rows.slice(activeEmployeeNextIndex,activeEmployeeNextIndex+10);
+  const result=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"employees",batch_id:id,rows:chunk.map(employeeImportChunkRow)
+  })});
+  if(activeEmployeeImportId!==id)return;
+  activeEmployeeNextIndex+=chunk.length;
+  $("#excelSummary").textContent="رفع المعاينة إلى الخادم: "+activeEmployeeNextIndex+" / "+rows.length+" سجل";
+ }
+ if(!activeEmployeeImportFinalized){
+  const final=await api("/api/hr/imports/"+encodeURIComponent(id)+"/finalize",{method:"POST"});
+  activeEmployeeImportFinalized=true;
+  activeEmployeeImportCanApprove=!!final.can_approve;
+ }
+ const detail=await api("/api/hr/imports/"+encodeURIComponent(id));
+ if(activeEmployeeImportId!==id)return;
+ const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
+ stagedExcelRows=stagedExcelRows.map(row=>{
+  const result=byLine.get(Number(row.line));if(!result)return row;
+  const errors=Array.isArray(result.errors)?result.errors:[],warnings=Array.isArray(result.warnings)?result.warnings:[];
+  return {...row,valid:errors.length===0,error:errors.join(" / "),warning:warnings.join(" / ")};
+ });
+ renderExcelPreview();
+ activeEmployeeImportReady=true;
+ $("#excelSummary").textContent="دفعة "+id+" | السجلات: "+detail.batch.total_rows+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
+ $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
+ const btn=$("#confirmExcelImport");
+ btn.textContent=activeEmployeeImportCanApprove?"اعتماد الدفعة وإضافة الموظفين":"توجد أخطاء؛ ألغِ الدفعة وصحح الملف";
+ btn.disabled=!activeEmployeeImportCanApprove;
+ await loadEmployeeImports();
+ msg(activeEmployeeImportCanApprove?"اكتملت المعاينة الخادمية. لم تُضف أي سجلات بعد؛ اضغط اعتماد الدفعة لإتمام العملية.":"وجد الخادم أخطاء. لم تُضف أي سجلات؛ ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeEmployeeImportCanApprove);
+}
 $("#confirmExcelImport").onclick=async()=>{
  const btn=$("#confirmExcelImport");
  if(!activeEmployeeImportId){
-  const rows=stagedExcelRows.filter(x=>x.valid);
+  const rows=stagedExcelRows;
   if(!rows.length)return;
-  if(rows.length>1000){msg("الحد الأقصى للدفعة الواحدة 1000 سجل.");return;}
+  if(rows.length>1000){msg("الحد الأقصى للملف 1000 سجل.");return;}
   btn.disabled=true;
   try{
-   const file=$("#excelFile").files[0];
-   const preview=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-    type:"employees",
-    source_filename:file?.name||"employees.xlsx",
-    rows:rows.map(row=>({
-     employee_number:row.employee_number,
-     full_name:row.full_name,
-     national_id:row.national_id,
-     phone_number:row.phone_number,
-     job_title:row.job_title,
-     org_unit_path:row.org_unit_path,
-     source_row_number:row.line
-    }))
+   const file=$("#excelFile").files[0],first=rows.slice(0,10);
+   const start=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    type:"employees",source_filename:file?.name||"employees.xlsx",total_rows:rows.length,
+    rows:first.map(employeeImportChunkRow)
    })});
-   activeEmployeeImportId=preview.batch_id;
-   activeEmployeeImportCanApprove=!!preview.can_approve;
+   activeEmployeeImportId=start.batch_id;activeEmployeeImportRows=rows;activeEmployeeNextIndex=first.length;
+   activeEmployeeImportCanApprove=false;activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;
+   $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
    await loadEmployeeImports();
-   const detail=await api("/api/hr/imports/"+encodeURIComponent(preview.batch_id));
-   const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
-   stagedExcelRows=stagedExcelRows.map(row=>{
-    const result=byLine.get(Number(row.line));
-    if(!result)return row;
-    const errors=Array.isArray(result.errors)?result.errors:[];
-    const warnings=Array.isArray(result.warnings)?result.warnings:[];
-    return {...row,valid:errors.length===0,error:errors.join(" / "),warning:warnings.join(" / ")};
-   });
-   renderExcelPreview();
-   $("#excelSummary").textContent+=" | رقم الدفعة: "+preview.batch_id+" | أخطاء الخادم: "+preview.error_count+" | التحذيرات: "+preview.warning_count;
-   $("#cancelExcelImport").hidden=false;
-   btn.textContent=activeEmployeeImportCanApprove?"اعتماد الدفعة وإضافة الموظفين":"لا يمكن الاعتماد؛ ألغِ الدفعة بعد تصحيح الملف";
-   btn.disabled=!activeEmployeeImportCanApprove;
-   msg(activeEmployeeImportCanApprove?"اكتملت المعاينة الخادمية. لم تُضف أي سجلات بعد؛ اضغط اعتماد الدفعة لإتمام العملية.":"وجد الخادم أخطاء. لم تُضف أي سجلات؛ ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeEmployeeImportCanApprove);
+   await continueEmployeeImportUpload();
   }catch(error){
-   if(activeEmployeeImportId){activeEmployeeImportCanApprove=false;$("#cancelExcelImport").hidden=false;btn.disabled=true;btn.textContent="تعذر تحميل تفاصيل الدفعة؛ ألغِها قبل المتابعة";}
+   if(activeEmployeeImportId){btn.disabled=false;btn.textContent="استكمال رفع الدفعة";$("#cancelExcelImport").hidden=false;}
    else{btn.disabled=false;btn.textContent="إرسال للمعاينة الآمنة";}
-   msg("تعذرت معاينة الاستيراد: "+error.message);
+   msg("تعذر رفع المعاينة: "+error.message);
   }
+  return;
+ }
+ if(!activeEmployeeImportReady){
+  btn.disabled=true;
+  try{await continueEmployeeImportUpload();}
+  catch(error){btn.disabled=false;btn.textContent="استكمال رفع الدفعة";msg("توقف رفع المعاينة عند السجل "+(activeEmployeeNextIndex+1)+": "+error.message);}
   return;
  }
  if(!activeEmployeeImportCanApprove)return;
  btn.disabled=true;
  try{
   const approved=await api("/api/hr/imports/"+encodeURIComponent(activeEmployeeImportId)+"/approve",{method:"POST"});
-  msg("تم اعتماد الدفعة وإضافة "+approved.imported+" موظفاً. رقم الدفعة: "+activeEmployeeImportId,true);
-  activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;stagedExcelRows=[];
+  msg("تم اعتماد الدفعة وإضافة "+(approved.imported||activeEmployeeImportRows.length)+" موظفاً. رقم الدفعة: "+activeEmployeeImportId,true);
+  activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   btn.textContent="إرسال للمعاينة الآمنة";btn.disabled=true;
   await loadEmployees();await loadEmployeeImports();
  }catch(error){msg("لم يتم اعتماد الدفعة: "+error.message);}
- finally{btn.disabled=activeEmployeeImportId?!activeEmployeeImportCanApprove:!stagedExcelRows.some(x=>x.valid);}
+ finally{btn.disabled=activeEmployeeImportId?(!activeEmployeeImportReady||!activeEmployeeImportCanApprove):!stagedExcelRows.length;}
 };
 $("#cancelExcelImport").onclick=async()=>{
  if(!activeEmployeeImportId)return;
  const button=$("#cancelExcelImport");button.disabled=true;
+ const id=activeEmployeeImportId;
  try{
-  await api("/api/hr/imports/"+encodeURIComponent(activeEmployeeImportId)+"/cancel",{method:"POST"});
-  activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;stagedExcelRows=[];
+  await api("/api/hr/imports/"+encodeURIComponent(id)+"/cancel",{method:"POST"});
+  activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   $("#confirmExcelImport").textContent="إرسال للمعاينة الآمنة";$("#confirmExcelImport").disabled=true;
   await loadEmployeeImports();msg("تم إلغاء دفعة المعاينة دون إضافة موظفين.",true);
