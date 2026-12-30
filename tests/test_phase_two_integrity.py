@@ -69,6 +69,7 @@ class PhaseTwoMigrationTests(unittest.TestCase):
             )
         }
         self.assertTrue({
+            "idx_employees_number_lower",
             "idx_import_batches_status_created",
             "idx_import_batches_creator",
             "idx_import_batch_rows_batch",
@@ -195,7 +196,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         for required in (
             '"import_batches"', '"import_batch_rows"', '"employee_unit_history"',
-            '"source_import_id"', '"idx_import_batches_status_created"', '"idx_import_rows_employee_number"', '"idx_import_rows_org_ref"',
+            '"source_import_id"', '"idx_employees_number_lower"', '"idx_import_batches_status_created"', '"idx_import_rows_employee_number"', '"idx_import_rows_org_ref"',
             '"idx_employee_unit_history_current"', '"trg_import_batch_rows_preparing"', '"trg_org_units_insert_parent"',
             '"trg_employee_active_org_update"',
         ):
