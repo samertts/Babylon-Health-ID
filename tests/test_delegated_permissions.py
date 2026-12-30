@@ -27,7 +27,7 @@ class DelegatedPermissionTests(unittest.TestCase):
         self.assertIn('"employees.read":"عرض سجل الموظفين"', source)
         self.assertIn('"stats.read":"عرض الإحصائيات"', source)
 
-    def test_migration_preserves_existing_hr_manager_access(self):
+    def test_migration_grants_hr_manager_only_roster_access(self):
         grants = {row[0] for row in self.db.execute(
             "SELECT permission_key FROM user_permissions WHERE user_id='hr'"
         )}
