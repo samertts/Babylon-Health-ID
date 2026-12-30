@@ -37,7 +37,8 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn("env.DB.batch([", cancel_route)
         self.assertIn('batch.status!=="staged"', approve_route)
         self.assertIn("import_approved", approve_route)
-        self.assertIn("env.DB.batch([", approve_route)
+        self.assertIn("const statements=[", approve_route)
+        self.assertIn("env.DB.batch(statements)", approve_route)
 
     def test_employee_and_org_unit_clients_use_staged_chunk_uploads(self):
         self.assertIn("/api/hr/imports/preview", self.client)
