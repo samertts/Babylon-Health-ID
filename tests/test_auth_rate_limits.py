@@ -7,6 +7,10 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
 
+    def test_pbkdf2_iterations_respect_cloudflare_workers_runtime_limit(self):
+        self.assertIn("iterations:100000", self.source)
+        self.assertNotIn("iterations:210000", self.source)
+
     def test_general_throttle_is_separate_from_failed_login_throttle(self):
         self.assertIn('async function rateLimit(env,req,scope="auth",limit=60)', self.source)
         self.assertIn('async function rateLimitFailure(env,username)', self.source)
