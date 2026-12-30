@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main]
+    branches: [main, babylon-health-id-staging]
   pull_request:
     branches: [main]
   workflow_dispatch:
