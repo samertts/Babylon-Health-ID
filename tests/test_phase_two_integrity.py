@@ -230,6 +230,12 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         self.assertIn("employee_unit_history", source)
         self.assertIn("employee_unit_history", (ROOT / "migrations" / "0010_phase_two_employee_data.sql").read_text(encoding="utf-8"))
 
+    def test_employee_status_changes_require_confirmation_and_attribute_escaping(self):
+        app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("if(!confirm(", app)
+        self.assertIn("&#39;", app)
+        self.assertIn('bindTableSearch("employeeSearch"', app)
+
     def test_org_api_and_ui_use_the_same_strict_hierarchy(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
