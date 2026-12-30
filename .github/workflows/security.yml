@@ -1,9 +1,9 @@
 name: Security analysis
 on:
   push:
-    branches: [main]
+    branches: [main, "release/badge-identity-current-main"]
   pull_request:
-    branches: [main]
+    branches: [main, "release/badge-identity-current-main"]
   schedule:
     - cron: "23 3 * * 1"
   workflow_dispatch:

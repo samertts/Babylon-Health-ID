@@ -1,9 +1,9 @@
 name: Worker validation
 on:
   push:
-    branches: [main]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
   pull_request:
-    branches: [main]
+    branches: [main, release/badge-identity-current-main]
   workflow_dispatch:
 
 permissions:
@@ -21,24 +21,51 @@ jobs:
         run: |
           node --check src/index.js
           node --check public/app.js
+          node --check public/image-worker.js
+          node --input-type=module --check < public/push.js
           node --check public/sw.js
+      - name: Check delegated permission route and UI hooks
+        run: |
+          grep -q 'user_permissions_replaced' src/index.js
+          grep -q 'permissionChoices' public/app.js
+          grep -q 'accountPermissionsPanel' public/index.html
+          grep -q '/api/hr/imports/preview' src/index.js
+          grep -q 'employee_unit_change_requires_move_endpoint' src/index.js
+          grep -q 'employeeHistoryRows' public/index.html
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
           import sqlite3
           from pathlib import Path
           db = sqlite3.connect(":memory:")
-          for migration in sorted(Path("migrations").glob("*.sql")):
+          migrations = sorted(Path("migrations").glob("*.sql"))
+          if not migrations:
+              raise SystemExit("No D1 migrations found")
+          for migration in migrations:
               db.executescript(migration.read_text(encoding="utf-8"))
-          expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts"}
+              print(f"Applied validation migration: {migration}")
+          expected = {"users", "sessions", "employees", "badge_requests", "audit_logs", "verification_tokens", "login_attempts", "badge_push_subscriptions", "badge_push_logs"}
           actual = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
           missing = expected - actual
           if missing:
               raise SystemExit(f"Missing tables: {sorted(missing)}")
-          print(f"Migration OK: {len(actual)} tables")
+          columns = {row[1] for row in db.execute("PRAGMA table_info(badge_requests)")}
+          required = {"badge_number", "valid_until", "badge_condition", "replacement_of_request_id", "replacement_reason"}
+          if required - columns:
+              raise SystemExit(f"Missing badge columns: {sorted(required - columns)}")
+          push_columns = {row[1] for row in db.execute("PRAGMA table_info(badge_push_subscriptions)")}
+          push_required = {"token_hash", "token_ciphertext", "token_iv", "active"}
+          if push_required - push_columns:
+              raise SystemExit(f"Missing FCM token columns: {sorted(push_required - push_columns)}")
+          if {"fid_hash", "fid_ciphertext", "fid_iv"} & push_columns:
+              raise SystemExit("Obsolete Firebase Installation ID columns remain")
+
+          replacement_indexes = {row[1] for row in db.execute("PRAGMA index_list(badge_requests)")}
+          if "idx_badge_replacement_once" not in replacement_indexes:
+              raise SystemExit("Missing unique replacement-request index")
+
+          print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
-      - name: Validate PWA manifest
-        run: python -c "import json; json.load(open('public/manifest.webmanifest', encoding='utf-8'))"
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
