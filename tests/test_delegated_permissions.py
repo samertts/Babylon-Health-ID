@@ -75,6 +75,24 @@ class DelegatedPermissionTests(unittest.TestCase):
         self.assertIn('DELETE FROM user_permissions WHERE user_id=?', source)
         self.assertIn('user_permissions_replaced', source)
 
+    def test_permission_catalog_contains_user_administration_keys(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('"users.read":"عرض حسابات المستخدمين"', source)
+        self.assertIn('"users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"', source)
+
+    def test_hr_account_reactivation_is_permission_protected_and_audited(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        route = source.split('const enableUser=', 1)[1].split('if(path==="/api/admin/requests"', 1)[0]
+        self.assertIn('hasPermission(env,user,"users.manage")', route)
+        self.assertIn("'hr_account_enabled'", route)
+        self.assertIn("active=1", route)
+
+    def test_dashboard_reads_delegated_permissions_and_hides_ungranted_pages(self):
+        app = (Path(__file__).resolve().parents[1] / "public" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('api("/api/auth/permissions")', app)
+        self.assertIn("applyDelegatedDashboardAccess(grants)", app)
+        self.assertIn('["requestsSection",grants.has("requests.read")]', app)
+
     def test_admin_permission_management_is_role_protected(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('/api/admin/permissions/catalog', source)
