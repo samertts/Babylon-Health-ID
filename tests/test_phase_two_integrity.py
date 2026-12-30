@@ -111,6 +111,20 @@ class PhaseTwoMigrationTests(unittest.TestCase):
                 "VALUES('duplicate-unit','center','unit',' Unit A ')"
             )
 
+    def test_same_unit_name_is_allowed_under_different_parents(self):
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) "
+            "VALUES('division-2','sector','division','Division B')"
+        )
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) "
+            "VALUES('center-2','division-2','center','Center A')"
+        )
+        count = self.db.execute(
+            "SELECT COUNT(*) FROM org_units WHERE kind='center' AND name='Center A'"
+        ).fetchone()[0]
+        self.assertEqual(count, 2)
+
     def test_parent_with_active_child_cannot_be_deactivated(self):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
@@ -181,6 +195,8 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn('center:["division"],unit:["center"]', source)
         self.assertIn('center:["division"],unit:["center"]', app)
+        self.assertIn('parent_id IS ?', source)
+        self.assertIn('parent_id:resolvedParent', source)
         self.assertIn('"/api/admin/org-units/"+encodeURIComponent(id)', app)
         self.assertIn('/deactivate', app)
 
