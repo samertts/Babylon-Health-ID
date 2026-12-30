@@ -133,7 +133,8 @@ function initializePanelPages(panelSelector){
   activate(pages[next].dataset.pageId,true);
  });
 }
-function initializeAdminPages(includeAdmin=true,includeHr=true){
+function initializeAdminPages(){
+ const [includeAdmin=true,includeHr=true]=arguments;
  if(includeAdmin)initializePanelPages("#adminPanel");
  if(includeHr)initializePanelPages("#hrPanel");
 }
