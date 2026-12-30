@@ -20,9 +20,8 @@ class CloudflareEnvironmentIsolationTests(unittest.TestCase):
         self.assertEqual(production[0]["binding"], "DB")
         self.assertEqual(preview[0]["binding"], "DB")
         self.assertEqual(production[0]["database_name"], "babylon-health-id-db")
-        self.assertEqual(
-            preview[0]["database_name"], "babylon-health-id-phase4-test"
-        )
+        self.assertEqual(preview[0]["database_name"], "babylon-health-id-preview-v1")
+        self.assertEqual(preview[0]["database_id"], "6cbec402-c018-4c2a-992c-e16942cf7a94")
         self.assertNotEqual(
             production[0]["database_id"], preview[0]["database_id"],
             "Preview must never point to the production D1 database.",
