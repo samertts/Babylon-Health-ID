@@ -726,6 +726,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/imports/preview"&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const data=await bodyJson(req,256*1024);
     if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>10)
       return json({error:"invalid_import_chunk_payload",max_rows_per_request:10},400);
@@ -954,6 +955,7 @@ async function route(req,env) {
 
   const importFinalize=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/finalize$/i);
   if(importFinalize&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importFinalize[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
     const canFinalize=batch.import_type==="employees"?await hasPermission(env,user,"employees.write"):await hasPermission(env,user,"org.write");
@@ -972,6 +974,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/imports"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     if(!await hasPermission(env,user,"employees.read")&&!await hasPermission(env,user,"org.read"))return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,import_type,status,source_filename,total_rows,error_count,warning_count,created_at,approved_at,cancelled_at FROM import_batches WHERE (?='system_admin' OR created_by=?) ORDER BY created_at DESC LIMIT 100")
       .bind(user.role,user.id).all();
@@ -979,6 +982,7 @@ async function route(req,env) {
   }
   const importDetail=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)$/i);
   if(importDetail&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     if(!await hasPermission(env,user,"employees.read")&&!await hasPermission(env,user,"org.read"))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=? AND (?='system_admin' OR created_by=?)").bind(importDetail[1],user.role,user.id).first();
     if(!batch)return json({error:"import_not_found"},404);
@@ -987,6 +991,7 @@ async function route(req,env) {
   }
   const importCancel=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/cancel$/i);
   if(importCancel&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT id,created_by,status,import_type FROM import_batches WHERE id=?").bind(importCancel[1]).first();
     const canCancel=batch?.import_type==="employees"?await hasPermission(env,user,"employees.write"):await hasPermission(env,user,"org.write");
     if(!canCancel)return json({error:"forbidden"},403);
@@ -1001,6 +1006,7 @@ async function route(req,env) {
   }
   const importApprove=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/approve$/i);
   if(importApprove&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importApprove[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
     if(batch.import_type==="employees"&&!await hasPermission(env,user,"employees.write"))return json({error:"forbidden"},403);
@@ -1471,7 +1477,7 @@ async function route(req,env) {
   }
   if(path==="/api/org-units"&&method==="GET") {
     if(!await hasPermission(env,user,"org.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
+    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 AND (?='system_admin' OR EXISTS (WITH RECURSIVE descendants(id) AS (SELECT id FROM user_permission_scopes WHERE user_id=? UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 FROM descendants d WHERE d.id=org_units.id)) ORDER BY kind,name").bind(user.role,user.id).all();
     return json({org_units:rows.results});
   }
   if(path==="/api/admin/org-units"&&method==="POST") {
