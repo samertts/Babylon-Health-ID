@@ -575,10 +575,20 @@ async function route(req,env) {
     }
     return json({updated:true,lifecycle_state:data.state});
   }
+  const snapshotAsset=path.match(new RegExp("^/api/admin/badge-design-snapshot/([0-9a-f-]+)/(front|back)$","i"));
+  if(snapshotAsset&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const column=snapshotAsset[2].toLowerCase()==="front"?"design_front_key_snapshot":"design_back_key_snapshot";
+    const row=await env.DB.prepare("SELECT "+column+" AS object_key FROM badge_requests WHERE id=?").bind(snapshotAsset[1]).first();
+    if(!row) return json({error:"request_not_found"},404);
+    if(!row.object_key) return json({error:"design_snapshot_not_found"},404);
+    const file=await getPrivateFileResponse(env,row.object_key);
+    return file||json({error:"design_snapshot_file_missing"},404);
+  }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,r.design_front_key_snapshot,r.design_back_key_snapshot,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row) return json({error:"request_not_found"},404);
     if(!row.employee_active) return json({error:"employee_inactive"},409);
     if(row.lifecycle_state!=="active") return json({error:"badge_not_active"},409);
