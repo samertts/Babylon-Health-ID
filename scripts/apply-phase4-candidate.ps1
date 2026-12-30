@@ -51,22 +51,25 @@ migrations_dir = "./.phase4-candidate-migrations"
     $createdConfig = $true
 
     Write-Host "Checking target database before migration..." -ForegroundColor Cyan
-    $before = & npx wrangler d1 execute $DatabaseName --remote --config $configPath --command "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name;" --json
+    $before = & npx wrangler d1 execute $DatabaseName --remote --config $configPath --command "SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';" --json
     if ($LASTEXITCODE -ne 0) { throw "Could not inspect the remote D1 database. No migration was started." }
     $beforeText = ($before | Out-String)
-    if ($beforeText -notmatch '"results"') { throw "Unexpected D1 inspection output; refusing to migrate." }
-    if ($beforeText -match '"name"\s*:') { throw "Target database is not empty. Refusing to apply initial migrations." }
+    if ($beforeText -notmatch '"table_count"\s*:\s*0') { throw "Target database is not confirmed empty. Refusing to apply initial migrations." }
 
     Write-Host "Applying migrations 0001-0004 in numeric order..." -ForegroundColor Cyan
     & npx wrangler d1 migrations apply $DatabaseName --remote --config $configPath
     if ($LASTEXITCODE -ne 0) { throw "Migration command failed. Inspect D1 migration history before retrying; do not rerun blindly." }
 
     Write-Host "Verifying required tables, indexes, and migration history..." -ForegroundColor Cyan
-    $verifySql = "SELECT 'table' AS kind, name FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts','badge_push_subscriptions','badge_push_logs') UNION ALL SELECT 'index' AS kind, name FROM sqlite_master WHERE type='index' AND name IN ('idx_badge_push_employee_active','idx_badge_push_logs_created') UNION ALL SELECT 'migration' AS kind, name FROM d1_migrations ORDER BY kind, name;"
-    & npx wrangler d1 execute $DatabaseName --remote --config $configPath --command $verifySql --json
+    $verifySql = "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('users','sessions','org_units','employees','badge_designs','badge_requests','settings','audit_logs','verification_tokens','login_attempts','badge_push_subscriptions','badge_push_logs')) AS table_count, (SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_badge_push_employee_active','idx_badge_push_logs_created')) AS phase4_index_count, (SELECT COUNT(*) FROM d1_migrations WHERE name IN ('0001_initial.sql','0002_badge_identity_phone.sql','0003_badge_condition.sql','0004_push_subscriptions.sql')) AS migration_count;"
+    $verification = & npx wrangler d1 execute $DatabaseName --remote --config $configPath --command $verifySql --json
     if ($LASTEXITCODE -ne 0) { throw "Post-migration verification query failed. Do not proceed to Phase 5." }
+    $verificationText = ($verification | Out-String)
+    if ($verificationText -notmatch '"table_count"\s*:\s*12' -or $verificationText -notmatch '"phase4_index_count"\s*:\s*2' -or $verificationText -notmatch '"migration_count"\s*:\s*4') {
+        throw "Schema verification did not meet all expected counts. Inspect the output and migration history; do not retry blindly."
+    }
 
-    Write-Host "Migration commands completed. Confirm the output lists 12 application tables, 2 Phase 4 indexes, and migrations 0001-0004." -ForegroundColor Green
+    Write-Host "Verified: 12 application tables, 2 Phase 4 indexes, and 4 recorded migrations." -ForegroundColor Green
     Write-Host "This verifies schema application only; it does not deploy the Worker or configure Firebase/FCM."
 }
 finally {
