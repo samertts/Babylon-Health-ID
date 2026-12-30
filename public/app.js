@@ -413,7 +413,7 @@ function bindTableSearch(inputId,bodyId){
  const input=$("#"+inputId),body=$("#"+bodyId);if(!input||!body)return;
  input.addEventListener("input",()=>{const q=input.value.trim().toLocaleLowerCase();for(const row of body.rows)row.hidden=!row.textContent.toLocaleLowerCase().includes(q);});
 }
-["employeeSearch","auditSearch","hrSearch","designSearch","requestSearch","orgSearch"].forEach((id,i)=>bindTableSearch(id,["employeeRows","auditRows","hrRows","designRows","requestRows","orgRows"][i]));
+["employeeSearch","auditSearch","hrSearch","designSearch","requestSearch"].forEach((id,i)=>bindTableSearch(id,["employeeRows","auditRows","hrRows","designRows","requestRows"][i]));
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 let stagedExcelRows=[];
 function normalizeDigits(value){return String(value??"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
@@ -477,6 +477,7 @@ $("#confirmExcelImport").onclick=async()=>{
    })});
    activeEmployeeImportId=preview.batch_id;
    activeEmployeeImportCanApprove=!!preview.can_approve;
+   await loadEmployeeImports();
    const detail=await api("/api/hr/imports/"+encodeURIComponent(preview.batch_id));
    const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
    stagedExcelRows=stagedExcelRows.map(row=>{
@@ -493,8 +494,8 @@ $("#confirmExcelImport").onclick=async()=>{
    btn.disabled=!activeEmployeeImportCanApprove;
    msg(activeEmployeeImportCanApprove?"اكتملت المعاينة الخادمية. لم تُضف أي سجلات بعد؛ اضغط اعتماد الدفعة لإتمام العملية.":"وجد الخادم أخطاء. لم تُضف أي سجلات؛ ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeEmployeeImportCanApprove);
   }catch(error){
-   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;
-   btn.disabled=false;btn.textContent="إرسال للمعاينة الآمنة";
+   if(activeEmployeeImportId){activeEmployeeImportCanApprove=false;$("#cancelExcelImport").hidden=false;btn.disabled=true;btn.textContent="تعذر تحميل تفاصيل الدفعة؛ ألغِها قبل المتابعة";}
+   else{btn.disabled=false;btn.textContent="إرسال للمعاينة الآمنة";}
    msg("تعذرت معاينة الاستيراد: "+error.message);
   }
   return;
@@ -507,9 +508,9 @@ $("#confirmExcelImport").onclick=async()=>{
   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   btn.textContent="إرسال للمعاينة الآمنة";btn.disabled=true;
-  await loadEmployees();
+  await loadEmployees();await loadEmployeeImports();
  }catch(error){msg("لم يتم اعتماد الدفعة: "+error.message);}
- finally{if(!activeEmployeeImportId)btn.disabled=!stagedExcelRows.some(x=>x.valid);}
+ finally{btn.disabled=activeEmployeeImportId?!activeEmployeeImportCanApprove:!stagedExcelRows.some(x=>x.valid);}
 };
 $("#cancelExcelImport").onclick=async()=>{
  if(!activeEmployeeImportId)return;
@@ -519,7 +520,7 @@ $("#cancelExcelImport").onclick=async()=>{
   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   $("#confirmExcelImport").textContent="إرسال للمعاينة الآمنة";$("#confirmExcelImport").disabled=true;
-  msg("تم إلغاء دفعة المعاينة دون إضافة موظفين.",true);
+  await loadEmployeeImports();msg("تم إلغاء دفعة المعاينة دون إضافة موظفين.",true);
  }catch(error){msg("تعذر إلغاء الدفعة: "+error.message);}
  finally{button.disabled=false;}
 };
