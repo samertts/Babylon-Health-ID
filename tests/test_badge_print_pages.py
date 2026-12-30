@@ -1,0 +1,82 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
+    def test_print_layout_reserves_punch_margin_and_uses_large_qr(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("padding:10mm 2mm 1.5mm", source)
+        self.assertIn(".punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:10mm;background:#fff}", source)
+        self.assertIn("width:25mm!important;height:25mm!important", source)
+        self.assertIn("id='badgeQr'", source)
+        self.assertIn("/api/public/badge-status", source)
+        self.assertIn("/vendor/qrcode.min.js", source)
+        self.assertIn("باج تعريفي", source)
+        self.assertIn("صالح لغاية", source)
+        self.assertIn('if(!row.badge_number) return json({error:"badge_number_not_assigned"},409)', source)
+        self.assertIn('if(row.badge_condition!=="active") return json({error:"badge_not_active"},409)', source)
+        self.assertIn('timeZone:"Asia/Baghdad"', source)
+        self.assertIn('if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409)', source)
+        self.assertIn("const unitLabels={sector:", source)
+        self.assertIn('division:"الشعبة"', source)
+        self.assertIn('center:"المركز الصحي"', source)
+        self.assertIn('unit:"الوحدة"', source)
+        self.assertIn("const validUntil=", source)
+        self.assertIn("const workplaceText=", source)
+        self.assertIn('filter(item=>item.kind!=="sector")', source)
+        self.assertIn('esc(workplaceText)', source)
+        self.assertIn("محل العمل", source)
+        self.assertIn("class='workplace'", source)
+
+    def test_badge_request_and_print_require_official_branding(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        request_start = source.index('if(path==="/api/employee/request"&&method==="POST")')
+        request_end = source.index('if(path==="/api/hr/employees"&&method==="POST")', request_start)
+        request_route = source[request_start:request_end]
+        print_start = source.index('if(cardMatch&&method==="GET")')
+        print_end = source.index('const designFile=', print_start)
+        print_route = source[print_start:print_end]
+        for route in (request_route, print_route):
+            self.assertIn("approved_design_required", route)
+            self.assertIn("official_logo_required", route)
+            self.assertIn("official_logo_file_missing", route)
+
+    def test_printers_can_read_approved_design_assets_without_draft_access(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('const canReadAll=await hasPermission(env,user,"designs.read")', source)
+        self.assertIn('const canPrint=await hasPermission(env,user,"requests.print")', source)
+        self.assertIn("if(!canReadAll&&!canPrint)", source)
+        self.assertIn("if(!row||(!canReadAll&&!row.approved))", source)
+
+    def test_qr_payload_contains_badge_status_url_only(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('verifyUrl.searchParams.set("number",row.badge_number)', source)
+        self.assertNotIn("national_id", source[source.find("const verifyUrl="):source.find("const verifyUrl=") + 500])
+
+    def test_admin_page_navigation_is_initialized_and_accessible(self):
+        app = (ROOT / "public/app.js").read_text(encoding="utf-8")
+        html = (ROOT / "public/index.html").read_text(encoding="utf-8")
+        self.assertIn("function initializeAdminPages()", app)
+        self.assertIn('aria-current', app)
+        self.assertIn('class="dashboard-nav"', html)
+        self.assertIn(".admin-page[hidden]", html)
+        self.assertIn("function initializePanelPages(panelSelector)", app)
+        self.assertIn('initializePanelPages("#hrPanel")', app)
+        self.assertIn('href="#importSection"', html)
+        self.assertIn('href="#directorySection"', html)
+        self.assertIn("panel._activatePage=activate", app)
+        self.assertIn('window.addEventListener("popstate"', app)
+
+    def test_designs_have_front_and_back_preview_actions(self):
+        app = (ROOT / "public/app.js").read_text(encoding="utf-8")
+        html = (ROOT / "public/index.html").read_text(encoding="utf-8")
+        self.assertIn("data-preview-front", app)
+        self.assertIn("data-preview-back", app)
+        self.assertIn("مساحة علوية خالية 10 ملم", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
