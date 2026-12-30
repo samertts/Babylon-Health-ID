@@ -337,7 +337,7 @@ $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;cons
 
 function orgKindLabel(kind){return ({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[kind]||kind;}
 function refreshOrgParentOptions(){
- const kind=$("#orgKind")?.value,allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
+ const kind=$("#orgKind")?.value,allowed={sector:[],division:["sector"],center:["division","sector"],unit:["center"]};
  const currentId=$("#orgEditId")?.value||"",units=window.orgUnitCache||[];
  const byId=Object.fromEntries(units.map(x=>[x.id,x]));
  const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+orgKindLabel(x.kind)+")";};
