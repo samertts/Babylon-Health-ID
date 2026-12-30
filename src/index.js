@@ -356,6 +356,39 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  if(path==="/api/hr/employees/bulk"&&method==="POST") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
+    const data=await bodyJson(req,256*1024);
+    if(!data||!Array.isArray(data.employees)||data.employees.length<1||data.employees.length>10) return json({error:"bulk_employee_count_must_be_1_to_10"},400);
+    const seenNumbers=new Set(),seenNational=new Set(),prepared=[];
+    for(const item of data.employees) {
+      if(!item||typeof item!=="object"||Array.isArray(item)) return json({error:"invalid_employee_row"},400);
+      const employeeNo=String(item.employee_number||"").trim(),fullName=String(item.full_name||"").trim(),national=normalizeNationalId(item.national_id);
+      if(employeeNo.length<2||employeeNo.length>40||fullName.length<5||fullName.length>160||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
+      const noKey=employeeNo.toLowerCase(),nationalHash=await hmac(national,env.NATIONAL_ID_PEPPER);
+      if(seenNumbers.has(noKey)||seenNational.has(nationalHash)) return json({error:"duplicate_employee_inside_import"},409);
+      seenNumbers.add(noKey);seenNational.add(nationalHash);
+      const unitId=item.org_unit_id||null;
+      if(unitId) { const unit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unitId).first(); if(!unit) return json({error:"active_org_unit_required"},400); }
+      prepared.push({id:crypto.randomUUID(),employeeNo,fullName,nationalHash,unitId,jobTitle:String(item.job_title||"").trim().slice(0,160)});
+    }
+    const statements=[];
+    for(const e of prepared) {
+      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
+        .bind(e.id,e.employeeNo,e.fullName,normalizeName(e.fullName),e.nationalHash,e.unitId,e.jobTitle));
+      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"employee_created","employee",e.id,JSON.stringify({employee_number:e.employeeNo,source:"bulk_import"})));
+    }
+    try { await env.DB.batch(statements); }
+    catch(e) {
+      console.error("[hr] bulk_employee_transaction_failed",e?.name||"Error");
+      if(/unique|constraint|foreign key/i.test(String(e?.message||""))) return json({error:"bulk_import_conflict_no_rows_committed"},409);
+      return json({error:"bulk_import_failed_no_rows_committed"},503);
+    }
+    return json({created:prepared.length,atomic:true},201);
+  }
+
   const employeeHistory=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/history$/i);
   if(employeeHistory&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
@@ -551,6 +584,21 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
     return json({settings:rows.results});
+  }
+  if(path==="/api/admin/settings"&&method==="PUT") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const key=String(data?.key||""),value=String(data?.value??"").trim();
+    const allowed={admin_phone:/^0[0-9]{10}$/,badge_expiry:/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/};
+    if(!allowed[key]||!allowed[key].test(value)) return json({error:"invalid_setting"},400);
+    if(key==="badge_expiry"&&!Number.isFinite(Date.parse(value+"T00:00:00Z"))) return json({error:"invalid_badge_expiry"},400);
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO settings(key,value,updated_by,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,value,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"setting_updated","setting",key,JSON.stringify({key}))
+      ]);
+    } catch(e) { console.error("[admin] setting_update_failed",e?.name||"Error"); return json({error:"setting_update_temporarily_unavailable"},503); }
+    return json({updated:true,key});
   }
   if(path==="/api/org-units"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
