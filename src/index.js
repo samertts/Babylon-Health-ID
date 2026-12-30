@@ -533,6 +533,27 @@ async function route(req,env) {
     }
     return json({printed:true});
   }
+  const reissueMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/reissue$/i);
+  if(reissueMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const old=await env.DB.prepare("SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.lifecycle_state,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(reissueMatch[1]).first();
+    if(!old) return json({error:"request_not_found"},404);
+    if(!old.active) return json({error:"employee_inactive"},409);
+    if(!["lost","damaged","suspended"].includes(old.lifecycle_state)) return json({error:"badge_not_eligible_for_reissue"},409);
+    if(!["approved","printed"].includes(old.status)) return json({error:"approved_badge_required"},409);
+    const existing=await env.DB.prepare("SELECT id FROM badge_requests WHERE replaces_request_id=?").bind(old.id).first();
+    if(existing) return json({error:"badge_already_reissued",replacement_request_id:existing.id},409);
+    const data=await bodyJson(req), note=String(data?.note||"").trim().slice(0,300);
+    const id=crypto.randomUUID(), badgeNumber="BHID-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+    const results=await env.DB.batch([
+      env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id) VALUES(?,?,?,?, 'pending',?,'2027-12-31','active',?)")
+        .bind(id,old.employee_id,old.portrait_key,old.design_id,badgeNumber,old.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'badge_reissue_requested','badge_request',?,? WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
+        .bind(crypto.randomUUID(),user.id,id,JSON.stringify({replaces_request_id:old.id,reason:note}),id)
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"reissue_not_created"},409);
+    return json({created:true,request_id:id,replaces_request_id:old.id,status:"pending"},201);
+  }
   const lifecycleMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/lifecycle$/i);
   if(lifecycleMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
