@@ -330,12 +330,15 @@ async function route(req,env) {
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,key,tokenHash,now),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(tokenHash,now)
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND NOT EXISTS(SELECT 1 FROM badge_requests r WHERE r.employee_id=v.employee_id AND r.status IN ('pending','approved'))").bind(requestId,key,tokenHash,now),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT employee_id FROM badge_requests WHERE id=?)").bind(tokenHash,now,requestId),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,NULL,'badge_request_submitted','badge_request',?,'{}' WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
+          .bind(crypto.randomUUID(),requestId,requestId)
       ]);
       if(!results[0]?.meta?.changes) {
         await deletePrivateFile(env,key);
-        return json({error:"verification_already_used_or_expired"},409);
+        const existing=await env.DB.prepare("SELECT 1 AS found FROM badge_requests r JOIN verification_tokens v ON v.employee_id=r.employee_id WHERE v.token_hash=? AND r.status IN ('pending','approved') LIMIT 1").bind(tokenHash).first();
+        return json({error:existing?"active_badge_request_exists":"verification_already_used_or_expired"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
     return json({submitted:true,request_id:requestId,status:"pending"},201);
@@ -555,9 +558,22 @@ async function route(req,env) {
     const form=await boundedFormData(req,3*1024*1024), file=form.get("logo");
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
+    const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     await putPrivateFile(env,key,file);
-    await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
-    await audit(env,user,"official_logo_updated","setting","official_logo_key");
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"official_logo_updated","setting","official_logo_key","{}")
+      ]);
+    } catch(e) {
+      try { await deletePrivateFile(env,key); } catch(cleanupError) { console.error("[storage] logo_orphan_cleanup_failed",cleanupError?.name||"Error"); }
+      throw e;
+    }
+    if(previous?.value&&previous.value!==key) {
+      try { await deletePrivateFile(env,previous.value); }
+      catch(e) { console.error("[storage] previous_logo_cleanup_failed",e?.name||"Error"); }
+    }
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
@@ -567,9 +583,20 @@ async function route(req,env) {
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
-    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
-    await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
-    await audit(env,user,"badge_design_uploaded","badge_design",id);
+    try {
+      await putPrivateFile(env,backKey,back);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"badge_design_uploaded","badge_design",id,"{}")
+      ]);
+    } catch(e) {
+      for(const objectKey of [frontKey,backKey]) {
+        try { await deletePrivateFile(env,objectKey); }
+        catch(cleanupError) { console.error("[storage] design_orphan_cleanup_failed",cleanupError?.name||"Error"); }
+      }
+      throw e;
+    }
     return json({created:true,id,status:"pending_approval"},201);
   }
   if(path==="/api/admin/designs"&&method==="GET") {
@@ -584,9 +611,10 @@ async function route(req,env) {
     if(!target) return json({error:"design_not_found"},404);
     await env.DB.batch([
       env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
-      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1])
+      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"badge_design_approved","badge_design",designApprove[1],"{}")
     ]);
-    await audit(env,user,"badge_design_approved","badge_design",designApprove[1]);
     return json({approved:true});
   }
 
