@@ -1,5 +1,5 @@
 # Deploy static landing page from the maintained development branch to GitHub Pages
-name: Deploy public documentation to Pages
+name: Deploy static content to Pages
 
 on:
   # Runs on pushes targeting the default branch
@@ -32,15 +32,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: develop/camera-and-pages
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           name: pages-${{ github.run_id }}-${{ github.run_attempt }}
-          # Publish documentation only; the operational app is served by Cloudflare Worker
-          path: docs
+          # Upload static site from development branch
+          path: '.'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

@@ -1,16 +1,22 @@
 {
   "id": "/",
   "name": "منصة الهويات الوظيفية – دائرة صحة بابل",
-  "short_name": "هوية بابل",
-  "description": "منصة طلب وإدارة الباجات التعريفية لقطاع الهاشمية",
-  "lang": "ar",
+  "short_name": "باجات بابل",
+  "description": "منصة تقديم وإدارة طلبات الباجات التعريفية لموظفي دائرة صحة بابل",
+  "lang": "ar-IQ",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#f2f5f9",
   "theme_color": "#092e57",
   "icons": [
-    {"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
   ]
 }
