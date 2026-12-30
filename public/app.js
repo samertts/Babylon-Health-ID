@@ -779,7 +779,7 @@ async function loadOrgImports(){
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
-async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+x.id+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+x.id+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+b.dataset.previewFront+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+b.dataset.previewBack+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
@@ -791,16 +791,16 @@ async function loadRequests(){try{
   const requestLabel=(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
   let actions="—";
   if(x.status==="pending") {
-   actions="<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>";
+   actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
   } else if(issued) {
-   actions=(condition==="active"?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
-   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+x.id+"'>تحديث الحالة</button> ";
-   if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+x.id+"'>طلب استبدال</button>";
+   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
+   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
+   if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
- $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.photo+"/photo","_blank","noopener"));
- $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.card+"/card","_blank","noopener"));
+ $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+encodeURIComponent(b.dataset.photo)+"/photo","_blank","noopener"));
+ $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+encodeURIComponent(b.dataset.card)+"/card","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>{if(confirm("هل راجعت بيانات الموظف والصورة وتوافق على إصدار الباج؟"))review(b.dataset.approve,"approved");});
  $("#requestRows").querySelectorAll("[data-reject]").forEach(b=>b.onclick=()=>{const note=prompt("اكتب سبب رفض الطلب (إلزامي):");if(note&&note.trim())review(b.dataset.reject,"rejected",note.trim());});
  $("#requestRows").querySelectorAll("[data-replace]").forEach(b=>b.onclick=async()=>{
@@ -808,7 +808,7 @@ async function loadRequests(){try{
   if(!reason||reason.trim().length<3)return;
   if(!confirm("سيُنشأ طلب استبدال بانتظار الاعتماد، وسيبقى الباج القديم غير صالح. هل تريد المتابعة؟"))return;
   try{
-   await api("/api/admin/requests/"+b.dataset.replace+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
+   await api("/api/admin/requests/"+encodeURIComponent(b.dataset.replace)+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
    msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
   }catch(e){const errors={employee_has_pending_request:"لدى الموظف طلب باج قيد المراجعة بالفعل.",replacement_request_already_exists:"يوجد طلب استبدال قيد المراجعة أو معتمد لهذا الباج."};msg(errors[e.message]||e.message);}
  });
@@ -816,11 +816,11 @@ async function loadRequests(){try{
   const choice=prompt("حدد حالة الباج بكتابة إحدى الكلمات التالية:\nactive = سليم\ndamaged = تالف\nlost = مفقود","active");
   if(!["active","damaged","lost"].includes(choice))return;
   const note=prompt("اكتب سبب تحديث الحالة (إلزامي):");if(!note||note.trim().length<3)return;
-  try{await api("/api/admin/requests/"+b.dataset.condition+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();}catch(e){msg(e.message);}
+  try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.condition)+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();}catch(e){msg(e.message);}
  });
  }catch(e){msg(e.message)}}
 
-async function review(id,status,note=""){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
+async function review(id,status,note=""){try{await api("/api/admin/requests/"+encodeURIComponent(id)+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,note})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
 
 let lastDeviceReport="";
 function formatMs(value){return Number.isFinite(value)&&value>=0?Math.round(value)+" مللي ثانية":"غير متاح";}
