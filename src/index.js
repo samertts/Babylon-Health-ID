@@ -430,6 +430,12 @@ async function route(req,env) {
   }
   const user=await session(req,env);
   if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
+  if(path==="/api/auth/permissions"&&method==="GET") {
+    if(!user) return json({error:"unauthorized"},401);
+    if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
+    const rows=await env.DB.prepare("SELECT permission_key FROM user_permissions WHERE user_id=?").bind(user.id).all();
+    return json({permissions:(rows.results||[]).map(row=>row.permission_key)});
+  }
 
   // Public status lookup deliberately exposes no employee identity or personal data.
   if(path==="/api/public/badge-status"&&method==="GET") {
