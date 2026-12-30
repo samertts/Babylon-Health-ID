@@ -521,8 +521,15 @@ async function route(req,env) {
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const p=pageOptions(url),term="%"+p.q+"%";
-    const where=p.q?" WHERE e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ? OR r.status LIKE ? OR r.badge_condition LIKE ?":"";
-    const binds=p.q?[term,term,term,term,term,term]:[];
+    const status=String(url.searchParams.get("status")||"");
+    const condition=String(url.searchParams.get("condition")||"");
+    const validStatuses=["pending","approved","rejected","printed"];
+    const validConditions=["active","damaged","lost","replaced"];
+    const clauses=[],binds=[];
+    if(p.q){clauses.push("(e.employee_number LIKE ? OR e.full_name LIKE ? OR e.job_title LIKE ? OR o.name LIKE ? OR r.status LIKE ? OR r.badge_condition LIKE ?)");binds.push(term,term,term,term,term,term);}
+    if(validStatuses.includes(status)){clauses.push("r.status=?");binds.push(status);}
+    if(validConditions.includes(condition)){clauses.push("r.badge_condition=?");binds.push(condition);}
+    const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
     const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where).bind(...binds).first();
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id"+where+" ORDER BY r.submitted_at DESC,r.id LIMIT ? OFFSET ?").bind(...binds,p.pageSize,p.offset).all();
     return json({requests:rows.results,pagination:pageMeta(p,Number(count?.total||0))});
