@@ -148,7 +148,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager"||!grants.has("employees.read");$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=d.user.role!=="hr_manager"||!grants.has("employees.read");$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
@@ -536,6 +536,108 @@ $("#addOrgUnit").onclick=async()=>{
 };
 $("#cancelOrgEdit").onclick=()=>{$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;refreshOrgParentOptions();};
 
+let stagedOrgRows=[],activeOrgImportId=null,activeOrgImportCanApprove=false;
+function normalizeOrgKind(value){
+ const v=String(value||"").trim().toLocaleLowerCase();
+ return ({ "قطاع":"sector","شعبة":"division","مركز صحي":"center","مركز":"center","وحدة":"unit","sector":"sector","division":"division","center":"center","unit":"unit" })[v]||v;
+}
+function renderOrgImportPreview(rows){
+ $("#orgExcelPreview").hidden=!rows.length;
+ $("#orgExcelPreviewRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.line)+"</td><td>"+esc(x.name)+"</td><td>"+esc(orgKindLabel(x.kind))+"</td><td>"+(x.errors?.length?"<span class='error'>"+esc(x.errors.join(" / "))+"</span>":x.warnings?.length?"<span class='notice'>"+esc(x.warnings.join(" / "))+"</span>":"<span class='ok'>صالحة</span>")+"</td></tr>").join("");
+}
+$("#orgExcelFile").onchange=async e=>{
+ try{
+  if(activeOrgImportId)throw Error("ألغِ دفعة الهيكل الحالية قبل اختيار ملف آخر.");
+  const file=e.target.files[0];stagedOrgRows=[];
+  if(!file){$("#previewOrgImport").disabled=true;renderOrgImportPreview([]);return;}
+  if(file.size>10*1024*1024)throw Error("حجم الملف أكبر من 10 ميغابايت.");
+  const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");
+  const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
+  const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
+  if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");
+  if(rows.length>500)throw Error("الحد الأقصى 500 وحدة في الدفعة الواحدة.");
+  const refs=new Set();
+  stagedOrgRows=rows.map((row,index)=>{
+   const name=readExcelField(row,["name","اسم الوحدة","اسم"]),kind=normalizeOrgKind(readExcelField(row,["kind","نوع الوحدة","النوع"]));
+   const ref=readExcelField(row,["ref","الرمز","رمز الوحدة"])||("row-"+(index+2));
+   const parent_ref=readExcelField(row,["parent_ref","رمز الوحدة الأعلى","رمز الأب"]);
+   const parent_id=readExcelField(row,["parent_id","معرف الوحدة الأعلى","معرف الأب"]);
+   const errors=[];
+   if(name.length<2||name.length>120)errors.push("اسم الوحدة غير صالح");
+   if(!["sector","division","center","unit"].includes(kind))errors.push("نوع الوحدة غير معروف");
+   if(ref.length>64||refs.has(ref))errors.push("الرمز مفقود أو مكرر");
+   if(kind==="sector"&&(parent_ref||parent_id))errors.push("القطاع لا يرتبط بوحدة أعلى");
+   if(kind!=="sector"&&!parent_ref&&!parent_id)errors.push("يجب تحديد الوحدة الأعلى");
+   if(ref)refs.add(ref);
+   return {line:index+2,name,kind,ref,parent_ref,parent_id:parent_id||null,source_row_number:index+2,errors,warnings:[]};
+  });
+  renderOrgImportPreview(stagedOrgRows);
+  $("#orgExcelSummary").textContent="عدد الوحدات: "+stagedOrgRows.length+" | أخطاء أولية: "+stagedOrgRows.filter(x=>x.errors.length).length;
+  $("#previewOrgImport").disabled=false;
+  msg("تمت قراءة ملف الهيكل محلياً. لم تُرسل البيانات إلى الخادم بعد.",true);
+ }catch(error){stagedOrgRows=[];renderOrgImportPreview([]);$("#previewOrgImport").disabled=true;msg(error.message);}
+};
+$("#previewOrgImport").onclick=async()=>{
+ if(activeOrgImportId||!stagedOrgRows.length)return;
+ const btn=$("#previewOrgImport");btn.disabled=true;
+ try{
+  const file=$("#orgExcelFile").files[0];
+  const preview=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"org_units",source_filename:file?.name||"organization.xlsx",
+   rows:stagedOrgRows.map(({line,name,kind,ref,parent_ref,parent_id,source_row_number})=>({name,kind,ref,parent_ref,parent_id,source_row_number}))
+  })});
+  activeOrgImportId=preview.batch_id;activeOrgImportCanApprove=!!preview.can_approve;
+  await loadOrgImports();
+  const detail=await api("/api/hr/imports/"+encodeURIComponent(preview.batch_id));
+  const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
+  const results=stagedOrgRows.map(row=>{
+   const result=byLine.get(Number(row.line));if(!result)return row;
+   return {...row,errors:result.errors||[],warnings:result.warnings||[]};
+  });
+  renderOrgImportPreview(results);
+  $("#orgExcelSummary").textContent="دفعة "+preview.batch_id+" | السجلات: "+preview.total_rows+" | الأخطاء: "+preview.error_count+" | التحذيرات: "+preview.warning_count;
+  $("#approveOrgImport").hidden=false;$("#cancelOrgImport").hidden=false;
+  $("#approveOrgImport").disabled=!activeOrgImportCanApprove;
+  btn.textContent="تمت المعاينة الخادمية";
+  msg(activeOrgImportCanApprove?"الهيكل اجتاز التحقق. لم تُضف الوحدات بعد؛ اضغط اعتماد الهيكل لإتمام العملية.":"توجد أخطاء في الهيكل. ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeOrgImportCanApprove);
+ }catch(error){
+  if(activeOrgImportId){activeOrgImportCanApprove=false;$("#cancelOrgImport").hidden=false;$("#approveOrgImport").hidden=false;$("#approveOrgImport").disabled=true;}
+  else btn.disabled=false;
+  msg("تعذرت معاينة الهيكل: "+error.message);
+ }
+};
+$("#approveOrgImport").onclick=async()=>{
+ if(!activeOrgImportId||!activeOrgImportCanApprove)return;
+ const btn=$("#approveOrgImport");btn.disabled=true;
+ try{
+  const result=await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/approve",{method:"POST"});
+  msg("تم اعتماد الهيكل وإضافة "+result.imported+" وحدة تنظيمية.",true);
+  activeOrgImportId=null;activeOrgImportCanApprove=false;stagedOrgRows=[];
+  $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
+  $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
+  await loadUnits();await loadOrgImports();await loadAudit();
+ }catch(error){msg("لم يتم اعتماد الهيكل: "+error.message);btn.disabled=false;}
+};
+$("#cancelOrgImport").onclick=async()=>{
+ if(!activeOrgImportId)return;
+ const btn=$("#cancelOrgImport");btn.disabled=true;
+ try{
+  await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/cancel",{method:"POST"});
+  activeOrgImportId=null;activeOrgImportCanApprove=false;stagedOrgRows=[];
+  $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
+  $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
+  await loadOrgImports();msg("تم إلغاء دفعة الهيكل دون إضافة وحدات.",true);
+ }catch(error){msg("تعذر إلغاء دفعة الهيكل: "+error.message);}
+ finally{btn.disabled=false;}
+};
+async function loadOrgImports(){
+ const root=$("#orgImportHistory");if(!root)return;
+ try{
+  const d=await api("/api/hr/imports"),labels={staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
+  root.innerHTML=(d.imports||[]).filter(x=>x.import_type==="org_units").slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='6'>لا توجد دفعات استيراد للهيكل.</td></tr>";
+ }catch(error){root.innerHTML="<tr><td colspan='6'>تعذر تحميل سجل الهيكل: "+esc(error.message)+"</td></tr>";}
+}
+$("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+x.id+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+x.id+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+x.id+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+b.dataset.previewFront+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+b.dataset.previewBack+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+b.dataset.design+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
