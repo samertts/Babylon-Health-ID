@@ -46,7 +46,7 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn("NOT EXISTS(SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)", self.source)
 
     def test_hr_accounts_can_be_reactivated_and_the_action_is_audited(self):
-        self.assertIn(r"\\/enable", self.source)
+        self.assertIn("enable$/i)", self.source)
         self.assertIn('"hr_account_reactivated"', self.source)
         self.assertIn('data-enable-hr', self.app)
 
