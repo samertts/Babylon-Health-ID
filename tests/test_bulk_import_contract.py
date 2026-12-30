@@ -8,19 +8,13 @@ class BulkEmployeeImportContractTests(unittest.TestCase):
         cls.worker = Path("src/index.js").read_text(encoding="utf-8")
         cls.client = Path("public/app.js").read_text(encoding="utf-8")
 
-    def test_bulk_endpoint_is_role_protected_and_bounded(self):
-        self.assertIn('path==="/api/hr/employees/bulk"&&method==="POST"', self.worker)
-        self.assertIn('requireRole(user,["system_admin","hr_manager"])', self.worker)
-        self.assertIn("data.employees.length>10", self.worker)
-
-    def test_employee_and_audit_rows_share_one_d1_batch(self):
+    def test_legacy_bulk_endpoint_requires_staged_import(self):
         start = self.worker.index('path==="/api/hr/employees/bulk"')
         end = self.worker.index('path==="/api/hr/employees"&&method==="GET"', start)
         route = self.worker[start:end]
-        self.assertIn("INSERT INTO employees", route)
-        self.assertIn("INSERT INTO audit_logs", route)
-        self.assertIn("await env.DB.batch(statements)", route)
-        self.assertNotIn("await env.DB.prepare(\"INSERT INTO employees", route)
+        self.assertIn('requireRole(user,["system_admin","hr_manager"])', route)
+        self.assertIn("staged_import_required", route)
+        self.assertNotIn("INSERT INTO employees", route)
 
     def test_ui_uses_staged_server_review_instead_of_unbounded_direct_import(self):
         self.assertIn("/api/hr/imports/preview", self.client)
