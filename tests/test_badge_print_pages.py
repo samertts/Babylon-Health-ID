@@ -27,6 +27,12 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn('aria-current', app)
         self.assertIn('class="dashboard-nav"', html)
         self.assertIn(".admin-page[hidden]", html)
+        self.assertIn("function initializePanelPages(panelSelector)", app)
+        self.assertIn('initializePanelPages("#hrPanel")', app)
+        self.assertIn('href="#importSection"', html)
+        self.assertIn('href="#directorySection"', html)
+        self.assertIn("panel._activatePage=activate", app)
+        self.assertIn('window.addEventListener("popstate"', app)
 
     def test_designs_have_front_and_back_preview_actions(self):
         app = (ROOT / "public/app.js").read_text(encoding="utf-8")
