@@ -220,7 +220,7 @@ async function refreshAuth(){
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCamera();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stopCamera();const status=$("#cameraStatus");if(status&&$("#idCamera")&&!$("#idCamera").hidden)status.textContent="توقفت الكاميرا عند مغادرة الصفحة؛ أعد تشغيلها.";$("#takeId").disabled=true;$("#takeIdInline").disabled=true;}});
 $("#checkBadgeStatus").onclick=async()=>{
  const number=$("#badgeStatusNumber").value.trim().toUpperCase(), output=$("#badgeStatusResult");
  output.textContent="جارٍ التحقق…";
@@ -342,6 +342,13 @@ async function ocrCanvas(canvas){
  else result=await Tesseract.recognize(prepared,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";}});
  const text=String(result?.data?.text||"").trim();
  $("#ocrText").value=text;
+ // Suggest a likely Arabic name only when the field is empty; never treat OCR as verified identity.
+ if(!$("#fullName").value.trim()){
+  const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]);
+  const nameLine=text.split(/\\r?\\n/).map(line=>line.replace(/[^\\u0600-\\u06FF\\s]/g," ").replace(/\\s+/g," ").trim())
+   .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));});
+  if(nameLine)$("#fullName").value=nameLine;
+ }
  const digits=normalizeOcrDigits(text);
  const candidates=[...new Set((digits.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(x=>x.replace(/\D/g,"")))];
  if(candidates.length===1){$("#nationalId").value=candidates[0];$("#ocrProgress").textContent="تم استخراج رقم محتمل. راجعه يدوياً قبل التحقق.";}
