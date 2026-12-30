@@ -108,7 +108,22 @@ function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle"].fo
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
 $("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
-async function loadUnits(){try{const d=await api("/api/org-units");const byId=Object.fromEntries(d.org_units.map(x=>[x.id,x]));const label=x=>{let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<4){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ")+" ("+x.kind+")";};const opts="<option value=\"\">غير محدد</option>"+d.org_units.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");$("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;}catch(e){msg(e.message)}}
+let orgCache=[];
+function orgLabel(x,byId){let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n++<5){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ");}
+function renderOrgRows(){
+ const q=($("#orgSearch")?.value||"").trim().toLocaleLowerCase(),byId=Object.fromEntries(orgCache.map(x=>[x.id,x]));
+ const rows=orgCache.filter(x=>(orgLabel(x,byId)+" "+x.kind).toLocaleLowerCase().includes(q));
+ $("#orgRows").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[x.kind]||x.kind)+"</td><td>"+esc(byId[x.parent_id]?.name||"—")+"</td></tr>").join(""):"<tr><td colspan='3'>لا توجد وحدات مطابقة.</td></tr>";
+ $("#metricUnits").textContent=orgCache.length;
+}
+async function loadUnits(){try{
+ const d=await api("/api/org-units");orgCache=d.org_units||[];
+ const byId=Object.fromEntries(orgCache.map(x=>[x.id,x]));
+ const opts="<option value=\"\">غير محدد</option>"+orgCache.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(orgLabel(x,byId)+" ("+x.kind+")")+"</option>").join("");
+ $("#empUnit").innerHTML=opts;$("#parentUnit").innerHTML=opts;renderOrgRows();
+ }catch(e){msg("تعذر تحميل الهيكل التنظيمي: "+e.message)}}
+$("#orgSearch")?.addEventListener("input",renderOrgRows);
+
 function renderEmployeeRows(){
  const rows=window.employeeCache||[],q=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
  const filtered=rows.filter(x=>[x.employee_number,x.full_name,x.job_title].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
@@ -187,7 +202,7 @@ async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#des
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
- $("#requestRows").innerHTML=d.requests.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+(labels[x.status]||esc(x.status))+"</td><td>"+(x.status==="pending"?"<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":((x.status==="approved"||x.status==="printed")?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button>":"—"))+"</td></tr>").join("");
+ const requests=d.requests||[];$("#metricRequests").textContent=requests.length;$("#metricPending").textContent=requests.filter(x=>x.status==="pending").length;$("#adminDashboardStatus").textContent="تم تحديث مؤشرات الإدارة.";$("#requestRows").innerHTML=requests.map(x=>"<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+(labels[x.status]||esc(x.status))+"</td><td>"+(x.status==="pending"?"<button data-photo='"+x.id+"'>معاينة الصورة</button> <button data-approve='"+x.id+"'>اعتماد</button> <button data-reject='"+x.id+"'>رفض</button>":((x.status==="approved"||x.status==="printed")?"<button data-card='"+x.id+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button>":"—"))+"</td></tr>").join("");
  $("#requestRows").querySelectorAll("[data-photo]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.photo+"/photo","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-card]").forEach(b=>b.onclick=()=>window.open("/api/admin/requests/"+b.dataset.card+"/card","_blank","noopener"));
  $("#requestRows").querySelectorAll("[data-approve]").forEach(b=>b.onclick=()=>review(b.dataset.approve,"approved"));
@@ -196,7 +211,7 @@ async function loadRequests(){try{
 
 async function review(id,status){try{await api("/api/admin/requests/"+id+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});msg("تم تحديث حالة الطلب.",true);loadRequests();}catch(e){msg(e.message)}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
-async function loadHrUsers(){try{const d=await api("/api/admin/users");$("#hrRows").innerHTML=d.users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
+async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=d.users||[];$("#metricHrUsers").textContent=users.length;$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 refreshAuth();
