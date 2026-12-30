@@ -10,8 +10,9 @@ CREATE TABLE IF NOT EXISTS user_permissions (
 );
 CREATE INDEX IF NOT EXISTS idx_user_permissions_key ON user_permissions(permission_key);
 
--- Preserve the existing HR manager experience when moving from role checks
--- to explicit grants. The system administrator remains the grant owner.
+-- Grant HR managers only the employee-registry permissions by default.
+-- Request review, printing, badge-condition, and design permissions require
+-- an explicit per-user grant from the system administrator.
 INSERT INTO user_permissions(user_id, permission_key, granted_by)
 SELECT u.id, p.permission_key, admin.id
 FROM users u
