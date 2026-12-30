@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS import_batches (
   import_type TEXT NOT NULL CHECK(import_type IN ('employees','org_units')),
   status TEXT NOT NULL DEFAULT 'staged' CHECK(status IN ('staged','approved','cancelled')),
   source_filename TEXT NOT NULL,
-  total_rows INTEGER NOT NULL CHECK(total_rows BETWEEN 1 AND 500),
+  total_rows INTEGER NOT NULL CHECK(total_rows BETWEEN 1 AND 1000),
   error_count INTEGER NOT NULL DEFAULT 0 CHECK(error_count >= 0),
   warning_count INTEGER NOT NULL DEFAULT 0 CHECK(warning_count >= 0),
   created_by TEXT NOT NULL REFERENCES users(id),
