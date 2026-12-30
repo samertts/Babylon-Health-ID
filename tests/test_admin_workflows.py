@@ -45,6 +45,11 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(self.source.count("WHERE changes()>0"), 2)
         self.assertIn("NOT EXISTS(SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)", self.source)
 
+    def test_hr_accounts_can_be_reactivated_and_the_action_is_audited(self):
+        self.assertIn('"/enable"', self.source)
+        self.assertIn('"hr_account_reactivated"', self.source)
+        self.assertIn('data-enable-hr', self.app)
+
     def test_org_parent_selector_is_filtered_by_unit_kind(self):
         self.assertIn('parentKinds={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]}', self.app)
         self.assertIn('$("#parentUnit").required=kind!=="sector"', self.app)
