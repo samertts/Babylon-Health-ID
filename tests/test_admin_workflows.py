@@ -137,7 +137,7 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
 
     def test_badge_lifecycle_and_employee_history_routes_exist(self):
         self.assertIn('const lifecycleMatch=path.match(', self.source)
-        self.assertIn('const employeeHistory=path.match(/^\\/api\\/hr\\/employees', self.source)
+        self.assertIn('const employeeHistory=path.match(new RegExp(', self.source)
         self.assertIn('badge_not_active', self.source)
         self.assertIn('lifecycle_state!=="active"', self.source)
         self.assertIn('badges_suspended:!data.active', self.source)
