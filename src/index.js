@@ -581,6 +581,8 @@ async function route(req,env) {
     const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row) return json({error:"request_not_found"},404);
     if(!row.employee_active) return json({error:"employee_inactive"},409);
+    if(row.lifecycle_state!=="active") return json({error:"badge_not_active"},409);
+    if(row.expires_on&&row.expires_on<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
     if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
