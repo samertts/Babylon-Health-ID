@@ -375,26 +375,51 @@ async function route(req,env) {
     const seenNumbers=new Set(),seenNational=new Set(),seenNames=new Set(),refs=new Map();
     const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
     let errorsTotal=0,warningsTotal=0;
+    const employeeInputs=[];
+    const existingNumbers=new Set(),existingNational=new Set(),existingNames=new Set(),activeUnitIds=new Set();
+    if(data.type==="employees"){
+      if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32)return json({error:"server_not_configured"},503);
+      for(const row of data.rows){
+        const employeeNo=String(row?.employee_number||"").trim(),fullName=String(row?.full_name||"").trim();
+        const national=normalizeNationalId(row?.national_id),nameKey=normalizeName(fullName);
+        employeeInputs.push({employeeNo,fullName,national,jobTitle:String(row?.job_title||"").trim().slice(0,160),
+          unitId:row?.org_unit_id?String(row.org_unit_id):null,noKey:employeeNo.toLowerCase(),nameKey,
+          nationalHash:national?await hmac(national,env.NATIONAL_ID_PEPPER):""});
+      }
+      const units=await env.DB.prepare("SELECT id FROM org_units WHERE active=1").all();
+      for(const unit of units.results||[])activeUnitIds.add(unit.id);
+      for(let start=0;start<employeeInputs.length;start+=200){
+        const chunk=employeeInputs.slice(start,start+200);
+        const groups=[
+          ["lower(employee_number)",chunk.map(x=>x.noKey).filter(Boolean)],
+          ["national_id_hash",chunk.map(x=>x.nationalHash).filter(Boolean)],
+          ["normalized_name",chunk.map(x=>x.nameKey).filter(Boolean)]
+        ].filter(x=>x[1].length);
+        if(!groups.length)continue;
+        const binds=[],where=groups.map(([column,values])=>{binds.push(...values);return column+" IN ("+values.map(()=>"?").join(",")+")";}).join(" OR ");
+        const existing=await env.DB.prepare("SELECT employee_number,normalized_name,national_id_hash FROM employees WHERE "+where).bind(...binds).all();
+        for(const item of existing.results||[]){
+          existingNumbers.add(String(item.employee_number||"").toLowerCase());
+          if(item.normalized_name)existingNames.add(item.normalized_name);
+          if(item.national_id_hash)existingNational.add(item.national_id_hash);
+        }
+      }
+    }
     for(let i=0;i<data.rows.length;i++){
       const row=data.rows[i]||{},errors=[],warnings=[];
       let payload={id:crypto.randomUUID()};
       if(data.type==="employees"){
-        const employeeNo=String(row.employee_number||"").trim(),fullName=String(row.full_name||"").trim();
-        const national=normalizeNationalId(row.national_id),jobTitle=String(row.job_title||"").trim().slice(0,160);
-        const unitId=row.org_unit_id?String(row.org_unit_id):null;
+        const input=employeeInputs[i],{employeeNo,fullName,national,jobTitle,unitId,noKey,nameKey,nationalHash}=input;
         if(employeeNo.length<2||employeeNo.length>40)errors.push("invalid_employee_number");
         if(fullName.length<5||fullName.length>160)errors.push("invalid_full_name");
         if(national.length<8||national.length>20)errors.push("invalid_national_id");
-        if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32)return json({error:"server_not_configured"},503);
-        const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):"";
-        const noKey=employeeNo.toLowerCase(),nameKey=normalizeName(fullName);
         if(noKey&&seenNumbers.has(noKey))errors.push("duplicate_employee_number_in_file");else if(noKey)seenNumbers.add(noKey);
         if(nationalHash&&seenNational.has(nationalHash))errors.push("duplicate_national_id_in_file");else if(nationalHash)seenNational.add(nationalHash);
         if(nameKey&&seenNames.has(nameKey))warnings.push("possible_duplicate_name_in_file");else if(nameKey)seenNames.add(nameKey);
-        if(noKey){const exists=await env.DB.prepare("SELECT id FROM employees WHERE lower(employee_number)=? LIMIT 1").bind(noKey).first();if(exists)errors.push("employee_number_already_exists");}
-        if(nationalHash){const exists=await env.DB.prepare("SELECT id FROM employees WHERE national_id_hash=? LIMIT 1").bind(nationalHash).first();if(exists)errors.push("national_id_already_exists");}
-        if(nameKey){const exists=await env.DB.prepare("SELECT id FROM employees WHERE normalized_name=? LIMIT 1").bind(nameKey).first();if(exists)warnings.push("possible_duplicate_name_in_registry");}
-        if(unitId){const unit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unitId).first();if(!unit)errors.push("org_unit_not_found_or_inactive");}
+        if(noKey&&existingNumbers.has(noKey))errors.push("employee_number_already_exists");
+        if(nationalHash&&existingNational.has(nationalHash))errors.push("national_id_already_exists");
+        if(nameKey&&existingNames.has(nameKey))warnings.push("possible_duplicate_name_in_registry");
+        if(unitId&&!activeUnitIds.has(unitId))errors.push("org_unit_not_found_or_inactive");
         if(!unitId)warnings.push("employee_without_org_unit");
         payload={id:payload.id,employee_number:employeeNo,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId};
       } else {
