@@ -227,6 +227,12 @@ function setupTablePagination(inputId,bodyId){
 function tableUrl(path,bodyId){
  const s=tablePagination.get(bodyId)?.state;if(!s)return path;
  const params=new URLSearchParams({page:String(s.page),page_size:String(s.pageSize),q:s.q});
+ if(bodyId==="requestRows"){
+  const status=document.querySelector("#requestStatusFilter")?.value||"";
+  const condition=document.querySelector("#requestConditionFilter")?.value||"";
+  if(status)params.set("status",status);
+  if(condition)params.set("condition",condition);
+ }
  return path+"?"+params.toString();
 }
 function setTableLoader(bodyId,reload){const s=tablePagination.get(bodyId)?.state;if(s)s.reload=reload;}
@@ -409,4 +415,5 @@ async function loadAudit(){try{setTableLoader("auditRows",loadAudit);const reque
 async function loadHrUsers(){try{setTableLoader("hrRows",loadHrUsers);const requestVersion=beginTableRequest("hrRows");const d=await api(tableUrl("/api/admin/users","hrRows"));if(!isCurrentTableRequest("hrRows",requestVersion))return;$("#hrRows").innerHTML=d.users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"—")+"</td></tr>").join("");updateTablePagination("hrRows",d.pagination);$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف حساب الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}});}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
+["#requestStatusFilter","#requestConditionFilter"].forEach(selector=>$(selector)?.addEventListener("change",()=>{const item=tablePagination.get("requestRows");if(item)item.state.page=1;loadRequests();}));
 refreshAuth();
