@@ -112,7 +112,35 @@ async function session(req,env) {
   if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
   return row;
 }
+const PERMISSION_CATALOG={
+ "employees.read":"عرض سجل الموظفين",
+ "employees.write":"إضافة وتعديل وإيقاف الموظفين",
+ "employees.import":"استيراد الموظفين من Excel",
+ "requests.read":"عرض طلبات الباج",
+ "requests.review":"اعتماد ورفض طلبات الباج",
+ "requests.print":"طباعة الباجات وتأكيد الطباعة",
+ "badges.condition":"تحديث حالة الباج (تالف/مفقود/مستبدل)",
+ "org.read":"عرض الهيكل التنظيمي",
+ "org.write":"إدارة القطاعات والشعب والمراكز والوحدات",
+ "designs.read":"عرض التصاميم ومعاينتها",
+ "designs.write":"رفع واعتماد وتفعيل التصاميم",
+ "branding.write":"إدارة شعار الدائرة",
+ "audit.read":"عرض سجل التدقيق",
+ "stats.read":"عرض الإحصائيات",
+ "users.read":"عرض حسابات المستخدمين",
+ "users.manage":"إنشاء الحسابات وتعديلها وإيقافها ومنح الصلاحيات"
+};
 function requireRole(user,roles) { return !!user && roles.includes(user.role); }
+async function hasPermission(env,user,key){
+ if(!user||!user.active)return false;
+ if(user.role==="system_admin")return true;
+ if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
+ const row=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
+ return !!row;
+}
+async function requirePermission(env,user,key){
+ return await hasPermission(env,user,key);
+}
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
 
@@ -554,6 +582,56 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
     return json({employees:rows.results});
+  }
+
+  if(path==="/api/admin/permissions/catalog"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    return json({permissions:Object.entries(PERMISSION_CATALOG).map(([key,label])=>({key,label}))});
+  }
+  if(path==="/api/admin/users"&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
+    const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
+    const byUser={};
+    for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
+    return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
+  }
+  const permissionTarget=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/permissions$/i);
+  if(permissionTarget&&method==="PUT") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(permissionTarget[1]===user.id) return json({error:"system_admin_permissions_are_immutable"},409);
+    const data=await bodyJson(req);
+    if(!Array.isArray(data?.permissions)||data.permissions.length>Object.keys(PERMISSION_CATALOG).length) return json({error:"invalid_permissions"},400);
+    const permissions=[...new Set(data.permissions)];
+    if(permissions.some(key=>typeof key!=="string"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))) return json({error:"unknown_permission"},400);
+    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
+    if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
+    try {
+      const statements=[
+        env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
+        ...permissions.map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(target.id,key,user.id)),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_permissions_replaced","user",target.id,JSON.stringify({permission_count:permissions.length}))
+      ];
+      await env.DB.batch(statements);
+    } catch(error) {
+      console.error("[admin] permission_update_failed",error?.name||"Error");
+      return json({error:"permission_update_failed"},503);
+    }
+    return json({updated:true,permissions});
+  }
+  const userUpdate=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)$/i);
+  if(userUpdate&&method==="PUT") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(userUpdate[1]===user.id) return json({error:"cannot_edit_current_admin"},409);
+    const data=await bodyJson(req);
+    const displayName=String(data?.display_name||"").trim();
+    if(displayName.length<3||displayName.length>120) return json({error:"invalid_display_name"},400);
+    const result=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET display_name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role<>'system_admin'").bind(displayName,userUpdate[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'user_profile_updated','user',?,'{}' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role<>'system_admin')").bind(crypto.randomUUID(),user.id,userUpdate[1],userUpdate[1])
+    ]);
+    if(!result[0]?.meta?.changes)return json({error:"account_not_found"},404);
+    return json({updated:true});
   }
 
   if(path==="/api/admin/users"&&method==="POST") {
