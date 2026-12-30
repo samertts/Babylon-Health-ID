@@ -22,10 +22,11 @@ class BulkEmployeeImportContractTests(unittest.TestCase):
         self.assertIn("await env.DB.batch(statements)", route)
         self.assertNotIn("await env.DB.prepare(\"INSERT INTO employees", route)
 
-    def test_ui_rejects_oversized_batch_before_submission(self):
-        self.assertIn("excelImportRows.length>10", self.client)
-        self.assertIn("/api/hr/employees/bulk", self.client)
-        self.assertIn('excelImportRows.length>10', self.client)
+    def test_ui_uses_staged_server_review_instead_of_unbounded_direct_import(self):
+        self.assertIn("/api/hr/imports/preview", self.client)
+        self.assertIn("/api/hr/imports/", self.client)
+        self.assertIn("activeEmployeeImportId", self.client)
+        self.assertIn("source_filename", self.client)
 
     def test_employee_search_and_empty_state_are_present(self):
         self.assertIn('$("#employeeSearch")?.addEventListener("input",renderEmployeeRows)', self.client)
