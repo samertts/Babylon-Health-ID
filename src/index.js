@@ -348,6 +348,7 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
+    if(unit){const target=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unit).first();if(!target)return json({error:"org_unit_not_found_or_inactive"},404);}
     try {
       const statements=[
         env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,source_type) VALUES(?,?,?,?,?,?,?,'manual')")
