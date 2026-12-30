@@ -112,6 +112,7 @@ function initializePanelPages(panelSelector){
    heading.focus({preventScroll:true});
   }
   selected.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+  loadAdminPageData(panelSelector,selected.dataset.pageId);
  };
  links.forEach(link=>link.addEventListener("click",event=>{
   event.preventDefault();
@@ -133,8 +134,33 @@ function initializePanelPages(panelSelector){
  });
 }
 function initializeAdminPages(){
- initializePanelPages("#adminPanel");
- initializePanelPages("#hrPanel");
+ const [includeAdmin=true,includeHr=true]=arguments;
+ if(includeAdmin)initializePanelPages("#adminPanel");
+ if(includeHr)initializePanelPages("#hrPanel");
+}
+// Fetch only the dataset belonging to the visible administrative section.
+// This reduces startup requests and avoids spending device/network resources on
+// hidden sections. Each section is loaded once per page session; explicit
+// refresh actions continue to call their loader directly.
+function loadAdminPageData(panelSelector,pageId){
+ const panel=$(panelSelector),page=panel?.querySelector(".admin-page[data-page-id='"+pageId+"']");
+ if(!panel||!page||page.dataset.dataLoaded==="1")return;
+ const isSystemAdmin=panelSelector==="#adminPanel";
+ const grants=window.employeePermissions||new Set();
+ const tasks={
+  statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
+  requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
+  auditSection:()=>{if(isSystemAdmin||grants.has("audit.read"))loadAudit();},
+  designsSection:()=>{if(isSystemAdmin||grants.has("designs.read")||grants.has("designs.write"))loadDesigns();},
+  employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}},
+  orgSection:()=>{if(isSystemAdmin||grants.has("org.read")||grants.has("org.write")){loadUnits();loadOrgImports();}},
+  usersSection:()=>{if(isSystemAdmin)loadHrUsers();},
+  hrAccountsSection:()=>{if(isSystemAdmin)loadHrUsers();}
+ };
+ const task=tasks[pageId];
+ if(!task)return;
+ page.dataset.dataLoaded="1";
+ task();
 }
 function applyDelegatedDashboardAccess(grants){
  const pages=[
@@ -179,7 +205,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadEmployees();loadEmployeeImports();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch(error){
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
    $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
