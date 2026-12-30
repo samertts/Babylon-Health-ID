@@ -539,8 +539,15 @@ $("#confirmExcelImport").onclick=async()=>{
    $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
    await continueEmployeeImportUpload();
   }catch(error){
+   if(activeEmployeeImportId&&!activeEmployeeImportStarted){
+    try{await api("/api/hr/imports/"+encodeURIComponent(activeEmployeeImportId));}
+    catch{
+     activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportFileName="";activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;
+     $("#cancelExcelImport").hidden=true;
+    }
+   }
    if(activeEmployeeImportId){btn.disabled=false;btn.textContent="استكمال رفع الدفعة";$("#cancelExcelImport").hidden=false;}
-   else{btn.disabled=false;btn.textContent="إرسال للمعاينة الآمنة";}
+   else{btn.disabled=stagedExcelRows.length===0;btn.textContent="إرسال للمعاينة الآمنة";}
    msg("تعذر رفع المعاينة: "+error.message);
   }
   return;
