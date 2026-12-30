@@ -307,7 +307,7 @@ $("#bootstrapAdmin").onclick=async()=>{
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
-if("serviceWorker" in navigator && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
+if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost") && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#empUnit").disabled=false;$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
