@@ -721,12 +721,12 @@ async function route(req,env) {
         }
         const nameKey=normalizeName(name);
         if(nameKey){
-          const existing=await env.DB.prepare("SELECT name FROM org_units WHERE active=1 AND kind=?").bind(kind).all();
+          const existing=await env.DB.prepare("SELECT name FROM org_units WHERE active=1 AND kind=? AND parent_id IS ?").bind(kind,resolvedParent).all();
           if((existing.results||[]).some(x=>normalizeName(x.name)===nameKey))errors.push("org_unit_already_exists");
-          if([...refs.values()].some(x=>x.kind===kind&&x.name_key===nameKey))errors.push("duplicate_org_unit_in_file");
+          if([...refs.values()].some(x=>x.kind===kind&&x.parent_id===resolvedParent&&x.name_key===nameKey))errors.push("duplicate_org_unit_in_file");
         }
         payload={id:payload.id,name,kind,parent_id:resolvedParent,ref,name_key:nameKey};
-        if(ref&&!refs.has(ref)&&Object.prototype.hasOwnProperty.call(allowed,kind))refs.set(ref,{id:payload.id,kind,name_key:nameKey});
+        if(ref&&!refs.has(ref)&&Object.prototype.hasOwnProperty.call(allowed,kind))refs.set(ref,{id:payload.id,kind,parent_id:resolvedParent,name_key:nameKey});
       }
       errorsTotal+=errors.length;warningsTotal+=warnings.length;
       statements.push(env.DB.prepare("INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json,errors_json,warnings_json) VALUES(?,?,?,?,?,?)")
