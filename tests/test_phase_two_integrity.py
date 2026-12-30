@@ -72,6 +72,11 @@ class PhaseTwoMigrationTests(unittest.TestCase):
             "idx_import_batches_status_created",
             "idx_import_batches_creator",
             "idx_import_batch_rows_batch",
+            "idx_import_rows_employee_number",
+            "idx_import_rows_national_hash",
+            "idx_import_rows_normalized_name",
+            "idx_import_rows_org_ref",
+            "idx_import_rows_org_sibling",
             "idx_employee_unit_history_employee",
             "idx_employee_unit_history_current",
             "idx_org_units_parent_active",
@@ -167,7 +172,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         for required in (
             '"import_batches"', '"import_batch_rows"', '"employee_unit_history"',
-            '"source_import_id"', '"idx_import_batches_status_created"',
+            '"source_import_id"', '"idx_import_batches_status_created"', '"idx_import_rows_employee_number"', '"idx_import_rows_org_ref"',
             '"idx_employee_unit_history_current"', '"trg_org_units_insert_parent"',
             '"trg_employee_active_org_update"',
         ):
