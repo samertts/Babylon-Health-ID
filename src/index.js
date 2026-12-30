@@ -659,11 +659,25 @@ async function route(req,env) {
         const employeeNo=String(row?.employee_number||"").trim(),fullName=String(row?.full_name||"").trim();
         const national=normalizeNationalId(row?.national_id),nameKey=normalizeName(fullName),phone=normalizePhone(row?.phone_number);
         employeeInputs.push({employeeNo,fullName,national,phone,jobTitle:String(row?.job_title||"").trim().slice(0,160),
-          unitId:row?.org_unit_id?String(row.org_unit_id):null,noKey:employeeNo.toLowerCase(),nameKey,
+          unitId:row?.org_unit_id?String(row.org_unit_id):null,unitPath:String(row?.org_unit_path||"").trim(),noKey:employeeNo.toLowerCase(),nameKey,
           nationalHash:national?await hmac(national,env.NATIONAL_ID_PEPPER):""});
       }
-      const units=await env.DB.prepare("SELECT id FROM org_units WHERE active=1").all();
-      for(const unit of units.results||[])activeUnitIds.add(unit.id);
+      const units=await env.DB.prepare("SELECT id,parent_id,name FROM org_units WHERE active=1").all();
+      const unitRows=units.results||[],byUnitId=new Map(unitRows.map(unit=>[unit.id,unit]));
+      for(const unit of unitRows)activeUnitIds.add(unit.id);
+      const unitPathIds=new Map();
+      for(const unit of unitRows){
+        const parts=[];let current=unit,depth=0;
+        while(current&&depth++<5){parts.unshift(current.name);current=byUnitId.get(current.parent_id);}
+        const pathKey=normalizeName(parts.join(" "));
+        if(unitPathIds.has(pathKey))unitPathIds.set(pathKey,null);else unitPathIds.set(pathKey,unit.id);
+      }
+      for(const input of employeeInputs){
+        if(!input.unitId&&input.unitPath){
+          const resolved=unitPathIds.get(normalizeName(input.unitPath));
+          if(resolved)input.unitId=resolved;else input.unitPathInvalid=true;
+        }
+      }
       for(let start=0;start<employeeInputs.length;start+=200){
         const chunk=employeeInputs.slice(start,start+200);
         const groups=[
@@ -698,6 +712,7 @@ async function route(req,env) {
         if(noKey&&existingNumbers.has(noKey))errors.push("employee_number_already_exists");
         if(nationalHash&&existingNational.has(nationalHash))errors.push("national_id_already_exists");
         if(nameKey&&existingNames.has(nameKey))warnings.push("possible_duplicate_name_in_registry");
+        if(input.unitPathInvalid)errors.push("org_unit_path_not_found_or_ambiguous");
         if(unitId&&!activeUnitIds.has(unitId))errors.push("org_unit_not_found_or_inactive");
         if(!unitId)warnings.push("employee_without_org_unit");
         payload={id:payload.id,employee_number:employeeNo,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone};
