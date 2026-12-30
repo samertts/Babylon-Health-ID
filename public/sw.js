@@ -15,8 +15,8 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v2";
-const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg"];
+const CACHE_NAME = "babylon-health-id-shell-v3";
+const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -46,7 +46,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", copy));
         }
         return response;
-      }).catch(async () => (await caches.match("/index.html")) || Response.error())
+      }).catch(async () => (await caches.match("/offline.html")) || Response.error())
     );
     return;
   }
