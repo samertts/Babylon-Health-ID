@@ -255,7 +255,7 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn('center:["division","sector"],unit:["center"]', source)
-        self.assertIn('center:["division"],unit:["center"]', app)
+        self.assertIn('center:["division","sector"],unit:["center"]', app)
         self.assertIn('parent_id IS ?', source)
         self.assertIn('parent_id:resolvedParent', source)
         self.assertIn('"/api/admin/org-units/"+encodeURIComponent(id)', app)
