@@ -77,10 +77,13 @@ input,textarea,select{border-radius:10px;background:#fff}button,.btn{border-radi
 footer{margin-top:8px}
 @media(max-width:760px){main.wrap{width:min(100% - 22px,620px);padding:15px 0 26px}.public-layout{grid-template-columns:1fr;gap:12px}.public-side{grid-template-columns:1fr}.card{padding:17px}.logo{width:58px;height:58px}header{padding:12px 0}.public-primary,.public-side{gap:12px}}
 @media(min-width:761px) and (max-width:980px){.public-layout{grid-template-columns:minmax(0,1fr) minmax(280px,.82fr);gap:12px}.card{padding:17px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}</style>
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+.network-status{position:sticky;top:0;z-index:40;margin:8px 0;padding:12px 15px;border:1px solid #b45309;border-right:5px solid #d97706;border-radius:10px;background:#fff7ed;color:#7c2d12;font-weight:700;box-shadow:0 4px 14px #092e5712}
+.network-status[hidden]{display:none!important}
+</style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
-<main id="main-content" class="wrap"><div id="message" role="status"></div>
+<main id="main-content" class="wrap"><div id="message" role="status"></div><div id="networkStatus" class="network-status" hidden role="status" aria-live="polite"></div>
 <div class="public-layout"><div class="public-primary"><section id="verifyPanel" class="card"><h2>نافذة الموظفين</h2><p>التقط صورة البطاقة الوطنية مباشرة بالكاميرا. تتم محاولة قراءة النص محلياً في المتصفح، ثم تُطابق البيانات مع سجل الموظفين.</p><div class="notice">لا تحفظ المنصة صورة البطاقة الوطنية. OCR لا يثبت أصالة البطاقة أو هوية حامل الهاتف؛ الاعتماد الإداري يبقى إلزامياً.</div>
 <div class="actions"><button id="captureId">فتح كاميرا البطاقة الوطنية</button><button class="secondary" id="takeId">التقاط البطاقة وقراءة النص</button></div><div id="idCamera" hidden><video id="idVideo" playsinline autoplay></video><canvas id="idCanvas" hidden></canvas><p id="ocrProgress" class="muted"></p><label>النص المستخرج (راجع البيانات بنفسك)</label><textarea id="ocrText" rows="4"></textarea></div>
 <label>الاسم الكامل كما في سجل الموظفين</label><input id="fullName" autocomplete="name"><label>الرقم الوطني</label><input id="nationalId" inputmode="numeric" autocomplete="off"><button id="verify">تحقق من سجل الموظفين</button>
