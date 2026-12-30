@@ -39,3 +39,7 @@ id = "0abe74f1ebeb48cc8dc5b6734891a381"
 binding = "DB"
 database_name = "babylon-health-id-phase4-test"
 database_id = "3e362eb2-c21f-409d-9e01-e269bc40db8f"
+
+# Optional assistant inference; no user data is sent as model context.
+[ai]
+binding = "AI"
