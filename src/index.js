@@ -1267,7 +1267,8 @@ async function route(req,env) {
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!row.badge_number) return json({error:"badge_number_not_assigned"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active"},409);
-    const todayIraq=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const todayIraq=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
     if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
     if(row.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
