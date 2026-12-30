@@ -181,21 +181,38 @@ $("#excelFile").onchange=async e=>{try{
  excelImportRows=validateExcelRows(rows);$("#excelFileStatus").textContent="تم فحص "+file.name+" ("+Math.ceil(file.size/1024)+" KB).";renderExcelPreview();
  }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="فشل فحص الملف.";msg("تعذر فحص الملف: "+err.message)}};
 $("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="لم يتم اختيار ملف.";};
+let activeEmployeeImportId=null;
+$("#cancelExcelImport").onclick=async()=>{
+ try{if(activeEmployeeImportId)await api("/api/hr/imports/"+activeEmployeeImportId+"/cancel",{method:"POST"});}
+ catch(e){msg("تعذر إلغاء دفعة الاستيراد: "+e.message);return;}
+ activeEmployeeImportId=null;$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="تم إلغاء المعاينة والدفعة غير المعتمدة.";
+};
 $("#applyExcelImport").onclick=async()=>{
- const btn=$("#applyExcelImport");if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;if(excelImportRows.length>10){msg("الحد الآمن للدفعة الواحدة هو 10 موظفين. قسّم الملف إلى ملفات أصغر ثم أعد المعاينة.");return;}
- if(!confirm("سيتم إرسال "+excelImportRows.length+" سجلاً إلى قاعدة البيانات. تأكد من أنك تعمل على بيئة الاختبار Preview وأن لديك نسخة احتياطية. متابعة؟"))return;
- btn.disabled=true;btn.textContent="جارٍ حفظ الدفعة...";let done=0,failed=0;
+ const btn=$("#applyExcelImport");
+ if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;
+ btn.disabled=true;
  try{
-  try{
-   const result=await api("/api/hr/employees/bulk",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employees:excelImportRows.map(row=>({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title}))})});
-   done=result.created||0;
-  }catch(error){failed=excelImportRows.length;throw error;}
-  msg("اكتمل الاستيراد الذرّي: أضيف "+done+" موظفاً في معاملة واحدة. لم تُحفظ أي سجلات عند فشل العملية.",true);
-  await loadEmployees();
-  excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";
- }catch(error){
-  msg("فشل الاستيراد الذرّي؛ لم تُحفظ سجلات من هذه الدفعة. السبب: "+error.message);
- }finally{btn.disabled=false;btn.textContent="اعتماد الاستيراد";}
+  if(!activeEmployeeImportId){
+   const result=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    type:"employees",source_filename:$("#excelFile").files[0]?.name||"employees.xlsx",
+    rows:excelImportRows.map(x=>({employee_number:x.employee_number,full_name:x.full_name,national_id:x.national_id,job_title:x.job_title,org_unit_id:x.org_unit_id||null}))
+   })});
+   activeEmployeeImportId=result.batch_id;
+   const detail=await api("/api/hr/imports/"+activeEmployeeImportId);
+   const rows=detail.rows||[];
+   $("#excelImportSummary").textContent="فحص الخادم: "+result.total_rows+" صفاً؛ أخطاء مانعة: "+result.error_count+"؛ تنبيهات تشابه أسماء: "+result.warning_count+".";
+   $("#excelImportRows").innerHTML=rows.slice(0,500).map(x=>"<tr><td>"+x.row_number+"</td><td>"+esc(x.payload.employee_number||"")+"</td><td>"+esc(x.payload.full_name||"")+"</td><td>"+esc([...(x.errors||[]),...(x.warnings||[])].join("، ")||"جاهز")+"</td></tr>").join("");
+   if(result.error_count){btn.textContent="صحّح الأخطاء ثم أعد المعاينة";msg("تم حفظ تقرير الأخطاء فقط. لم يُضف أي موظف. ألغِ الدفعة، صحّح الملف ثم أعد رفعه.");return;}
+   btn.textContent="اعتماد الدفعة المفحوصة";
+   if(!confirm("اكتمل فحص الخادم دون أخطاء مانعة. عدد السجلات: "+result.total_rows+". التنبيهات: "+result.warning_count+". اعتماد الاستيراد؟"))return;
+  }else{
+   if(!confirm("اعتماد دفعة الاستيراد التي تمت معاينتها؟"))return;
+  }
+  const approved=await api("/api/hr/imports/"+activeEmployeeImportId+"/approve",{method:"POST"});
+  msg("تم اعتماد الاستيراد وإضافة "+approved.imported+" موظفاً. رقم الدفعة: "+activeEmployeeImportId,true);
+  activeEmployeeImportId=null;excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";await loadEmployees();
+ }catch(error){msg("لم يكتمل الاستيراد: "+error.message);}
+ finally{btn.disabled=false;}
 };
 let orgExcelRows=[];
 const orgKinds={sector:"sector",قطاع:"sector",division:"division",شعبة:"division",center:"center",مركز:"center","مركز صحي":"center",unit:"unit",وحدة:"unit"};
@@ -239,18 +256,33 @@ $("#orgExcelFile")?.addEventListener("change",async e=>{try{
  $("#applyOrgExcel").disabled=bad>0;$("#orgExcelPreview").hidden=false;$("#orgExcelStatus").textContent="تمت معاينة الملف دون حفظ أي بيانات.";
  }catch(err){orgExcelRows=[];$("#orgExcelPreview").hidden=true;msg("تعذر فحص الهيكل: "+err.message);}});
 $("#cancelOrgExcel")?.addEventListener("click",()=>{$("#orgExcelFile").value="";orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelStatus").textContent="تم إلغاء المعاينة.";});
+let activeOrgImportId=null;
+$("#cancelOrgExcel")?.addEventListener("click",async()=>{
+ try{if(activeOrgImportId)await api("/api/hr/imports/"+activeOrgImportId+"/cancel",{method:"POST"});}
+ catch(e){msg("تعذر إلغاء دفعة الهيكل: "+e.message);return;}
+ activeOrgImportId=null;$("#orgExcelFile").value="";orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelStatus").textContent="تم إلغاء المعاينة والدفعة غير المعتمدة.";
+});
 $("#applyOrgExcel")?.addEventListener("click",async()=>{
  if(!orgExcelRows.length||orgExcelRows.some(x=>x.errors.length))return;
- if(!confirm("سيتم إدخال "+orgExcelRows.length+" وحدة تنظيمية على دفعات من 10. لا يمكن التراجع التلقائي بعد اعتماد الدفعات. تابع؟"))return;
- const btn=$("#applyOrgExcel");btn.disabled=true;const known={};let done=0;
+ const btn=$("#applyOrgExcel");btn.disabled=true;
  try{
-  for(let start=0;start<orgExcelRows.length;start+=10){
-   const batch=orgExcelRows.slice(start,start+10).map(x=>({ref:x.ref,name:x.name,kind:x.kind,parent_id:x.parent_id||known[x.parent_ref]||null,parent_ref:x.parent_ref&&start<=orgExcelRows.findIndex(y=>y.ref===x.parent_ref)?x.parent_ref:null}));
-   const result=await api("/api/admin/org-units/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({units:batch})});
-   Object.assign(known,result.ids||{});done+=result.imported||0;$("#orgExcelStatus").textContent="تم إدخال "+done+" من "+orgExcelRows.length+" وحدة.";
-  }
-  msg("اكتمل استيراد "+done+" وحدة تنظيمية.",true);orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelFile").value="";await loadUnits();await loadAudit();
- }catch(err){msg("توقف الاستيراد بعد "+done+" وحدة. لا تعِد الملف كاملاً؛ راجع الهيكل الحالي ثم استورد المتبقي فقط. السبب: "+err.message);await loadUnits();}finally{btn.disabled=false;}
+  const preview=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"org_units",source_filename:$("#orgExcelFile").files[0]?.name||"org-units.xlsx",
+   rows:orgExcelRows.map(x=>({ref:x.ref,name:x.name,kind:x.kind,parent_ref:x.parent_ref,parent_id:x.parent_id}))
+  })});
+  activeOrgImportId=preview.batch_id;
+  const detail=await api("/api/hr/imports/"+activeOrgImportId);
+  const rows=detail.rows||[];
+  const errors=rows.reduce((n,x)=>n+(x.errors||[]).length,0);
+  $("#orgExcelRows").innerHTML=rows.map(x=>"<tr><td>"+esc(x.payload.name||"")+"</td><td>"+esc(x.payload.kind||"")+"</td><td>"+esc([...(x.errors||[]),...(x.warnings||[])].join("؛ ")||"سليم")+"</td></tr>").join("");
+  $("#orgExcelSummary").textContent="فحص الخادم: "+preview.total_rows+" وحدة؛ أخطاء مانعة: "+errors+".";
+  if(errors){msg("وجدت أخطاء في علاقات الهيكل. لم تُدخل أي وحدة. ألغِ الدفعة وصحّح الملف.");return;}
+  if(!confirm("اجتاز الهيكل التنظيمي الفحص. سيتم اعتماد "+preview.total_rows+" وحدة وفق تسلسل قطاع ← شعبة ← مركز ← وحدة. متابعة؟"))return;
+  const approved=await api("/api/hr/imports/"+activeOrgImportId+"/approve",{method:"POST"});
+  msg("تم استيراد "+approved.imported+" وحدة تنظيمية في عملية اعتماد واحدة.",true);
+  activeOrgImportId=null;orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelFile").value="";await loadUnits();await loadAudit();
+ }catch(err){msg("تعذر اعتماد الهيكل: "+err.message);}
+ finally{btn.disabled=false;}
 });
 function clearOrgForm(){$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#parentUnit").value="";$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;}
 $("#cancelOrgEdit").onclick=clearOrgForm;
