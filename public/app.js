@@ -432,7 +432,7 @@ $("#excelFile").onchange=async e=>{try{
  const XLSX=await loadScript("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js","XLSX");
  const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
  const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
- if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");if(rows.length>500)throw Error("الحد الأقصى للملف 500 سجل في الدفعة الواحدة.");
+ if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");if(rows.length>1000)throw Error("الحد الأقصى للملف 1000 سجل في الدفعة الواحدة.");
  const seenNo=new Set(),seenId=new Set();
  stagedExcelRows=rows.map((row,index)=>{
   const employee_number=readExcelField(row,["employee_number","الرقم الوظيفي","رقم الموظف"]);
@@ -459,7 +459,7 @@ $("#confirmExcelImport").onclick=async()=>{
  if(!activeEmployeeImportId){
   const rows=stagedExcelRows.filter(x=>x.valid);
   if(!rows.length)return;
-  if(rows.length>500){msg("الحد الأقصى للدفعة الواحدة 500 سجل.");return;}
+  if(rows.length>1000){msg("الحد الأقصى للدفعة الواحدة 1000 سجل.");return;}
   btn.disabled=true;
   try{
    const file=$("#excelFile").files[0];
@@ -556,7 +556,7 @@ $("#orgExcelFile").onchange=async e=>{
   const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
   const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
   if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");
-  if(rows.length>500)throw Error("الحد الأقصى 500 وحدة في الدفعة الواحدة.");
+  if(rows.length>1000)throw Error("الحد الأقصى 1000 وحدة في الدفعة الواحدة.");
   const refs=new Set();
   stagedOrgRows=rows.map((row,index)=>{
    const name=readExcelField(row,["name","اسم الوحدة","اسم"]),kind=normalizeOrgKind(readExcelField(row,["kind","نوع الوحدة","النوع"]));
