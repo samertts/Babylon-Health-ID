@@ -38,8 +38,8 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn("env.DB.batch([", route)
 
     def test_employee_and_org_unit_clients_use_staged_chunk_uploads(self):
-        self.assertIn('/api/hr/imports/preview', self.client)
-        self.assertIn('/finalize', self.client)
+        self.assertIn("/api/hr/imports/preview", self.client)
+        self.assertIn("/finalize", self.client)
         self.assertIn('continueEmployeeImportUpload', self.client)
         self.assertIn('continueOrgImportUpload', self.client)
         self.assertIn('orgImportChunkRow', self.client)
