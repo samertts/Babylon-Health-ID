@@ -34,6 +34,18 @@ class AdminPhaseOneContractTests(unittest.TestCase):
         self.assertIn('auditSearch', self.html)
         self.assertIn('data-enable-hr=', self.client)
 
+    def test_system_settings_are_validated_and_audited(self):
+        self.assertIn('path==="/api/admin/settings"&&method==="PUT"', self.worker)
+        self.assertIn('"system_setting_updated"', self.worker)
+        self.assertIn('saveAdminSettings', self.client)
+        self.assertIn('settingsStatus', self.html)
+
+    def test_design_deactivation_and_hr_password_reset_are_protected(self):
+        self.assertIn('designDeactivate&&method==="POST"', self.worker)
+        self.assertIn('resetHr&&method==="POST"', self.worker)
+        self.assertIn('"hr_password_reset"', self.worker)
+        self.assertIn('data-reset-hr=', self.client)
+
     def test_rejection_reason_enforced_on_server(self):
         self.assertIn("rejection_reason_required", self.worker)
         self.assertIn("note.length<5", self.worker)
