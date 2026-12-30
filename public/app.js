@@ -197,6 +197,61 @@ $("#applyExcelImport").onclick=async()=>{
   msg("فشل الاستيراد الذرّي؛ لم تُحفظ سجلات من هذه الدفعة. السبب: "+error.message);
  }finally{btn.disabled=false;btn.textContent="اعتماد الاستيراد";}
 };
+let orgExcelRows=[];
+const orgKinds={sector:"sector",قطاع:"sector",division:"division",شعبة:"division",center:"center",مركز:"center","مركز صحي":"center",unit:"unit",وحدة:"unit"};
+function readOrgExcel(rows){
+ const refs=new Map(),out=[];
+ rows.forEach((r,i)=>{
+  const name=String(r.name??r["اسم الوحدة"]??r["الوحدة"]??"").trim();
+  const rawKind=String(r.kind??r.type??r["النوع"]??"").trim().toLowerCase();
+  const kind=orgKinds[rawKind]||rawKind;
+  const parentName=String(r.parent_name??r["اسم الوحدة الأعلى"]??r["الوحدة الأعلى"]??"").trim();
+  const ref="org-row-"+(i+1),errors=[];
+  if(name.length<2||name.length>120)errors.push("اسم الوحدة غير صالح");
+  if(!["sector","division","center","unit"].includes(kind))errors.push("نوع الوحدة غير صالح");
+  if(i===0&&kind!=="sector"&&!parentName)errors.push("يجب أن يبدأ الملف بقطاع");
+  let parentRef=null,parentId=null;
+  if(kind==="sector"&&parentName)errors.push("القطاع لا يملك وحدة أعلى");
+  if(kind!=="sector"){
+   const earlier=out.filter(x=>x.name===parentName);
+   if(earlier.length===1)parentRef=earlier[0].ref;
+   else {
+    const existing=orgCache.filter(x=>x.name===parentName&&x.active!==0);
+    if(existing.length===1)parentId=existing[0].id;
+    else errors.push(existing.length>1||earlier.length>1?"اسم الوحدة الأعلى غير فريد":"الوحدة الأعلى غير موجودة أو يجب أن تسبق الوحدة في الملف");
+   }
+  }
+  const parentKind=parentRef?out.find(x=>x.ref===parentRef)?.kind:orgCache.find(x=>x.id===parentId)?.kind;
+  const allowed={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+  if(kind!=="sector"&&parentKind&&!allowed[kind].includes(parentKind))errors.push("تسلسل الأنواع التنظيمية غير صحيح");
+  if(out.some(x=>x.kind===kind&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase())||orgCache.some(x=>x.kind===kind&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase()))errors.push("وحدة مكررة");
+  const item={ref,name,kind,parent_name:parentName,parent_ref:parentRef,parent_id:parentId,errors,row:i+2};out.push(item);
+ });
+ return out;
+}
+$("#orgExcelFile")?.addEventListener("change",async e=>{try{
+ const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024)throw Error("حجم الملف يتجاوز 5MB.");if(!window.XLSX)throw Error("قارئ Excel غير متاح.");
+ const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});if(!wb.SheetNames.length)throw Error("الملف بلا أوراق.");
+ const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});if(!rows.length||rows.length>1000)throw Error("عدد الصفوف يجب أن يكون بين 1 و1000.");
+ orgExcelRows=readOrgExcel(rows);const bad=orgExcelRows.filter(x=>x.errors.length).length;
+ $("#orgExcelRows").innerHTML=orgExcelRows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(x.kind)+"</td><td>"+esc(x.parent_name||"—")+"</td><td>"+esc(x.errors.join("؛ ")||"سليم")+"</td></tr>").join("");
+ $("#orgExcelSummary").textContent="عدد الوحدات: "+orgExcelRows.length+"؛ أخطاء: "+bad+".";
+ $("#applyOrgExcel").disabled=bad>0;$("#orgExcelPreview").hidden=false;$("#orgExcelStatus").textContent="تمت معاينة الملف دون حفظ أي بيانات.";
+ }catch(err){orgExcelRows=[];$("#orgExcelPreview").hidden=true;msg("تعذر فحص الهيكل: "+err.message);}});
+$("#cancelOrgExcel")?.addEventListener("click",()=>{$("#orgExcelFile").value="";orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelStatus").textContent="تم إلغاء المعاينة.";});
+$("#applyOrgExcel")?.addEventListener("click",async()=>{
+ if(!orgExcelRows.length||orgExcelRows.some(x=>x.errors.length))return;
+ if(!confirm("سيتم إدخال "+orgExcelRows.length+" وحدة تنظيمية على دفعات من 10. لا يمكن التراجع التلقائي بعد اعتماد الدفعات. تابع؟"))return;
+ const btn=$("#applyOrgExcel");btn.disabled=true;const known={};let done=0;
+ try{
+  for(let start=0;start<orgExcelRows.length;start+=10){
+   const batch=orgExcelRows.slice(start,start+10).map(x=>({ref:x.ref,name:x.name,kind:x.kind,parent_id:x.parent_id||known[x.parent_ref]||null,parent_ref:x.parent_ref&&start<=orgExcelRows.findIndex(y=>y.ref===x.parent_ref)?x.parent_ref:null}));
+   const result=await api("/api/admin/org-units/import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({units:batch})});
+   Object.assign(known,result.ids||{});done+=result.imported||0;$("#orgExcelStatus").textContent="تم إدخال "+done+" من "+orgExcelRows.length+" وحدة.";
+  }
+  msg("اكتمل استيراد "+done+" وحدة تنظيمية.",true);orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelFile").value="";await loadUnits();await loadAudit();
+ }catch(err){msg("توقف الاستيراد بعد "+done+" وحدة. لا تعِد الملف كاملاً؛ راجع الهيكل الحالي ثم استورد المتبقي فقط. السبب: "+err.message);await loadUnits();}finally{btn.disabled=false;}
+});
 function clearOrgForm(){$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#parentUnit").value="";$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;}
 $("#cancelOrgEdit").onclick=clearOrgForm;
 $("#addOrgUnit").onclick=async()=>{const id=$("#orgEditId").value;try{await api(id?"/api/admin/org-units/"+id:"/api/admin/org-units",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg(id?"تم تحديث الوحدة التنظيمية.":"تمت إضافة الوحدة التنظيمية.",true);clearOrgForm();await loadUnits();await loadAudit();}catch(e){msg(e.message)}};
