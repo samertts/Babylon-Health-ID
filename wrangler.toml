@@ -17,15 +17,15 @@ binding = "DB"
 database_name = "babylon-health-id-db"
 database_id = "ffe7861a-2293-4d7b-92e6-f234e5f69617"
 
-# Preview resources — isolated from Production and aligned with the fully migrated test candidate.
+# Preview resources — isolated from Production and aligned with the clean migrated candidate.
 [[previews.kv_namespaces]]
 binding = "BABYLON_HEALTH_FILES"
 id = "0abe74f1ebeb48cc8dc5b6734891a381"
 
 [[previews.d1_databases]]
 binding = "DB"
-database_name = "babylon-health-id-phase4-test"
-database_id = "3e362eb2-c21f-409d-9e01-e269bc40db8f"
+database_name = "babylon-health-id-preview-v1"
+database_id = "6cbec402-c018-4c2a-992c-e16942cf7a94"
 
 # Named Preview environment uses the same isolated candidate resources.
 [env.preview]
@@ -37,5 +37,5 @@ id = "0abe74f1ebeb48cc8dc5b6734891a381"
 
 [[env.preview.d1_databases]]
 binding = "DB"
-database_name = "babylon-health-id-phase4-test"
-database_id = "3e362eb2-c21f-409d-9e01-e269bc40db8f"
+database_name = "babylon-health-id-preview-v1"
+database_id = "6cbec402-c018-4c2a-992c-e16942cf7a94"
