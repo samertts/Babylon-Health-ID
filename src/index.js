@@ -175,21 +175,19 @@ async function rateLimitIdentityFailure(env,req,national,name) {
   return incrementRateLimit(env,key,5);
 }
 async function clearFailureLimits(env,req,username,scope) {
-  const keys=[await hmac("failed-ip|"+scope+"|"+requestIp(req),env.NATIONAL_ID_PEPPER)];
-  if(username) {
-    const accountBase=await accountRateLimitKey(env,"failed|"+username);
-    keys.push(await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
-  }
-  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
+  // Never clear the shared per-IP abuse counter after one successful account login.
+  // Only the matching IP/account failure bucket is reset.
+  if(!username) return;
+  const accountBase=await accountRateLimitKey(env,"failed|"+username);
+  const accountIpKey=await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(accountIpKey).run();
 }
 async function clearEmployeeFailureLimit(env,req,national,name) {
-  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
-  const keys=[ipKey];
-  if(national&&name) {
-    const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
-    keys.push(await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
-  }
-  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
+  // A successful identity check must not reset the shared per-IP failure bucket.
+  if(!national||!name) return;
+  const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
+  const key=await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key).run();
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
