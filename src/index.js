@@ -619,7 +619,7 @@ async function route(req,env) {
     }
     return json({updated:true,permissions});
   }
-  const userUpdate=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)$/i);
+  const userUpdate=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)$/i);
   if(userUpdate&&method==="PUT") {
     if(!await hasPermission(env,user,"requests.review")) return json({error:"forbidden"},403);
     if(userUpdate[1]===user.id) return json({error:"cannot_edit_current_admin"},409);
