@@ -38,9 +38,7 @@ class DelegatedPermissionTests(unittest.TestCase):
         )
 
     def test_permissions_are_user_scoped_and_revocable(self):
-        self.db.execute(
-            "INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES('hr','employees.read','admin')"
-        )
+        # Migration 0009 grants the legacy HR manager the default read permission.
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM user_permissions WHERE user_id='hr' AND permission_key='employees.read'").fetchone()[0],
             1,
@@ -52,8 +50,9 @@ class DelegatedPermissionTests(unittest.TestCase):
         )
 
     def test_deleting_user_cascades_delegated_permissions(self):
-        self.db.execute(
-            "INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES('hr','employees.read','admin')"
+        self.assertGreater(
+            self.db.execute("SELECT COUNT(*) FROM user_permissions WHERE user_id='hr'").fetchone()[0],
+            0,
         )
         self.db.execute("DELETE FROM users WHERE id='hr'")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM user_permissions").fetchone()[0], 0)
