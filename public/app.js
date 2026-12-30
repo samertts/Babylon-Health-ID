@@ -121,9 +121,6 @@ async function loadEmployees(){try{
  $("#employeeRows").innerHTML="<tr><td colspan='5'>جارٍ تحميل سجل الموظفين...</td></tr>";
  const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];renderEmployeeRows();
  }catch(e){$("#employeeRows").innerHTML="<tr><td colspan='5'>تعذر تحميل السجل. حاول تحديث الصفحة.</td></tr>";msg(e.message)}}
- $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);$("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;$("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empNational").value="";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي، أو أدخل رقماً جديداً لتحديثه.");});
- $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);loadEmployees();}catch(e){msg(e.message)}});
- }catch(e){msg(e.message)}}
 
 $("#employeeSearch")?.addEventListener("input",renderEmployeeRows);
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
@@ -153,7 +150,7 @@ function renderExcelPreview(){
  box.hidden=false;
  $("#excelImportSummary").textContent="عدد الصفوف: "+excelImportRows.length+" | صفوف تحتاج معالجة: "+bad+" | جاهزة: "+(excelImportRows.length-bad);
  $("#excelImportRows").innerHTML=excelImportRows.slice(0,500).map(x=>"<tr><td>"+x.row+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.errors.join("، ")||"جاهز")+"</td></tr>").join("");
- $("#applyExcelImport").disabled=bad>0||excelImportRows.length===0;
+ $("#applyExcelImport").disabled=bad>0||excelImportRows.length===0||excelImportRows.length>10;
 }
 $("#excelFile").onchange=async e=>{try{
  const file=e.target.files[0];if(!file)return;
