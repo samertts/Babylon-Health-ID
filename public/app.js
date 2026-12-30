@@ -158,7 +158,7 @@ $("#excelFile").onchange=async e=>{try{
  }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;msg("تعذر فحص الملف: "+err.message)}};
 $("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;};
 $("#applyExcelImport").onclick=async()=>{
- const btn=$("#applyExcelImport");if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;
+ const btn=$("#applyExcelImport");if(!excelImportRows.length||excelImportRows.some(x=>x.errors.length))return;if(excelImportRows.length>50){msg("الحد الآمن للدفعة الواحدة هو 50 موظفاً. قسّم الملف إلى ملفات أصغر ثم أعد المعاينة.");return;}
  if(!confirm("سيتم إرسال "+excelImportRows.length+" سجلاً إلى قاعدة البيانات. تأكد من أنك تعمل على بيئة الاختبار Preview وأن لديك نسخة احتياطية. متابعة؟"))return;
  btn.disabled=true;let done=0,failed=0;
  try{
