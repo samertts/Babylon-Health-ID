@@ -25,6 +25,12 @@ class BulkEmployeeImportContractTests(unittest.TestCase):
     def test_ui_rejects_oversized_batch_before_submission(self):
         self.assertIn("excelImportRows.length>10", self.client)
         self.assertIn("/api/hr/employees/bulk", self.client)
+        self.assertIn('excelImportRows.length>10', self.client)
+
+    def test_employee_search_and_empty_state_are_present(self):
+        self.assertIn('$("#employeeSearch")?.addEventListener("input",renderEmployeeRows)', self.client)
+        self.assertIn("لا توجد نتائج مطابقة", self.client)
+        self.assertIn("جارٍ تحميل سجل الموظفين", self.client)
 
 
 if __name__ == "__main__":
