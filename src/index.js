@@ -1238,27 +1238,33 @@ async function route(req,env) {
     return new Response(response.body,{headers});
   }
 
-  const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
+  const printedMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const results=await env.DB.batch([
-      env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=date('now')").bind(printedMatch[1]),
-      env.DB.prepare(
-        "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,'badge_printed','badge_request',?,'{}' WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='printed') " +
-        "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)"
-      ).bind(crypto.randomUUID(),user.id,printedMatch[1],printedMatch[1],printedMatch[1])
-    ]);
-    if(!results[0]?.meta?.changes) {
-      const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
-      if(!existing) return json({error:"request_not_found"},404);
-      if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
-      if(existing.valid_until<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
-      if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
+    const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until,employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+    if(!existing) return json({error:"request_not_found"},404);
+    if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
+    if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
+    if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
+    const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Baghdad"});
+    if(existing.valid_until<today) return json({error:"badge_expired"},409);
+    try {
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=?")
+          .bind(printedMatch[1],today),
+        env.DB.prepare(
+          "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
+          "SELECT ?,?,'badge_printed','badge_request',?,'{}' WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='printed') " +
+          "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)"
+        ).bind(crypto.randomUUID(),user.id,printedMatch[1],printedMatch[1],printedMatch[1])
+      ]);
+      if(!results[0]?.meta?.changes) return json({error:"request_state_changed_retry"},409);
+    } catch(e) {
+      console.error("[badge] print_transition_failed",e?.name||"Error");
+      return json({error:"print_status_temporarily_unavailable"},503);
     }
-    const printedEmployee=await env.DB.prepare("SELECT employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
-    if(printedEmployee) await sendBadgePush(env,printedEmployee.employee_id,"badge.printed","الباج جاهز للاستلام","تم تسجيل إصدار الباج. يرجى مراجعة الإدارة لاستلامه.");
-    return json({printed:true});
+    await sendBadgePush(env,existing.employee_id,"badge.printed","الباج جاهز للاستلام","تم تسجيل إصدار الباج. يرجى مراجعة الإدارة لاستلامه.");
+    return json({printed:true,audit_recorded:true});
   }
 
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
