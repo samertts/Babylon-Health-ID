@@ -14,6 +14,13 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("id='badgeQr'", source)
         self.assertIn("/api/public/badge-status", source)
         self.assertIn("/vendor/qrcode.min.js", source)
+        self.assertIn("باج تعريفي", source)
+        self.assertIn("صالح لغاية", source)
+        self.assertIn("const unitLabels={sector:", source)
+        self.assertIn("division:\\"الشعبة\\", source)
+        self.assertIn("center:\\"المركز الصحي\\", source)
+        self.assertIn("unit:\\"الوحدة\\", source)
+        self.assertIn("const validUntil=", source)
 
     def test_qr_payload_contains_badge_status_url_only(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
