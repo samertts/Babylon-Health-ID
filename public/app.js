@@ -37,7 +37,7 @@ function adminDialog({title,message,mode="confirm",defaultValue="",options=[]}){
   actions.append(cancel,submit);form.append(actions);dialog.append(form);document.body.append(dialog);
   const finish=value=>{dialog.remove();resolve(value);};
   dialog.addEventListener("close",()=>finish(dialog.returnValue==="submit"?(mode==="confirm"?true:field?.value??null):null),{once:true});
-  form.addEventListener("submit",event=>{event.preventDefault();if(field&&!field.reportValidity())return;dialog.close("submit");});
+  form.addEventListener("submit",event=>{event.preventDefault();if(field&&mode==="text"&&field.value.trim().length<3){field.setCustomValidity("اكتب سبباً لا يقل عن ثلاثة أحرف.");field.reportValidity();field.setCustomValidity("");return;}if(field&&!field.reportValidity())return;dialog.close("submit");});
   dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close("cancel");});
   dialog.showModal();(field||submit).focus();
  });
