@@ -73,7 +73,7 @@ A separate Preview environment has now been provisioned without changing the Pro
 - Preview D1: `babylon-health-id-preview-v1` (`6cbec402-c018-4c2a-992c-e16942cf7a94`)
 - Preview KV: `babylon-health-files-preview-v1` (`0abe74f1ebeb48cc8dc5b6734891a381`)
 - Preview URL: `https://babylon-health-id-preview.fetphash.workers.dev`
-- Version-specific URL: `https://65a6f517-babylon-health-id-preview.fetphash.workers.dev`
+- Version-specific URL: `https://62dc829e-babylon-health-id-preview.fetphash.workers.dev`
 
 The new Preview D1 was created empty, then migrations `0001_initial.sql` through `0011_org_hierarchy_integrity.sql` were applied in order. The migration ledger contains 11 entries. Required Phase 2 tables, indexes, and triggers are present. User, employee, organizational-unit, badge-request, and import tables contain zero records after verification.
 
@@ -89,3 +89,16 @@ Synthetic D1 checks passed:
 The Preview Worker was deployed with the matching Worker source and all ten public asset files. It has isolated D1/KV bindings, independent random Preview secrets, and Workers Logs/Traces enabled. Cloudflare's resource diagram confirms the deployment and the Preview bindings.
 
 **Live HTTP readiness remains unverified:** the available external browser fetch path could not open the `workers.dev` URL. Run `scripts/preview-smoke.ps1` from Windows PowerShell 5.1 to verify `/api/health` and `/api/setup/status`. No real employee data, Production database changes, or Production deployment were performed.
+
+
+## Latest hardening and verification update — 2026-12-30 16:31 UTC
+
+- Reconciled the two newer `main` commits without adopting a second, competing employee-history table. The existing `employee_unit_history` model remains canonical; normal employee editing cannot change organizational assignment, and the dedicated move endpoint records history and audit.
+- Integrated atomic, idempotent badge-print status transition and audit insertion. Repeated print confirmation does not create another audit event or send another push notification. Printing is rejected unless the badge is approved, active, and not expired in Baghdad local date.
+- Added `tests/test_badge_print_atomicity.py` to prevent regression.
+- Corrected the Preview D1 ID in `wrangler.toml` to the clean candidate actually migrated through 0011. The older `babylon-health-id-phase4-test` database is not used by the active Preview binding because its schema provenance was not cleanly established.
+- Refreshed the deployed Preview Worker from the current release-branch source at commit `4788d07c9634ae320535ca12fbb47517214f8db8`; static assets were retained, secret bindings were retained, and query-string redaction is enabled.
+- Worker validation run #627: **PASS** (JavaScript syntax, permission/UI contract checks, full migration replay, schema/regression tests, and Production/Preview Wrangler dry-runs).
+- Security analysis run #205: pending at the time of this note.
+
+The Preview deployment is confirmed by Cloudflare's API. Live HTTP responses from `/api/health` and `/api/setup/status` are still not independently confirmed because the available external browser path cannot access `workers.dev`. No Production Worker, Production D1, or Production KV resource was changed.
