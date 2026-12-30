@@ -147,13 +147,13 @@ function renderExcelPreview(){
 }
 $("#excelFile").onchange=async e=>{try{
  const file=e.target.files[0];if(!file)return;
- if(file.size>5*1024*1024)throw Error("حجم الملف يتجاوز 10MB.");
+ if(file.size>5*1024*1024)throw Error("حجم الملف يتجاوز 5MB.");
  if(!/\\.(xlsx|xls|csv)$/i.test(file.name))throw Error("الصيغ المدعومة: XLSX أو XLS أو CSV.");
  if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel.");
  const wb=XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:false});
  if(!wb.SheetNames.length)throw Error("الملف لا يحتوي أوراق عمل.");
  const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:"",raw:false});
- if(!rows.length||rows.length>5000)throw Error("يجب أن يحتوي الملف من 1 إلى 1000 صف بيانات.");
+ if(!rows.length||rows.length>1000)throw Error("يجب أن يحتوي الملف من 1 إلى 1000 صف بيانات.");
  excelImportRows=validateExcelRows(rows);renderExcelPreview();
  }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;msg("تعذر فحص الملف: "+err.message)}};
 $("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;};
