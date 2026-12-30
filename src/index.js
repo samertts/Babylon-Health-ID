@@ -466,6 +466,22 @@ async function route(req,env) {
     ]);
     return json({enabled:true});
   }
+  const resetHr=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/password$/i);
+  if(resetHr&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req),password=String(data?.password||"");
+    if(password.length<14||password.length>256||new TextEncoder().encode(password).length>1024) return json({error:"password_must_be_14_to_256_characters"},400);
+    const target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role='hr_manager'").bind(resetHr[1]).first();
+    if(!target) return json({error:"hr_user_not_found"},404);
+    const salt=toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const hash=await passwordHash(password,salt);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager'").bind(hash,salt,target.id),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_password_reset","user",target.id,"{}")
+    ]);
+    return json({reset:true,sessions_revoked:true});
+  }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
