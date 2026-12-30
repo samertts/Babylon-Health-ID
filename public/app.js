@@ -650,8 +650,8 @@ async function loadOrgImports(){
  const root=$("#orgImportHistory");if(!root)return;
  try{
   const d=await api("/api/hr/imports"),labels={staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
-  root.innerHTML=(d.imports||[]).filter(x=>x.import_type==="org_units").slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='6'>لا توجد دفعات استيراد للهيكل.</td></tr>";
- }catch(error){root.innerHTML="<tr><td colspan='6'>تعذر تحميل سجل الهيكل: "+esc(error.message)+"</td></tr>";}
+  root.innerHTML=(d.imports||[]).slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(x.import_type==="employees"?"موظفون":"هيكل تنظيمي")+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='7'>لا توجد دفعات استيراد.</td></tr>";
+ }catch(error){root.innerHTML="<tr><td colspan='7'>تعذر تحميل سجل الاستيراد: "+esc(error.message)+"</td></tr>";}
 }
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
