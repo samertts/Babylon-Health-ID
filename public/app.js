@@ -162,13 +162,13 @@ $("#applyExcelImport").onclick=async()=>{
  if(!confirm("سيتم إرسال "+excelImportRows.length+" سجلاً إلى قاعدة البيانات. تأكد من أنك تعمل على بيئة الاختبار Preview وأن لديك نسخة احتياطية. متابعة؟"))return;
  btn.disabled=true;let done=0,failed=0;
  try{
-  for(const row of excelImportRows){
-   try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title})});done++;}
-   catch{failed++;}
-  }
-  msg("انتهى الإرسال: نجح "+done+"، فشل "+failed+". هذه العملية ليست ذرّية؛ راجع سجل الموظفين قبل إعادة أي محاولة.",failed===0);
+  try{
+   const result=await api("/api/hr/employees/bulk",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employees:excelImportRows.map(row=>({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title}))})});
+   done=result.created||0;
+  }catch(error){failed=excelImportRows.length;throw error;}
+  msg("اكتمل الاستيراد الذرّي: أضيف "+done+" موظفاً في معاملة واحدة. لم تُحفظ أي سجلات عند فشل العملية.",true);
   await loadEmployees();
-  if(failed===0){excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";}
+  excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFile").value="";
  }finally{btn.disabled=false;}
 };
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
