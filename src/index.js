@@ -754,7 +754,7 @@ async function route(req,env) {
     if(parentId) {
       const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
       if(!parent) return json({error:"parent_unit_not_found"},404);
-      const allowed={division:["sector"],center:["sector","division"],unit:["division","center"]};
+      const allowed={division:["sector"],center:["division"],unit:["center"]};
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
