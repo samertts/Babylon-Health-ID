@@ -533,7 +533,7 @@ async function route(req,env) {
     }
     return json({printed:true});
   }
-  const reissueMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/reissue$/i);
+  const reissueMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/reissue$","i"));
   if(reissueMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const old=await env.DB.prepare("SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.lifecycle_state,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(reissueMatch[1]).first();
