@@ -26,6 +26,15 @@ class UserInterfaceContractTests(unittest.TestCase):
         self.assertIn(":focus-visible", self.html)
         self.assertIn("outline-offset:2px", self.html)
 
+
+    def test_mobile_admin_tables_have_header_derived_accessible_card_labels(self):
+        app = (Path("public/app.js")).read_text(encoding="utf-8")
+        self.assertIn("Mobile admin tables become labelled cards", self.html)
+        self.assertIn("function initializeResponsiveAdminTables()", app)
+        self.assertIn('cell.setAttribute("data-label",headers[index])', app)
+        self.assertIn("new MutationObserver", app)
+        self.assertIn("initializeResponsiveAdminTables();", app)
+
     def test_release_application_hooks_are_preserved(self):
         required_ids = (
             "captureId", "takeId", "verify", "requestPanel", "submitRequest",
