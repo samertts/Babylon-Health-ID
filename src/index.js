@@ -330,7 +330,7 @@ async function route(req,env) {
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending',?,'2027-12-31' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND NOT EXISTS(SELECT 1 FROM badge_requests r WHERE r.employee_id=v.employee_id AND r.status IN ('pending','approved'))").bind(requestId,key,badgeNumber,tokenHash,now),
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT ?,v.employee_id,?,d.id,'pending',?,'2027-12-31',d.name,d.front_key,d.back_key FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 LEFT JOIN badge_designs d ON d.active=1 AND d.approved=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND d.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM badge_requests r WHERE r.employee_id=v.employee_id AND r.status IN ('pending','approved'))").bind(requestId,key,badgeNumber,tokenHash,now),
         env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT employee_id FROM badge_requests WHERE id=?)").bind(tokenHash,now,requestId),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,NULL,'badge_request_submitted','badge_request',?,'{}' WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
           .bind(crypto.randomUUID(),requestId,requestId)
@@ -546,8 +546,8 @@ async function route(req,env) {
     const data=await bodyJson(req), note=String(data?.note||"").trim().slice(0,300);
     const id=crypto.randomUUID(), badgeNumber="BHID-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
     const results=await env.DB.batch([
-      env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id) VALUES(?,?,?,?, 'pending',?,'2027-12-31','active',?)")
-        .bind(id,old.employee_id,old.portrait_key,old.design_id,badgeNumber,old.id),
+      env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT ?,employee_id,portrait_key,design_id,'pending',?,'2027-12-31','active',?,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot FROM badge_requests WHERE id=?")
+        .bind(id,badgeNumber,old.id,old.id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'badge_reissue_requested','badge_request',?,? WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
         .bind(crypto.randomUUID(),user.id,id,JSON.stringify({replaces_request_id:old.id,reason:note}),id)
     ]);
