@@ -12,7 +12,7 @@ ALTER TABLE org_units ADD COLUMN source_row_number INTEGER;
 CREATE TABLE IF NOT EXISTS import_batches (
   id TEXT PRIMARY KEY,
   import_type TEXT NOT NULL CHECK(import_type IN ('employees','org_units')),
-  status TEXT NOT NULL DEFAULT 'staged' CHECK(status IN ('staged','approved','cancelled')),
+  status TEXT NOT NULL DEFAULT 'preparing' CHECK(status IN ('preparing','staged','approved','cancelled')),
   source_filename TEXT NOT NULL,
   total_rows INTEGER NOT NULL CHECK(total_rows BETWEEN 1 AND 1000),
   error_count INTEGER NOT NULL DEFAULT 0 CHECK(error_count >= 0),
@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS import_batch_rows (
   UNIQUE(batch_id,row_number)
 );
 CREATE INDEX IF NOT EXISTS idx_import_batch_rows_batch ON import_batch_rows(batch_id,row_number);
+-- Expression indexes support idempotent, low-CPU chunk validation on Workers Free.
+CREATE INDEX IF NOT EXISTS idx_import_rows_employee_number ON import_batch_rows(batch_id,json_extract(payload_json,'$.employee_number_key'));
+CREATE INDEX IF NOT EXISTS idx_import_rows_national_hash ON import_batch_rows(batch_id,json_extract(payload_json,'$.national_id_hash'));
+CREATE INDEX IF NOT EXISTS idx_import_rows_normalized_name ON import_batch_rows(batch_id,json_extract(payload_json,'$.normalized_name'));
+CREATE INDEX IF NOT EXISTS idx_import_rows_org_ref ON import_batch_rows(batch_id,json_extract(payload_json,'$.ref'));
+CREATE INDEX IF NOT EXISTS idx_import_rows_org_sibling ON import_batch_rows(batch_id,json_extract(payload_json,'$.kind'),json_extract(payload_json,'$.parent_id'),json_extract(payload_json,'$.name_key'));
 
 CREATE TABLE IF NOT EXISTS employee_unit_history (
   id TEXT PRIMARY KEY,
