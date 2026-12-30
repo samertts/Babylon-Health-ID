@@ -555,7 +555,11 @@ $("#confirmExcelImport").onclick=async()=>{
  if(!activeEmployeeImportReady){
   btn.disabled=true;
   try{await continueEmployeeImportUpload();}
-  catch(error){btn.disabled=false;btn.textContent="استكمال رفع الدفعة";msg("توقف رفع المعاينة عند السجل "+(activeEmployeeNextIndex+1)+": "+error.message);}
+  catch(error){
+   if(activeEmployeeImportId){btn.disabled=false;btn.textContent="استكمال رفع الدفعة";}
+   else{btn.disabled=stagedExcelRows.length===0;btn.textContent="إرسال للمعاينة الآمنة";}
+   msg("توقف رفع المعاينة عند السجل "+(activeEmployeeNextIndex+1)+": "+error.message);
+  }
   return;
  }
  if(!activeEmployeeImportCanApprove)return;
@@ -709,7 +713,11 @@ $("#previewOrgImport").onclick=async()=>{
   if(activeOrgImportReady)return;
   btn.disabled=true;
   try{await continueOrgImportUpload();}
-  catch(error){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";msg("توقف رفع الهيكل عند الوحدة "+(activeOrgNextIndex+1)+": "+error.message);}
+  catch(error){
+   if(activeOrgImportId){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";}
+   else{btn.disabled=stagedOrgRows.length===0;btn.textContent="معاينة الهيكل على الخادم";}
+   msg("توقف رفع الهيكل عند الوحدة "+(activeOrgNextIndex+1)+": "+error.message);
+  }
   return;
  }
  const rows=stagedOrgRows;
