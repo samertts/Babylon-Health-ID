@@ -398,7 +398,7 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields"},400);
     try {
-      const existing=await env.DB.prepare("SELECT id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
+      const existing=await env.DB.prepare("SELECT id,org_unit_id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
       if(!existing) return json({error:"employee_not_found"},404);
       const unitId=data.org_unit_id||null;
       if(unitId) {
@@ -407,12 +407,17 @@ async function route(req,env) {
       }
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const details=JSON.stringify({employee_number:employeeNo,org_unit_id:unitId,job_title:String(data.job_title||"")});
-      const results=await env.DB.batch([
+      const statements=[
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,unitId,String(data.job_title||""),employeeEdit[1]),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],details)
-      ]);
+          .bind(crypto.randomUUID(),user.id,existing.org_unit_id===unitId?"employee_updated":"employee_org_unit_changed","employee",employeeEdit[1],details)
+      ];
+      if(existing.org_unit_id!==unitId) statements.push(
+        env.DB.prepare("INSERT INTO employee_org_history(id,employee_id,from_org_unit_id,to_org_unit_id,reason,changed_by) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),employeeEdit[1],existing.org_unit_id,unitId,String(data.transfer_reason||"تحديث الارتباط التنظيمي").trim().slice(0,300),user.id)
+      );
+      const results=await env.DB.batch(statements);
       if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch(e) {
       console.error("[hr] employee_update_failed",e?.name||"Error");
