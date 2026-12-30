@@ -723,6 +723,13 @@ $("#previewOrgImport").onclick=async()=>{
   $("#cancelOrgImport").hidden=false;$("#cancelOrgImport").disabled=false;
   await continueOrgImportUpload();
  }catch(error){
+  if(activeOrgImportId&&!activeOrgImportStarted){
+   try{await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId));}
+   catch{
+    activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportFileName="";activeOrgImportFinalized=false;activeOrgImportReady=false;
+    $("#cancelOrgImport").hidden=true;
+   }
+  }
   if(activeOrgImportId){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";$("#cancelOrgImport").hidden=false;}
   else btn.disabled=false;
   msg("تعذرت معاينة الهيكل: "+error.message);
