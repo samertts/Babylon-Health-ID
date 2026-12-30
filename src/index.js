@@ -117,7 +117,7 @@ async function audit(env,user,action,type,id,details={}) {
   await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
-const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
+const REQUIRED_TABLES = ["users","sessions","org_units","employees","employee_org_history","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
 const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status"];
 async function schemaReadiness(env) {
   try {
@@ -356,6 +356,12 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  const employeeHistory=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/history$/i);
+  if(employeeHistory&&method==="GET") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT h.id,h.from_org_unit_id,h.to_org_unit_id,h.reason,h.changed_at,h.changed_by,fo.name AS from_org_unit,to_org.name AS to_org_unit,u.display_name AS changed_by_name FROM employee_org_history h LEFT JOIN org_units fo ON fo.id=h.from_org_unit_id LEFT JOIN org_units to_org ON to_org.id=h.to_org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? ORDER BY h.changed_at DESC LIMIT 100").bind(employeeHistory[1]).all();
+    return json({history:rows.results});
+  }
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.org_unit_id,e.active,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
