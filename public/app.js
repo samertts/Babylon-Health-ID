@@ -686,7 +686,7 @@ $("#approveOrgImport").onclick=async()=>{
  try{
   const result=await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/approve",{method:"POST"});
   msg("تم اعتماد الهيكل وإضافة "+result.imported+" وحدة تنظيمية.",true);
-  activeOrgImportId=null;activeOrgImportCanApprove=false;stagedOrgRows=[];
+  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
   $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
   $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
   await loadUnits();await loadOrgImports();await loadAudit();
@@ -697,7 +697,7 @@ $("#cancelOrgImport").onclick=async()=>{
  const btn=$("#cancelOrgImport");btn.disabled=true;
  try{
   await api("/api/hr/imports/"+encodeURIComponent(activeOrgImportId)+"/cancel",{method:"POST"});
-  activeOrgImportId=null;activeOrgImportCanApprove=false;stagedOrgRows=[];
+  activeOrgImportId=null;activeOrgImportCanApprove=false;activeOrgImportRows=[];activeOrgNextIndex=0;activeOrgImportFinalized=false;activeOrgImportReady=false;stagedOrgRows=[];
   $("#orgExcelFile").value="";$("#orgExcelPreview").hidden=true;$("#approveOrgImport").hidden=true;$("#cancelOrgImport").hidden=true;
   $("#previewOrgImport").textContent="معاينة الهيكل على الخادم";$("#previewOrgImport").disabled=true;
   await loadOrgImports();msg("تم إلغاء دفعة الهيكل دون إضافة وحدات.",true);
