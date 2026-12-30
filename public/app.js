@@ -560,7 +560,7 @@ $("#addOrgUnit").onclick=async()=>{
 };
 $("#cancelOrgEdit").onclick=()=>{$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;refreshOrgParentOptions();};
 
-let stagedOrgRows=[],activeOrgImportId=null,activeOrgImportCanApprove=false;
+let stagedOrgRows=[],activeOrgImportId=null,activeOrgImportCanApprove=false,activeOrgImportRows=[],activeOrgNextIndex=0,activeOrgImportFinalized=false,activeOrgImportReady=false;
 function normalizeOrgKind(value){
  const v=String(value||"").trim().toLocaleLowerCase();
  return ({ "قطاع":"sector","شعبة":"division","مركز صحي":"center","مركز":"center","وحدة":"unit","sector":"sector","division":"division","center":"center","unit":"unit" })[v]||v;
@@ -616,31 +616,66 @@ $("#downloadOrgTemplate").onclick=async()=>{
   XLSX.writeFile(wb,"Babylon-Organization-Template.xlsx");
  }catch(error){msg("تعذر تنزيل القالب: "+error.message);}
 };
-$("#previewOrgImport").onclick=async()=>{
- if(activeOrgImportId||!stagedOrgRows.length)return;
- const btn=$("#previewOrgImport");btn.disabled=true;
- try{
-  const file=$("#orgExcelFile").files[0];
-  const preview=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-   type:"org_units",source_filename:file?.name||"organization.xlsx",
-   rows:stagedOrgRows.map(({line,name,kind,ref,parent_ref,parent_id,source_row_number})=>({name,kind,ref,parent_ref,parent_id,source_row_number}))
+function orgImportChunkRow(row){
+ return {name:row.name,kind:row.kind,ref:row.ref,parent_ref:row.parent_ref,parent_id:row.parent_id,source_row_number:row.source_row_number};
+}
+async function continueOrgImportUpload(){
+ const id=activeOrgImportId,rows=activeOrgImportRows;
+ if(!id)return;
+ while(activeOrgNextIndex<rows.length){
+  const chunk=rows.slice(activeOrgNextIndex,activeOrgNextIndex+10);
+  await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"org_units",batch_id:id,rows:chunk.map(orgImportChunkRow)
   })});
-  activeOrgImportId=preview.batch_id;activeOrgImportCanApprove=!!preview.can_approve;
+  if(activeOrgImportId!==id)return;
+  activeOrgNextIndex+=chunk.length;
+  $("#orgExcelSummary").textContent="رفع الهيكل إلى الخادم: "+activeOrgNextIndex+" / "+rows.length+" وحدة";
+ }
+ if(!activeOrgImportFinalized){
+  const final=await api("/api/hr/imports/"+encodeURIComponent(id)+"/finalize",{method:"POST"});
+  activeOrgImportFinalized=true;activeOrgImportCanApprove=!!final.can_approve;
+ }
+ const detail=await api("/api/hr/imports/"+encodeURIComponent(id));
+ if(activeOrgImportId!==id)return;
+ const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
+ stagedOrgRows=stagedOrgRows.map(row=>{
+  const result=byLine.get(Number(row.line));if(!result)return row;
+  return {...row,errors:result.errors||[],warnings:result.warnings||[]};
+ });
+ renderOrgImportPreview(stagedOrgRows);
+ activeOrgImportReady=true;
+ $("#orgExcelSummary").textContent="دفعة "+id+" | السجلات: "+detail.batch.total_rows+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
+ $("#approveOrgImport").hidden=false;$("#cancelOrgImport").hidden=false;
+ $("#approveOrgImport").disabled=!activeOrgImportCanApprove;
+ $("#previewOrgImport").textContent="اكتملت المعاينة الخادمية";$("#previewOrgImport").disabled=true;
+ await loadOrgImports();
+ msg(activeOrgImportCanApprove?"اكتملت معاينة الهيكل. لم تُضف الوحدات بعد؛ اضغط اعتماد الهيكل لإتمام العملية.":"وجد الخادم أخطاء في الهيكل. ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeOrgImportCanApprove);
+}
+$("#previewOrgImport").onclick=async()=>{
+ const btn=$("#previewOrgImport");
+ if(activeOrgImportId){
+  if(activeOrgImportReady)return;
+  btn.disabled=true;
+  try{await continueOrgImportUpload();}
+  catch(error){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";msg("توقف رفع الهيكل عند الوحدة "+(activeOrgNextIndex+1)+": "+error.message);}
+  return;
+ }
+ const rows=stagedOrgRows;
+ if(!rows.length||rows.length>1000){msg("يجب أن يحتوي الملف على 1 إلى 1000 وحدة.");return;}
+ btn.disabled=true;
+ try{
+  const file=$("#orgExcelFile").files[0],first=rows.slice(0,10);
+  const start=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   type:"org_units",source_filename:file?.name||"organization.xlsx",total_rows:rows.length,
+   rows:first.map(orgImportChunkRow)
+  })});
+  activeOrgImportId=start.batch_id;activeOrgImportRows=rows;activeOrgNextIndex=first.length;
+  activeOrgImportCanApprove=false;activeOrgImportFinalized=false;activeOrgImportReady=false;
+  $("#cancelOrgImport").hidden=false;$("#cancelOrgImport").disabled=false;
   await loadOrgImports();
-  const detail=await api("/api/hr/imports/"+encodeURIComponent(preview.batch_id));
-  const byLine=new Map((detail.rows||[]).map(row=>[Number(row.row_number),row]));
-  const results=stagedOrgRows.map(row=>{
-   const result=byLine.get(Number(row.line));if(!result)return row;
-   return {...row,errors:result.errors||[],warnings:result.warnings||[]};
-  });
-  renderOrgImportPreview(results);
-  $("#orgExcelSummary").textContent="دفعة "+preview.batch_id+" | السجلات: "+preview.total_rows+" | الأخطاء: "+preview.error_count+" | التحذيرات: "+preview.warning_count;
-  $("#approveOrgImport").hidden=false;$("#cancelOrgImport").hidden=false;
-  $("#approveOrgImport").disabled=!activeOrgImportCanApprove;
-  btn.textContent="تمت المعاينة الخادمية";
-  msg(activeOrgImportCanApprove?"الهيكل اجتاز التحقق. لم تُضف الوحدات بعد؛ اضغط اعتماد الهيكل لإتمام العملية.":"توجد أخطاء في الهيكل. ألغِ الدفعة وصحح الملف ثم أعد المعاينة.",activeOrgImportCanApprove);
+  await continueOrgImportUpload();
  }catch(error){
-  if(activeOrgImportId){activeOrgImportCanApprove=false;$("#cancelOrgImport").hidden=false;$("#approveOrgImport").hidden=false;$("#approveOrgImport").disabled=true;}
+  if(activeOrgImportId){btn.disabled=false;btn.textContent="استكمال رفع الهيكل";$("#cancelOrgImport").hidden=false;}
   else btn.disabled=false;
   msg("تعذرت معاينة الهيكل: "+error.message);
  }
