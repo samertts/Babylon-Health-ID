@@ -1,0 +1,42 @@
+from pathlib import Path
+import unittest
+
+
+class UserInterfaceContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = Path("public/index.html").read_text(encoding="utf-8")
+
+    def test_arabic_rtl_document_and_accessible_main_landmark(self):
+        self.assertIn('<html lang="ar" dir="rtl">', self.html)
+        self.assertIn('href="#main-content"', self.html)
+        self.assertIn('id="main-content"', self.html)
+
+    def test_primary_navigation_targets_existing_sections(self):
+        self.assertIn('href="#verifyPanel"', self.html)
+        self.assertIn('href="#loginBox"', self.html)
+        self.assertIn('id="verifyPanel"', self.html)
+        self.assertIn('id="loginBox"', self.html)
+
+    def test_responsive_and_reduced_motion_styles_exist(self):
+        self.assertIn("@media(max-width:640px)", self.html)
+        self.assertIn("prefers-reduced-motion:reduce", self.html)
+        self.assertIn("min-height:46px", self.html)
+
+    def test_keyboard_focus_is_visible(self):
+        self.assertIn(":focus-visible", self.html)
+        self.assertIn("outline-offset:2px", self.html)
+
+    def test_existing_application_hooks_are_preserved(self):
+        required_ids = (
+            "captureId", "takeId", "verify", "requestPanel", "submitRequest",
+            "bootstrapAdmin", "login", "logout", "employeeRows",
+            "adminDashboard", "requestRows", "designRows",
+        )
+        for element_id in required_ids:
+            with self.subTest(element_id=element_id):
+                self.assertIn(f'id="{element_id}"', self.html)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
