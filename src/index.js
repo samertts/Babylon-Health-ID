@@ -349,10 +349,13 @@ async function route(req,env) {
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
     try {
-      await env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
-        .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")).run();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
+          .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
+      ]);
     } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
     return json({created:true,id},201);
   }
 
@@ -393,11 +396,14 @@ async function route(req,env) {
     if(fullName.length<5||employeeNo.length<2||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields"},400);
     try {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
-      const result=await env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),employeeEdit[1]).run();
-      if(!result.meta.changes) return json({error:"employee_not_found"},404);
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),employeeEdit[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=?)")
+          .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1])
+      ]);
+      if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_updated","employee",employeeEdit[1],{employee_number:employeeNo});
     return json({updated:true});
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
@@ -405,9 +411,12 @@ async function route(req,env) {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const result=await env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]).run();
-    if(!result.meta.changes) return json({error:"employee_not_found"},404);
-    await audit(env,user,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1]);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=?)")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],"{}",employeeStatus[1])
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
@@ -437,9 +446,12 @@ async function route(req,env) {
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]).run();
-    if(!result.meta.changes) return json({error:"request_not_pending"},409);
-    await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=? AND status=?)")
+        .bind(crypto.randomUUID(),user.id,"badge_request_"+data.status,"badge_request",review[1],JSON.stringify({note:String(data.note||"").slice(0,500)}),review[1],data.status)
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"request_not_pending"},409);
     return json({reviewed:true,status:data.status});
   }
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
@@ -519,8 +531,16 @@ async function route(req,env) {
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()).run();
-    await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"org_unit_created","org_unit",id,JSON.stringify({kind:data.kind,parent_id:parentId}))
+      ]);
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"org_unit_conflict"},409);
+      throw e;
+    }
     return json({created:true,id},201);
   }
   if(path==="/api/public/logo"&&method==="GET") {
