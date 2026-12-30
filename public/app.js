@@ -307,7 +307,7 @@ $("#bootstrapAdmin").onclick=async()=>{
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
 $("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
-if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost") && !(navigator.connection&&navigator.connection.saveData))window.addEventListener("load",()=>{const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});else setTimeout(register,2500);},{once:true});}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
+}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#empUnit").disabled=false;$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
@@ -926,4 +926,22 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
 async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("سيتم إيقاف الحساب وإنهاء جلساته الحالية. هل تريد المتابعة؟"))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!confirm("إعادة تفعيل هذا الحساب؟ ستبقى صلاحياته الحالية كما هي."))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
+
+// Register the public PWA shell for employees as well as administrators.
+function registerPwaServiceWorker(){
+ if(!("serviceWorker" in navigator))return;
+ if(!(location.protocol === "https:" || location.hostname === "localhost"))return;
+ if(navigator.connection&&navigator.connection.saveData)return;
+ const register=()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{});
+ if(document.readyState==="complete"){
+  if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});
+  else setTimeout(register,2500);
+ }else{
+  window.addEventListener("load",()=>{
+   if("requestIdleCallback" in window)requestIdleCallback(register,{timeout:5000});
+   else setTimeout(register,2500);
+  },{once:true});
+ }
+}
+registerPwaServiceWorker();
 refreshAuth();
