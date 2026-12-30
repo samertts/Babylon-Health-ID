@@ -417,8 +417,8 @@ async function route(req,env) {
         }
         const nameKey=normalizeName(name);
         if(nameKey){
-          const existing=await env.DB.prepare("SELECT id FROM org_units WHERE active=1 AND kind=? AND lower(name)=lower(?) LIMIT 1").bind(kind,name).first();
-          if(existing)errors.push("org_unit_already_exists");
+          const existing=await env.DB.prepare("SELECT name FROM org_units WHERE active=1 AND kind=?").bind(kind).all();
+          if((existing.results||[]).some(x=>normalizeName(x.name)===nameKey))errors.push("org_unit_already_exists");
           if([...refs.values()].some(x=>x.kind===kind&&x.name_key===nameKey))errors.push("duplicate_org_unit_in_file");
         }
         payload={id:payload.id,name,kind,parent_id:resolvedParent,ref,name_key:nameKey};
