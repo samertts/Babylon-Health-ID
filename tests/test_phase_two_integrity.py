@@ -83,6 +83,23 @@ class PhaseTwoMigrationTests(unittest.TestCase):
             "idx_employees_org_active",
         }.issubset(indexes))
 
+    def test_import_batches_support_resumable_preparing_status(self):
+        self.db.execute(
+            "INSERT INTO import_batches(id,import_type,status,source_filename,total_rows,created_by) "
+            "VALUES('batch-1','employees','preparing','synthetic.xlsx',2,'admin')"
+        )
+        self.db.execute(
+            "UPDATE import_batches SET status='staged' WHERE id='batch-1'"
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM import_batches WHERE id='batch-1'").fetchone()[0],
+            "staged",
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE import_batches SET status='unknown' WHERE id='batch-1'"
+            )
+
     def test_existing_employee_assignment_is_backfilled(self):
         rows = self.db.execute(
             "SELECT employee_id,org_unit_id,valid_to,reason "
@@ -181,11 +198,18 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
     def test_employee_import_is_server_staged_and_phone_is_required(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('path==="/api/hr/imports/preview"', source)
-        self.assertIn('data.rows.length>1000', source)
+        self.assertIn('data.rows.length>10', source)
+        self.assertIn('totalRows>1000', source)
+        self.assertIn('importFinalize&&method==="POST"', source)
+        self.assertIn('status==="preparing"', source)
+        self.assertIn('employee_number_key', source)
         self.assertIn('normalizePhone(row?.phone_number)', source)
         self.assertIn('validPhone(phone)', source)
         self.assertIn('org_unit_path', source)
         self.assertIn('unitPathIds', source)
+        app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("activeEmployeeNextIndex+10", app)
+        self.assertIn("activeOrgNextIndex+10", app)
         self.assertIn('json_extract(payload_json,\'$.phone_number\')', source)
         self.assertIn('path==="/api/hr/employees/bulk"', source)
         self.assertIn('staged_import_required', source)
