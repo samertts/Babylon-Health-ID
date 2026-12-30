@@ -967,3 +967,26 @@ function registerPwaServiceWorker(){
 }
 registerPwaServiceWorker();
 refreshAuth();
+
+
+// Network state guidance: distinguish cached shell availability from server operations.
+function initializeNetworkStatus(){
+ const host=document.querySelector("#networkStatus");
+ if(!host)return;
+ const update=()=>{
+  const online=navigator.onLine;
+  host.hidden=online;
+  host.textContent=online
+   ?"انقطع الاتصال بالإنترنت. قد تبقى واجهة المنصة ظاهرة، لكن تسجيل الدخول والتحقق ورفع الطلبات وحفظ التغييرات تحتاج اتصالاً بالخادم. لا تغلق الصفحة إذا كان لديك عمل غير محفوظ."
+   :"";
+  host.setAttribute("role","status");
+  host.setAttribute("aria-live","polite");
+ };
+ window.addEventListener("offline",update);
+ window.addEventListener("online",()=>{
+  update();
+  if(typeof msg==="function")msg("عاد الاتصال بالإنترنت. تحقق من حالة أي عملية لم يظهر تأكيد نجاحها قبل إعادة إرسالها.",true);
+ });
+ update();
+}
+initializeNetworkStatus();
