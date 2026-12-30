@@ -569,6 +569,34 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
     return json({org_units:rows.results});
   }
+  if(path==="/api/admin/org-units/bulk"&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req,128*1024);
+    if(!data||!Array.isArray(data.org_units)||data.org_units.length<1||data.org_units.length>10) return json({error:"bulk_org_unit_count_must_be_1_to_10"},400);
+    const ids=new Set(),prepared=[];
+    const kindParent={division:["sector"],center:["sector","division"],unit:["division","center"]};
+    for(const row of data.org_units) {
+      if(!row||typeof row!=="object"||Array.isArray(row)) return json({error:"invalid_org_unit_row"},400);
+      const name=String(row.name||"").trim(),kind=String(row.kind||""),id=String(row.id||crypto.randomUUID()),parentId=row.parent_id?String(row.parent_id):null;
+      if(name.length<2||name.length>160||!["sector","division","center","unit"].includes(kind)||ids.has(id)) return json({error:"invalid_or_duplicate_org_unit_row"},400);
+      if(kind==="sector"&&parentId) return json({error:"sector_cannot_have_parent"},400);
+      if(kind!=="sector"&&!parentId) return json({error:"parent_required_for_this_unit_type"},400);
+      let parentKind=null;
+      if(parentId&&ids.has(parentId)) parentKind=prepared.find(x=>x.id===parentId)?.kind||null;
+      else if(parentId) { const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first(); parentKind=parent?.kind||null; }
+      if(parentId&&!parentKind) return json({error:"parent_unit_not_found_or_must_precede_child"},400);
+      if(parentId&&!kindParent[kind]?.includes(parentKind)) return json({error:"invalid_parent_unit_type"},400);
+      ids.add(id);prepared.push({id,parentId,kind,name});
+    }
+    const statements=[];
+    for(const x of prepared) {
+      statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(x.id,x.parentId,x.kind,x.name));
+      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"org_unit_created","org_unit",x.id,JSON.stringify({kind:x.kind,source:"bulk_import"})));
+    }
+    try { await env.DB.batch(statements); }
+    catch(e) { console.error("[admin] bulk_org_unit_import_failed",e?.name||"Error"); if(/unique|constraint|foreign key/i.test(String(e?.message||""))) return json({error:"bulk_org_unit_conflict_no_rows_committed"},409); return json({error:"bulk_org_unit_import_failed_no_rows_committed"},503); }
+    return json({created:prepared.length,atomic:true},201);
+  }
   if(path==="/api/admin/org-units"&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
