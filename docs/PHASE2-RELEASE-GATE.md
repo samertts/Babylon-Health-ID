@@ -28,7 +28,7 @@ The CI workflow must pass all of the following before the changes are considered
 
 ## Existing Cloudflare Staging database — do not migrate yet
 
-The inspected Staging D1 database contains badge, push-notification, and integrity objects that are not represented by the local `babylon-health-id-staging` migration sequence. Its `d1_migrations` table was empty during inspection even though the application tables, indexes, and triggers already existed.
+The inspected Staging D1 database already contains the base badge, phone, push-notification, and integrity schema (objects corresponding to the earlier migrations), but its `d1_migrations` table was empty during inspection. This means the live schema and Wrangler migration history are not aligned; the exact migration provenance cannot be inferred from the empty history table alone.
 
 Therefore, running the full Wrangler migration sequence against that existing database may attempt to add columns and objects that already exist. Do not run `wrangler d1 migrations apply` against the existing Staging database until its migration baseline is reconciled.
 
