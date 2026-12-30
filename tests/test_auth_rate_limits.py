@@ -22,6 +22,13 @@ class AuthenticationAndRequestSafetyContractTests(unittest.TestCase):
         self.assertIn('accountBase+"|"+requestIp(req)', self.source)
         self.assertIn("prevent attackers locking out an account globally", self.source)
 
+    def test_success_does_not_clear_shared_ip_abuse_counters(self):
+        login_clear = self.source.split("async function clearFailureLimits", 1)[1].split("async function clearEmployeeFailureLimit", 1)[0]
+        employee_clear = self.source.split("async function clearEmployeeFailureLimit", 1)[1].split("async function route", 1)[0]
+        self.assertNotIn('failed-ip|', login_clear)
+        self.assertNotIn('failed-ip|', employee_clear)
+        self.assertIn("Only the matching IP/account failure bucket is reset", login_clear)
+
     def test_employee_verification_uses_identity_specific_failure_key(self):
         self.assertIn("async function rateLimitIdentityFailure(env,req,national,name)", self.source)
         self.assertIn('hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER)', self.source)
