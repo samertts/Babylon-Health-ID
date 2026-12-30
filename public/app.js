@@ -117,13 +117,60 @@ async function loadEmployees(){try{
  }catch(e){msg(e.message)}}
 
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
-$("#excelFile").onchange=async e=>{try{
- const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
- const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
- let done=0,failed=0;
- for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
- msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
- }catch(err){msg(err.message)}};
+let employeeImportRows=[],employeeImportOffset=0,employeeImportDone=0,employeeImportFailed=0;
+const EMPLOYEE_IMPORT_BATCH_SIZE=10;
+const importStatus=document.createElement("p");
+importStatus.id="employeeImportStatus";importStatus.className="muted";
+const importNext=document.createElement("button");
+importNext.id="employeeImportNext";importNext.type="button";importNext.textContent="استيراد الدفعة التالية (10 موظفين)";importNext.hidden=true;
+$("#excelFile").insertAdjacentElement("afterend",importStatus);
+importStatus.insertAdjacentElement("afterend",importNext);
+function employeeRowFromExcel(row){
+ return {
+  employee_number:String(row.employee_number??row["الرقم الوظيفي"]??"").trim(),
+  full_name:String(row.full_name??row["الاسم الكامل"]??"").trim(),
+  national_id:String(row.national_id??row["الرقم الوطني"]??"").trim(),
+  job_title:String(row.job_title??row["العنوان الوظيفي"]??"").trim()
+ };
+}
+async function importNextEmployeeBatch(){
+ const batch=employeeImportRows.slice(employeeImportOffset,employeeImportOffset+EMPLOYEE_IMPORT_BATCH_SIZE);
+ if(!batch.length){importNext.hidden=true;return;}
+ importNext.disabled=true;
+ let batchDone=0,batchFailed=0;
+ for(const row of batch){
+  if(!row.employee_number||!row.full_name||!row.national_id){
+   batchFailed++;employeeImportFailed++;continue;
+  }
+  try{
+   await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(row)});
+   batchDone++;employeeImportDone++;
+  }catch{batchFailed++;employeeImportFailed++;}
+ }
+ employeeImportOffset+=batch.length;
+ const remaining=employeeImportRows.length-employeeImportOffset;
+ importStatus.textContent="تمت معالجة "+employeeImportOffset+" من "+employeeImportRows.length+" سجل. نجح "+employeeImportDone+"، وفشل "+employeeImportFailed+". الدفعة الحالية: "+batchDone+" ناجح و"+batchFailed+" فاشل. المتبقي: "+remaining+".";
+ importNext.hidden=remaining===0;
+ importNext.disabled=false;
+ importNext.textContent=remaining?"استيراد الدفعة التالية (حتى 10 موظفين)":"اكتمل الاستيراد";
+ loadEmployees();
+}
+importNext.onclick=importNextEmployeeBatch;
+$("#excelFile").onchange=async e=>{
+ try{
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>5*1024*1024)throw Error("حجم ملف Excel يتجاوز الحد المحلي 5 ميغابايت.");
+  if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel.");
+  const wb=XLSX.read(await file.arrayBuffer(),{type:"array",dense:true});
+  const first=wb.Sheets[wb.SheetNames[0]];
+  employeeImportRows=XLSX.utils.sheet_to_json(first,{defval:"",raw:false}).map(employeeRowFromExcel);
+  employeeImportOffset=0;employeeImportDone=0;employeeImportFailed=0;
+  if(!employeeImportRows.length)throw Error("ملف Excel لا يحتوي سجلات قابلة للاستيراد.");
+  importStatus.textContent="تم فحص "+employeeImportRows.length+" سجل محلياً. لن يُرسل أكثر من 10 موظفين في كل دفعة. راجع الملف ثم ابدأ.";
+  importNext.hidden=false;importNext.disabled=false;
+  importNext.textContent="بدء استيراد أول 10 موظفين";
+ }catch(err){employeeImportRows=[];importNext.hidden=true;importStatus.textContent="";msg(err.message);}
+};
 $("#addOrgUnit").onclick=async()=>{try{await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value,kind:$("#orgKind").value,parent_id:$("#parentUnit").value||null})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";loadUnits();}catch(e){msg(e.message)}};
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
