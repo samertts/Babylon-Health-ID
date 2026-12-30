@@ -117,8 +117,8 @@ async function audit(env,user,action,type,id,details={}) {
   await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
-const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
-const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status"];
+const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","employee_org_history"];
+const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status","idx_org_units_parent_active","idx_employees_org_active","idx_badge_requests_badge_number","idx_badge_requests_expiry","idx_badge_requests_lifecycle","idx_employee_org_history_employee_date"];
 async function schemaReadiness(env) {
   try {
     const [tables,indexes]=await Promise.all([
@@ -175,21 +175,19 @@ async function rateLimitIdentityFailure(env,req,national,name) {
   return incrementRateLimit(env,key,5);
 }
 async function clearFailureLimits(env,req,username,scope) {
-  const keys=[await hmac("failed-ip|"+scope+"|"+requestIp(req),env.NATIONAL_ID_PEPPER)];
-  if(username) {
-    const accountBase=await accountRateLimitKey(env,"failed|"+username);
-    keys.push(await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
-  }
-  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
+  // Never clear the shared per-IP abuse counter after one successful account login.
+  // Only the matching IP/account failure bucket is reset.
+  if(!username) return;
+  const accountBase=await accountRateLimitKey(env,"failed|"+username);
+  const accountIpKey=await hmac(accountBase+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(accountIpKey).run();
 }
 async function clearEmployeeFailureLimit(env,req,national,name) {
-  const ipKey=await hmac("failed-ip|employee_verify|"+requestIp(req),env.NATIONAL_ID_PEPPER);
-  const keys=[ipKey];
-  if(national&&name) {
-    const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
-    keys.push(await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER));
-  }
-  await env.DB.batch(keys.map(key=>env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key)));
+  // A successful identity check must not reset the shared per-IP failure bucket.
+  if(!national||!name) return;
+  const identityKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
+  const key=await hmac(identityKey+"|"+requestIp(req),env.NATIONAL_ID_PEPPER);
+  await env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(key).run();
 }
 async function route(req,env) {
   const url=new URL(req.url), path=url.pathname, method=req.method;
@@ -204,6 +202,25 @@ async function route(req,env) {
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
+  if(path==="/verify"&&method==="GET") {
+    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>التحقق من الباج</title><style>body{font-family:Tahoma,Arial,sans-serif;background:#f3f6f8;margin:0;padding:20px;color:#17324d}.card{max-width:520px;margin:8vh auto;background:white;border:1px solid #d9e1e8;border-radius:14px;padding:24px;box-shadow:0 8px 28px #17324d12}h1{font-size:22px}.status{padding:10px;border-radius:8px;background:#eef3f7}.row{padding:9px 0;border-bottom:1px solid #edf0f2}.label{color:#667788;font-size:12px}.value{font-weight:bold;margin-top:4px}.contact{display:inline-block;margin:14px 6px 0 0;padding:12px 16px;background:#087a4b;color:white;text-decoration:none;border-radius:8px}.muted{color:#657786}</style><main class='card'><h1>الاستعلام عن الباج التعريفي</h1><p class='muted'>نظام Babylon Health ID — دائرة صحة بابل</p><div id='result' class='status'>جارٍ التحقق من رمز الباج…</div><div id='details'></div><a class='contact' href='tel:07801710545'>اتصال بمسؤول النظام</a><a class='contact' href='https://wa.me/9647801710545' target='_blank' rel='noopener noreferrer'>مراسلة واتساب</a></main><script>const token=new URLSearchParams(location.search).get('token');const result=document.getElementById('result'),details=document.getElementById('details');if(!token){result.textContent='رمز الاستعلام غير موجود.';}else fetch('/api/public/badge?token='+encodeURIComponent(token),{cache:'no-store'}).then(async r=>({ok:r.ok,data:await r.json()})).then(({ok,data})=>{if(!ok)throw new Error(data.error||'تعذر التحقق');result.textContent=data.status_label;result.style.background=data.valid?'#e8f5ed':'#fff0ed';for(const [label,value] of [['الاسم',data.full_name],['العنوان الوظيفي',data.job_title],['الوحدة',data.org_unit],['رقم الباج',data.badge_number],['تاريخ الانتهاء',data.expires_on]]){if(value){const d=document.createElement('div');d.className='row';const l=document.createElement('div');l.className='label';l.textContent=label;const v=document.createElement('div');v.className='value';v.textContent=value;d.append(l,v);details.append(d);}}}).catch(()=>{result.textContent='تعذر التحقق من الباج. قد يكون الرمز غير صحيح أو الباج غير متاح.';});</script></html>";
+    return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Content-Security-Policy":"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}});
+  }
+  if(path==="/api/public/badge"&&method==="GET") {
+    const token=url.searchParams.get("token")||"";
+    const parts=token.split(".");
+    if(parts.length!==2||! /^[0-9a-f-]{36}$/i.test(parts[0])||!env.BADGE_QR_SECRET||env.BADGE_QR_SECRET.length<32) return json({error:"invalid_or_unavailable_token"},400);
+    const expected=await hmac("babylon-health-id:public-badge:v1:"+parts[0],env.BADGE_QR_SECRET);
+    const a=new TextEncoder().encode(expected),b=new TextEncoder().encode(parts[1]);
+    if(a.length!==b.length||!crypto.subtle.timingSafeEqual) {
+      let diff=a.length^b.length;for(let i=0;i<Math.min(a.length,b.length);i++)diff|=a[i]^b[i];if(diff!==0)return json({error:"invalid_token"},404);
+    } else if(!crypto.subtle.timingSafeEqual(a,b)) return json({error:"invalid_token"},404);
+    const row=await env.DB.prepare("SELECT r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE r.id=?").bind(parts[0]).first();
+    if(!row) return json({error:"badge_not_found"},404);
+    const valid=!!row.active&&row.lifecycle_state==="active"&&["approved","printed"].includes(row.status)&&(!row.expires_on||row.expires_on>=new Date().toISOString().slice(0,10));
+    const labels={active:"الباج فعال وصالح",suspended:"الباج موقوف",revoked:"الباج ملغى",lost:"الباج مسجل كمفقود",damaged:"الباج مسجل كتالف"};
+    return json({valid,status_label:valid?"الباج فعال وصالح":(labels[row.lifecycle_state]||"الباج غير صالح"),full_name:row.full_name,job_title:row.job_title,org_unit:row.org_unit,badge_number:row.badge_number,expires_on:row.expires_on,lifecycle_state:row.lifecycle_state});
+  }
   await ensureDb(env);
   if(method!=="GET"&&path!=="/api/setup/bootstrap"&&!checkOrigin(req)) return json({error:"origin_not_allowed"},403);
 
@@ -316,6 +333,8 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/request"&&method==="POST") {
+    if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
+    if(!await rateLimit(env,req,"badge_request",20)) return json({error:"too_many_requests"},429);
     const requestLength=Number(req.headers.get("Content-Length")||0);
     if(requestLength>6*1024*1024) return json({error:"request_too_large"},413);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
@@ -326,16 +345,19 @@ async function route(req,env) {
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
     await putPrivateFile(env,key,photo);
-    const requestId=crypto.randomUUID();
+    const requestId=crypto.randomUUID(), badgeNumber="BHID-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
     try {
       const now=Math.floor(Date.now()/1000);
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=?").bind(requestId,key,tokenHash,now),
-        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(tokenHash,now)
+        env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT ?,v.employee_id,?,d.id,'pending',?,'2027-12-31',d.name,d.front_key,d.back_key FROM verification_tokens v JOIN employees e ON e.id=v.employee_id AND e.active=1 LEFT JOIN badge_designs d ON d.active=1 AND d.approved=1 WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND d.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM badge_requests r WHERE r.employee_id=v.employee_id AND r.status IN ('pending','approved'))").bind(requestId,key,badgeNumber,tokenHash,now),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND used_at IS NULL AND expires_at>=? AND employee_id IN (SELECT employee_id FROM badge_requests WHERE id=?)").bind(tokenHash,now,requestId),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,NULL,'badge_request_submitted','badge_request',?,'{}' WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
+          .bind(crypto.randomUUID(),requestId,requestId)
       ]);
       if(!results[0]?.meta?.changes) {
         await deletePrivateFile(env,key);
-        return json({error:"verification_already_used_or_expired"},409);
+        const existing=await env.DB.prepare("SELECT 1 AS found FROM badge_requests r JOIN verification_tokens v ON v.employee_id=r.employee_id WHERE v.token_hash=? AND r.status IN ('pending','approved') LIMIT 1").bind(tokenHash).first();
+        return json({error:existing?"active_badge_request_exists":"verification_already_used_or_expired"},409);
       }
     } catch(e) { await deletePrivateFile(env,key); throw e; }
     return json({submitted:true,request_id:requestId,status:"pending"},201);
@@ -348,11 +370,21 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
+    if(unit) {
+      const activeUnit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unit).first();
+      if(!activeUnit) return json({error:"employee_org_unit_inactive_or_missing"},400);
+    }
     try {
-      await env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
-        .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")).run();
-    } catch(e) { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_created","employee",id,{employee_number:employeeNo});
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
+          .bind(id,employeeNo,fullName,normalizeName(fullName),await hmac(national,env.NATIONAL_ID_PEPPER),unit,String(data.job_title||"")),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_created","employee",id,JSON.stringify({employee_number:employeeNo}))
+      ]);
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      throw e;
+    }
     return json({created:true,id},201);
   }
 
@@ -391,24 +423,51 @@ async function route(req,env) {
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields"},400);
+    const unit=data.org_unit_id||null;
+    if(unit) {
+      const activeUnit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unit).first();
+      if(!activeUnit) return json({error:"employee_org_unit_inactive_or_missing"},400);
+    }
     try {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
-      const result=await env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-        .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),employeeEdit[1]).run();
-      if(!result.meta.changes) return json({error:"employee_not_found"},404);
-    } catch { return json({error:"duplicate_employee_or_invalid_unit"},409); }
-    await audit(env,user,"employee_updated","employee",employeeEdit[1],{employee_number:employeeNo});
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,unit,String(data.job_title||""),employeeEdit[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=?)")
+          .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1])
+      ]);
+      if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);
+      throw e;
+    }
     return json({updated:true});
+  }
+  const employeeHistory=path.match(new RegExp("^/api/hr/employees/([0-9a-f-]+)/history$","i"));
+  if(employeeHistory&&method==="GET") {
+    if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
+    const exists=await env.DB.prepare("SELECT id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
+    if(!exists) return json({error:"employee_not_found"},404);
+    const rows=await env.DB.prepare("SELECT h.id,h.old_org_unit_id,h.new_org_unit_id,h.change_kind,h.changed_at,h.source,old.name AS old_org_unit,new.name AS new_org_unit FROM employee_org_history h LEFT JOIN org_units old ON old.id=h.old_org_unit_id LEFT JOIN org_units new ON new.id=h.new_org_unit_id WHERE h.employee_id=? ORDER BY h.changed_at DESC,h.rowid DESC LIMIT 200").bind(employeeHistory[1]).all();
+    return json({history:rows.results});
   }
   const employeeStatus=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/status$/i);
   if(employeeStatus&&method==="POST") {
     if(!requireRole(user,["system_admin","hr_manager"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const result=await env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]).run();
-    if(!result.meta.changes) return json({error:"employee_not_found"},404);
-    await audit(env,user,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1]);
-    return json({updated:true,active:data.active});
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active<>?").bind(data.active?1:0,employeeStatus[1],data.active?1:0),
+      env.DB.prepare("UPDATE badge_requests SET lifecycle_state='suspended' WHERE employee_id=? AND lifecycle_state='active' AND ?=0").bind(employeeStatus[1],data.active?1:0),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated","employee",employeeStatus[1],JSON.stringify({badge_action:data.active?"no_automatic_reactivation":"active_badges_suspended"}))
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const current=await env.DB.prepare("SELECT active FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+      if(!current) return json({error:"employee_not_found"},404);
+      return json({error:"employee_status_unchanged"},409);
+    }
+    return json({updated:true,active:data.active,badges_suspended:!data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
@@ -428,18 +487,41 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
     return json({users:rows.results});
   }
+  const enableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/enable$/i);
+  if(enableUser&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE users SET active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='hr_manager' AND active=0").bind(enableUser[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,"hr_account_reactivated","user",enableUser[1],"{}")
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const target=await env.DB.prepare("SELECT active FROM users WHERE id=? AND role='hr_manager'").bind(enableUser[1]).first();
+      if(!target) return json({error:"hr_user_not_found"},404);
+      return json({error:"hr_user_already_active"},409);
+    }
+    return json({enabled:true});
+  }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("SELECT r.id,r.status,r.lifecycle_state,r.badge_number,r.expires_on,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
   }
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
   if(review&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending'").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]).run();
-    if(!result.meta.changes) return json({error:"request_not_pending"},409);
-    await audit(env,user,"badge_request_"+data.status,"badge_request",review[1]);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET status=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=? AND status='pending' AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(data.status,user.id,String(data.note||"").slice(0,500),review[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,"badge_request_"+data.status,"badge_request",review[1],JSON.stringify({note:String(data.note||"").slice(0,500)}))
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const current=await env.DB.prepare("SELECT r.status,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(review[1]).first();
+      if(!current) return json({error:"request_not_found"},404);
+      if(!current.active) return json({error:"employee_inactive"},409);
+      return json({error:"request_not_pending"},409);
+    }
     return json({reviewed:true,status:data.status});
   }
   const photoMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/photo$/i);
@@ -457,26 +539,91 @@ async function route(req,env) {
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved'").bind(printedMatch[1]).run();
-    if(!result.meta.changes) {
-      const existing=await env.DB.prepare("SELECT status FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(printedMatch[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0 AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)")
+        .bind(crypto.randomUUID(),user.id,"badge_printed","badge_request",printedMatch[1],"{}",printedMatch[1])
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const existing=await env.DB.prepare("SELECT r.status,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
       if(!existing) return json({error:"request_not_found"},404);
+      if(!existing.active) return json({error:"employee_inactive"},409);
       if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
     }
-    await audit(env,user,"badge_printed","badge_request",printedMatch[1]);
     return json({printed:true});
+  }
+  const reissueMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/reissue$","i"));
+  if(reissueMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const old=await env.DB.prepare("SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.lifecycle_state,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(reissueMatch[1]).first();
+    if(!old) return json({error:"request_not_found"},404);
+    if(!old.active) return json({error:"employee_inactive"},409);
+    if(!["lost","damaged","suspended"].includes(old.lifecycle_state)) return json({error:"badge_not_eligible_for_reissue"},409);
+    if(!["approved","printed"].includes(old.status)) return json({error:"approved_badge_required"},409);
+    const existing=await env.DB.prepare("SELECT id FROM badge_requests WHERE replaces_request_id=?").bind(old.id).first();
+    if(existing) return json({error:"badge_already_reissued",replacement_request_id:existing.id},409);
+    const data=await bodyJson(req), note=String(data?.note||"").trim().slice(0,300);
+    if(note.length<5) return json({error:"administrative_reason_required"},400);
+    const id=crypto.randomUUID(), badgeNumber="BHID-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+    const results=await env.DB.batch([
+      env.DB.prepare("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT ?,employee_id,portrait_key,design_id,'pending',?,'2027-12-31','active',?,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot FROM badge_requests WHERE id=?")
+        .bind(id,badgeNumber,old.id,old.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'badge_reissue_requested','badge_request',?,? WHERE EXISTS(SELECT 1 FROM badge_requests WHERE id=?)")
+        .bind(crypto.randomUUID(),user.id,id,JSON.stringify({replaces_request_id:old.id,reason:note}),id)
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"reissue_not_created"},409);
+    return json({created:true,request_id:id,replaces_request_id:old.id,status:"pending"},201);
+  }
+  const lifecycleMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/lifecycle$/i);
+  if(lifecycleMatch&&method==="POST") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const allowed=["suspended","revoked","lost","damaged"];
+    if(!allowed.includes(data?.state)) return json({error:"invalid_badge_lifecycle_state"},400);
+    const note=String(data.note||"").trim().slice(0,300);
+    if(note.length<5) return json({error:"administrative_reason_required"},400);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET lifecycle_state=? WHERE id=? AND lifecycle_state='active' AND status IN ('approved','printed') AND employee_id IN (SELECT id FROM employees WHERE active=1)").bind(data.state,lifecycleMatch[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()>0")
+        .bind(crypto.randomUUID(),user.id,"badge_"+data.state,"badge_request",lifecycleMatch[1],JSON.stringify({note}))
+    ]);
+    if(!results[0]?.meta?.changes) {
+      const row=await env.DB.prepare("SELECT r.lifecycle_state,r.status,e.active FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(lifecycleMatch[1]).first();
+      if(!row) return json({error:"request_not_found"},404);
+      if(!row.active) return json({error:"employee_inactive"},409);
+      if(row.lifecycle_state!=="active") return json({error:"badge_not_active"},409);
+      return json({error:"badge_must_be_approved_or_printed"},409);
+    }
+    return json({updated:true,lifecycle_state:data.state});
+  }
+  const snapshotAsset=path.match(new RegExp("^/api/admin/badge-design-snapshot/([0-9a-f-]+)/(front|back)$","i"));
+  if(snapshotAsset&&method==="GET") {
+    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    const column=snapshotAsset[2].toLowerCase()==="front"?"design_front_key_snapshot":"design_back_key_snapshot";
+    const row=await env.DB.prepare("SELECT "+column+" AS object_key FROM badge_requests WHERE id=?").bind(snapshotAsset[1]).first();
+    if(!row) return json({error:"request_not_found"},404);
+    if(!row.object_key) return json({error:"design_snapshot_not_found"},404);
+    const file=await getPrivateFileResponse(env,row.object_key);
+    return file||json({error:"design_snapshot_file_missing"},404);
   }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
-    if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    const row=await env.DB.prepare("SELECT r.id,r.badge_number,r.expires_on,r.lifecycle_state,r.status,e.active AS employee_active,e.employee_number,e.full_name,e.job_title,o.name AS org_unit,r.design_front_key_snapshot,r.design_back_key_snapshot,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id WHERE r.id=?").bind(cardMatch[1]).first();
+    if(!row) return json({error:"request_not_found"},404);
+    if(!row.employee_active) return json({error:"employee_inactive"},409);
+    if(row.lifecycle_state!=="active") return json({error:"badge_not_active"},409);
+    if(row.expires_on&&row.expires_on<new Date().toISOString().slice(0,10)) return json({error:"badge_expired"},409);
+    if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
-    const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
-    const back=row.design_id?"/api/admin/designs/"+row.design_id+"/back":"";
-    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:54mm 86mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif}.sheet{width:54mm;height:86mm;page-break-after:always;position:relative;overflow:hidden;background:#fff;border:1px solid #ddd}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.content{position:relative;z-index:1;height:100%;padding:3mm;text-align:center;display:flex;flex-direction:column;align-items:center}.logo{width:16mm;height:16mm;object-fit:contain;margin-bottom:1mm}.portrait{width:25mm;height:30mm;object-fit:cover;border:1px solid #777;border-radius:2mm;margin:1mm}.name{font-weight:bold;font-size:11pt;margin-top:1mm}.meta{font-size:8pt;line-height:1.5}.backtext{margin:auto;font-size:12pt;font-weight:bold;color:#092e57}.no-print{padding:10px} @media print{.no-print{display:none}}</style><div class='no-print'><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted'>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script>document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='name'>"+esc(row.full_name)+"</div><div class='meta'>"+esc(row.job_title)+"<br>الرقم الوظيفي: "+esc(row.employee_number)+"<br>"+esc(row.org_unit)+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='content'><div class='backtext'>قطاع الهاشمية<br>دائرة صحة بابل<br>وزارة الصحة<br><br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div></div></section></html>";
-    return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"}});
+    if(!env.BADGE_QR_SECRET||env.BADGE_QR_SECRET.length<32) return json({error:"badge_qr_secret_not_configured"},503);
+    const qrToken=row.id+"."+await hmac("babylon-health-id:public-badge:v1:"+row.id,env.BADGE_QR_SECRET);
+    const verifyUrl=new URL("/verify",url.origin);verifyUrl.searchParams.set("token",qrToken);
+    const front=row.design_front_key_snapshot?"/api/admin/badge-design-snapshot/"+row.id+"/front":"";
+    const back=row.design_back_key_snapshot?"/api/admin/badge-design-snapshot/"+row.id+"/back":"";
+    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:54mm 86mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif}.sheet{width:54mm;height:86mm;page-break-after:always;position:relative;overflow:hidden;background:#fff;border:1px solid #ddd}.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}.content{position:relative;z-index:1;height:100%;padding:3mm;text-align:center;display:flex;flex-direction:column;align-items:center}.logo{width:16mm;height:16mm;object-fit:contain;margin-bottom:1mm}.portrait{width:25mm;height:30mm;object-fit:cover;border:1px solid #777;border-radius:2mm;margin:1mm}.name{font-weight:bold;font-size:11pt;margin-top:1mm}.meta{font-size:8pt;line-height:1.5}.backtext{margin:auto;font-size:12pt;font-weight:bold;color:#092e57}.no-print{padding:10px} @media print{.no-print{display:none}}</style><script src='/print.js' defer></script><div class='no-print' data-request-id='"+row.id+"'><button id='printBadge'>طباعة الوجهين</button> <button id='markPrinted'>تأكيد إتمام الطباعة</button><span id='printStatus' role='status'></span></div><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='name'>"+esc(row.full_name)+"</div><div class='meta'>"+esc(row.job_title)+"<br>رقم الباج: "+esc(row.badge_number||"—")+"<br>الرقم الوظيفي: "+esc(row.employee_number)+"<br>"+esc(row.org_unit)+"<br>صالح لغاية: "+esc(row.expires_on||"—")+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='content'><div class='backtext'>قطاع الهاشمية<br>دائرة صحة بابل<br>وزارة الصحة<br><br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.<div id='badgeQr' style='width:25mm;height:25mm;margin:3mm auto;background:white'></div><div style='font-size:6pt'>امسح الرمز للتحقق من صلاحية الباج</div></div></div></section><script src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'></script><script>if(window.QRCode)new QRCode(document.getElementById('badgeQr'),{text:"+JSON.stringify(verifyUrl.toString())+",width:180,height:180,correctLevel:QRCode.CorrectLevel.M});</script></html>";
+    return new Response(html,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdn.jsdelivr.net;"}});
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
   if(designFile&&method==="GET") {
@@ -519,8 +666,16 @@ async function route(req,env) {
       if(!allowed[data.kind]?.includes(parent.kind)) return json({error:"invalid_parent_unit_type"},400);
     }
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()).run();
-    await audit(env,user,"org_unit_created","org_unit",id,{kind:data.kind});
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,data.kind,String(data.name).trim()),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"org_unit_created","org_unit",id,JSON.stringify({kind:data.kind,parent_id:parentId}))
+      ]);
+    } catch(e) {
+      if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"org_unit_conflict"},409);
+      throw e;
+    }
     return json({created:true,id},201);
   }
   if(path==="/api/public/logo"&&method==="GET") {
@@ -535,9 +690,22 @@ async function route(req,env) {
     const form=await boundedFormData(req,3*1024*1024), file=form.get("logo");
     if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
+    const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     await putPrivateFile(env,key,file);
-    await env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id).run();
-    await audit(env,user,"official_logo_updated","setting","official_logo_key");
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO settings(key,value,updated_by) VALUES('official_logo_key',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(key,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"official_logo_updated","setting","official_logo_key","{}")
+      ]);
+    } catch(e) {
+      try { await deletePrivateFile(env,key); } catch(cleanupError) { console.error("[storage] logo_orphan_cleanup_failed",cleanupError?.name||"Error"); }
+      throw e;
+    }
+    if(previous?.value&&previous.value!==key) {
+      try { await deletePrivateFile(env,previous.value); }
+      catch(e) { console.error("[storage] previous_logo_cleanup_failed",e?.name||"Error"); }
+    }
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
@@ -547,9 +715,20 @@ async function route(req,env) {
     if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
-    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
-    await env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id).run();
-    await audit(env,user,"badge_design_uploaded","badge_design",id);
+    try {
+      await putPrivateFile(env,backKey,back);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"badge_design_uploaded","badge_design",id,"{}")
+      ]);
+    } catch(e) {
+      for(const objectKey of [frontKey,backKey]) {
+        try { await deletePrivateFile(env,objectKey); }
+        catch(cleanupError) { console.error("[storage] design_orphan_cleanup_failed",cleanupError?.name||"Error"); }
+      }
+      throw e;
+    }
     return json({created:true,id,status:"pending_approval"},201);
   }
   if(path==="/api/admin/designs"&&method==="GET") {
@@ -564,9 +743,10 @@ async function route(req,env) {
     if(!target) return json({error:"design_not_found"},404);
     await env.DB.batch([
       env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
-      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1])
+      env.DB.prepare("UPDATE badge_designs SET approved=1,active=1 WHERE id=?").bind(designApprove[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,"badge_design_approved","badge_design",designApprove[1],"{}")
     ]);
-    await audit(env,user,"badge_design_approved","badge_design",designApprove[1]);
     return json({approved:true});
   }
 

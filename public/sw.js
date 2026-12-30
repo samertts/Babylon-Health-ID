@@ -1,4 +1,4 @@
-const CACHE_NAME = "babylon-health-id-shell-v1";
+const CACHE_NAME = "babylon-health-id-shell-v2";
 const SHELL = ["/", "/index.html", "/app.js", "/manifest.webmanifest", "/icon.svg", "/offline.html"];
 
 self.addEventListener("install", event => {
@@ -26,12 +26,14 @@ self.addEventListener("fetch", event => {
   }
 
   if (["/app.js", "/manifest.webmanifest", "/icon.svg"].includes(url.pathname)) {
-    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+    // Network-first prevents a long-lived browser from running stale admin logic
+    // after a deployment; the last known-good shell asset remains the offline fallback.
+    event.respondWith(fetch(request).then(response => {
       if (response.ok) {
         const copy = response.clone();
         caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
       }
       return response;
-    })));
+    }).catch(async () => (await caches.match(request)) || Response.error()));
   }
 });
