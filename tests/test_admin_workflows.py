@@ -74,6 +74,11 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('kindOrder={sector:0,division:1,center:2,unit:3}', self.app)
         self.assertIn('created.set(x.line,d.id)', self.app)
 
+    def test_partial_imports_cannot_be_retried_with_the_same_full_file(self):
+        self.assertIn('لا تعِد إرسال الملف نفسه', self.app)
+        self.assertIn('لا تعِد رفع الملف نفسه', self.app)
+        self.assertIn('button.disabled=true;msg(', self.app)
+
     def test_import_templates_are_available(self):
         self.assertIn('/templates/employee-registry-template.csv', self.html)
         self.assertIn('/templates/organizational-structure-template.csv', self.html)
