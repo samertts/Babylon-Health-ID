@@ -444,7 +444,7 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,username,display_name,active,created_at FROM users WHERE role='hr_manager' ORDER BY display_name").all();
     return json({users:rows.results});
   }
-  const enableUser=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/enable$/i);
+  const enableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/enable$/i);
   if(enableUser&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
     const results=await env.DB.batch([
