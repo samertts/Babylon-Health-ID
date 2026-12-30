@@ -38,6 +38,13 @@ class PhaseTwoEmployeeDataContractTests(unittest.TestCase):
         self.assertIn("national_id_already_exists", self.worker)
         self.assertIn("possible_duplicate_name_in_registry", self.worker)
 
+    def test_duplicate_checks_are_batched_and_import_transitions_are_guarded(self):
+        self.assertIn("start+=200", self.worker)
+        self.assertIn("activeUnitIds", self.worker)
+        self.assertIn("WHERE id=? AND status='staged'", self.worker)
+        self.assertIn("only_unapproved_imports_can_be_cancelled", self.worker)
+        self.assertIn("import_commit_conflict_or_constraint_violation", self.worker)
+
     def test_organizational_hierarchy_is_strict_and_parent_first(self):
         self.assertIn('const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]}', self.worker)
         self.assertIn("parent_reference_missing_or_not_before_child", self.worker)
