@@ -11,7 +11,7 @@ class BulkEmployeeImportContractTests(unittest.TestCase):
     def test_bulk_endpoint_is_role_protected_and_bounded(self):
         self.assertIn('path==="/api/hr/employees/bulk"&&method==="POST"', self.worker)
         self.assertIn('requireRole(user,["system_admin","hr_manager"])', self.worker)
-        self.assertIn("data.employees.length>50", self.worker)
+        self.assertIn("data.employees.length>10", self.worker)
 
     def test_employee_and_audit_rows_share_one_d1_batch(self):
         start = self.worker.index('path==="/api/hr/employees/bulk"')
@@ -23,7 +23,7 @@ class BulkEmployeeImportContractTests(unittest.TestCase):
         self.assertNotIn("await env.DB.prepare(\"INSERT INTO employees", route)
 
     def test_ui_rejects_oversized_batch_before_submission(self):
-        self.assertIn("excelImportRows.length>50", self.client)
+        self.assertIn("excelImportRows.length>10", self.client)
         self.assertIn("/api/hr/employees/bulk", self.client)
 
 
