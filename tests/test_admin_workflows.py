@@ -56,6 +56,28 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('$("#parentUnit").required=kind!=="sector"', self.app)
         self.assertIn('id="orgUnitRows"', self.html)
 
+    def test_employee_and_org_import_have_separate_preview_and_confirmation_flows(self):
+        self.assertIn('id="excelFile"', self.html)
+        self.assertIn('id="orgExcelFile"', self.html)
+        self.assertIn('id="confirmEmployeeImport"', self.html)
+        self.assertIn('id="confirmOrgImport"', self.html)
+        self.assertIn('function validateOrgImport(rows)', self.app)
+        self.assertIn('function renderEmployeeImport()', self.app)
+        self.assertIn('لم تُحفظ أي وحدة بعد', self.app)
+
+    def test_employee_import_resolves_org_unit_and_reports_partial_failures(self):
+        self.assertIn('org_unit_id:row.org_unit_id', self.app)
+        self.assertIn('failed.push("صف "+row.line', self.app)
+        self.assertIn('الحد الآمن للمعاينة (2000 صف)', self.app)
+
+    def test_org_import_creates_parent_units_before_children(self):
+        self.assertIn('kindOrder={sector:0,division:1,center:2,unit:3}', self.app)
+        self.assertIn('created.set(x.line,d.id)', self.app)
+
+    def test_import_templates_are_available(self):
+        self.assertIn('/templates/employee-registry-template.csv', self.html)
+        self.assertIn('/templates/organizational-structure-template.csv', self.html)
+
     def test_api_database_failures_are_not_misreported_as_duplicate_employee(self):
         self.assertIn('if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"duplicate_employee_or_invalid_unit"},409);', self.source)
         self.assertIn('throw e;', self.source)
