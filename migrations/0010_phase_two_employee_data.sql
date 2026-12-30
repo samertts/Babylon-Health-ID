@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS import_batch_rows (
   warnings_json TEXT NOT NULL DEFAULT '[]',
   UNIQUE(batch_id,row_number)
 );
+CREATE TRIGGER IF NOT EXISTS trg_import_batch_rows_preparing
+BEFORE INSERT ON import_batch_rows
+WHEN NOT EXISTS (
+  SELECT 1 FROM import_batches WHERE id=NEW.batch_id AND status='preparing'
+)
+BEGIN
+  SELECT RAISE(ABORT,'import_batch_not_preparing');
+END;
 CREATE INDEX IF NOT EXISTS idx_import_batch_rows_batch ON import_batch_rows(batch_id,row_number);
 -- Expression indexes support idempotent, low-CPU chunk validation on Workers Free.
 CREATE INDEX IF NOT EXISTS idx_import_rows_employee_number ON import_batch_rows(batch_id,json_extract(payload_json,'$.employee_number_key'));
