@@ -936,12 +936,12 @@ async function route(req,env) {
     return json({employees:employees.n,activeEmployees:activeEmployees.n,badgeRequests:requests.n,requestsByStatus:byStatus.results,badgeConditions:byCondition.results,orgUnits:units.results,activeHrManagers:users.n});
   }
   if(path==="/api/admin/audit"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"audit.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 200").all();
     return json({events:rows.results});
   }
   if(path==="/api/admin/settings"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"branding.write")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
     return json({settings:rows.results});
   }
@@ -951,7 +951,7 @@ async function route(req,env) {
     return json({org_units:rows.results});
   }
   if(path==="/api/admin/org-units"&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!data||!["sector","division","center","unit"].includes(data.kind)||String(data.name||"").trim().length<2) return json({error:"invalid_org_unit"},400);
     const parentId=data.parent_id||null;
@@ -985,7 +985,7 @@ async function route(req,env) {
     return response||json({error:"logo_not_found"},404);
   }
   if(path==="/api/admin/logo"&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"branding.write")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await boundedFormData(req,3*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
@@ -1010,7 +1010,7 @@ async function route(req,env) {
     return json({updated:true});
   }
   if(path==="/api/admin/designs"&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.write")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await boundedFormData(req,11*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
@@ -1032,13 +1032,13 @@ async function route(req,env) {
     return json({created:true,id,status:"pending_approval"},201);
   }
   if(path==="/api/admin/designs"&&method==="GET") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
     return json({designs:rows.results});
   }
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
   if(designApprove&&method==="POST") {
-    if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"designs.write")) return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id FROM badge_designs WHERE id=?").bind(designApprove[1]).first();
     if(!target) return json({error:"design_not_found"},404);
     const results=await env.DB.batch([
