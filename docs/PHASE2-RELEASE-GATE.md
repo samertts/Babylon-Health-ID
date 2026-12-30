@@ -8,7 +8,7 @@
 - Optional organizational path matching uses the complete sector / division / center / unit path. Ambiguous or unknown paths are rejected.
 - Organization hierarchy is enforced consistently as sector → division → center → unit.
 - Same-named units are allowed under different parents; duplicate siblings are rejected.
-- Each staged import is limited to 1,000 rows. D1 batches execute transactionally; Cloudflare documents batches containing 2,000 statements, so the preview batch of up to 1,002 statements remains within the documented behavior (see https://developers.cloudflare.com/d1/platform/limits/).
+- Each import may contain up to 1,000 rows overall, but the Worker validates and persists at most 10 rows per request. The client uploads sequential chunks into one resumable batch, then finalizes and approves that batch. This keeps per-request CPU work bounded for the Workers Free 10 ms CPU limit while preserving one review/approval operation.
 - Direct bulk employee import is disabled; imports must use the staged workflow.
 
 ## Database migrations
