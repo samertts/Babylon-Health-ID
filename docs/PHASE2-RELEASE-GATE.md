@@ -47,3 +47,19 @@ Preferred safe path:
 5. Keep the existing Staging database unchanged until the new candidate passes and a tested rollback/export is available.
 
 Production database and production deployment are out of scope for this branch and must remain untouched until explicit release approval.
+
+## Latest automated validation — 2026-12-30
+
+Release candidate commit: `6040261c1a9c02cefb6d74e369d7e1f39dcc738b`.
+
+- Worker validation run #596 (`52786133523`): PASS.
+- Security analysis run #174 (`52786133528`): PASS.
+- CodeQL JavaScript analysis: PASS.
+- Gitleaks secret scan: PASS.
+- Wrangler production and Preview checks were dry-runs only. No deployment was performed.
+
+The release branch currently contains 247 commits not yet merged to `main`. The latest `main` commit changes the employee-update route; its behavior overlaps with this branch. The release implementation retains the stricter Phase 2 invariant: changing an employee's organizational unit is rejected by the ordinary edit endpoint and must use the audited transfer endpoint. Reconcile this difference before merging; do not weaken the transfer-history invariant.
+
+## Live Preview status
+
+The automated CI checks do not prove that the Cloudflare Preview Worker is deployed or that its live D1/KV bindings and secrets are ready. The existing Staging D1 still has an empty migration ledger despite pre-existing application schema. No migration or deployment has been performed against it. A clean candidate D1, Preview deployment, read-only readiness smoke test, synthetic end-to-end test, and restore test remain release gates.
