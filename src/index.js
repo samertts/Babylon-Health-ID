@@ -640,32 +640,56 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/imports/preview"&&method==="POST") {
-    const data=await bodyJson(req,1024*1024);
-    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>1000)
-      return json({error:"invalid_import_preview_payload"},400);
-    if(data.type==="employees"&&!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
-    if(data.type==="org_units"&&!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
-    if(data.type==="employees"&&(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32)) return json({error:"server_not_configured"},503);
-    const batchId=crypto.randomUUID(),statements=[];
-    const fileName=String(data.source_filename||"workbook.xlsx").replace(/[\/\\r\\n]/g,"_").slice(0,120);
-    const seenNumbers=new Set(),seenNational=new Set(),seenNames=new Set(),refs=new Map();
-    const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
-    let errorsTotal=0,warningsTotal=0;
-    const employeeInputs=[];
-    const existingNumbers=new Set(),existingNational=new Set(),existingNames=new Set(),activeUnitIds=new Set();
+    const data=await bodyJson(req,256*1024);
+    if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>10)
+      return json({error:"invalid_import_chunk_payload",max_rows_per_request:10},400);
+    if(data.type==="employees"&&!await hasPermission(env,user,"employees.write"))return json({error:"forbidden"},403);
+    if(data.type==="org_units"&&!await hasPermission(env,user,"org.write"))return json({error:"forbidden"},403);
+    if(data.type==="employees"&&(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32))return json({error:"server_not_configured"},503);
+
+    const isNew=!data.batch_id;
+    const batchId=isNew?crypto.randomUUID():String(data.batch_id);
+    let batch=null,totalRows=Number(data.total_rows),fileName="";
+    if(isNew){
+      if(!Number.isSafeInteger(totalRows)||totalRows<1||totalRows>1000||data.rows.length>totalRows)
+        return json({error:"invalid_import_total_rows",max_total_rows:1000},400);
+      fileName=String(data.source_filename||"workbook.xlsx").replace(/[\/\\r\\n]/g,"_").slice(0,120);
+    }else{
+      batch=await env.DB.prepare("SELECT id,import_type,status,source_filename,total_rows,created_by FROM import_batches WHERE id=?").bind(batchId).first();
+      if(!batch)return json({error:"import_not_found"},404);
+      if(batch.import_type!==data.type)return json({error:"import_type_mismatch"},409);
+      if(batch.status!=="preparing")return json({error:"import_not_preparing"},409);
+      if(user.role!=="system_admin"&&batch.created_by!==user.id)return json({error:"import_not_found"},404);
+      totalRows=Number(batch.total_rows);fileName=batch.source_filename;
+    }
+
+    const rowNumbers=data.rows.map(row=>Number(row?.source_row_number));
+    if(rowNumbers.some(n=>!Number.isSafeInteger(n)||n<2||n>totalRows+1)||new Set(rowNumbers).size!==rowNumbers.length)
+      return json({error:"invalid_or_duplicate_source_row_number"},400);
+    const rowPlaceholders=rowNumbers.map(()=>"?").join(",");
+    const existingRowResult=await env.DB.prepare("SELECT row_number,payload_json,errors_json,warnings_json FROM import_batch_rows WHERE batch_id=? AND row_number IN ("+rowPlaceholders+")").bind(batchId,...rowNumbers).all();
+    const existingRows=new Map((existingRowResult.results||[]).map(row=>[Number(row.row_number),row]));
+    const statements=[];
+    let errorsTotal=0,warningsTotal=0,newRows=0;
+
     if(data.type==="employees"){
-      if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32)return json({error:"server_not_configured"},503);
+      const employeeInputs=[];
       for(const row of data.rows){
         const employeeNo=String(row?.employee_number||"").trim(),fullName=String(row?.full_name||"").trim();
         const national=normalizeNationalId(row?.national_id),nameKey=normalizeName(fullName),phone=normalizePhone(row?.phone_number);
-        employeeInputs.push({employeeNo,fullName,national,phone,jobTitle:String(row?.job_title||"").trim().slice(0,160),
-          unitId:row?.org_unit_id?String(row.org_unit_id):null,unitPath:String(row?.org_unit_path||"").trim(),noKey:employeeNo.toLowerCase(),nameKey,
-          nationalHash:national?await hmac(national,env.NATIONAL_ID_PEPPER):""});
+        employeeInputs.push({
+          employeeNo,fullName,national,phone,
+          jobTitle:String(row?.job_title||"").trim().slice(0,160),
+          unitId:row?.org_unit_id?String(row.org_unit_id):null,
+          unitPath:String(row?.org_unit_path||"").trim(),
+          noKey:employeeNo.toLowerCase(),nameKey,
+          nationalHash:national?await hmac(national,env.NATIONAL_ID_PEPPER):""
+        });
       }
+
       const units=await env.DB.prepare("SELECT id,parent_id,name FROM org_units WHERE active=1").all();
       const unitRows=units.results||[],byUnitId=new Map(unitRows.map(unit=>[unit.id,unit]));
-      for(const unit of unitRows)activeUnitIds.add(unit.id);
-      const unitPathIds=new Map();
+      const activeUnitIds=new Set(unitRows.map(unit=>unit.id)),unitPathIds=new Map();
       for(const unit of unitRows){
         const parts=[];let current=unit,depth=0;
         while(current&&depth++<5){parts.unshift(current.name);current=byUnitId.get(current.parent_id);}
@@ -678,14 +702,14 @@ async function route(req,env) {
           if(resolved)input.unitId=resolved;else input.unitPathInvalid=true;
         }
       }
-      for(let start=0;start<employeeInputs.length;start+=200){
-        const chunk=employeeInputs.slice(start,start+200);
-        const groups=[
-          ["lower(employee_number)",chunk.map(x=>x.noKey).filter(Boolean)],
-          ["national_id_hash",chunk.map(x=>x.nationalHash).filter(Boolean)],
-          ["normalized_name",chunk.map(x=>x.nameKey).filter(Boolean)]
-        ].filter(x=>x[1].length);
-        if(!groups.length)continue;
+
+      const existingNumbers=new Set(),existingNational=new Set(),existingNames=new Set();
+      const groups=[
+        ["lower(employee_number)",employeeInputs.map(x=>x.noKey).filter(Boolean)],
+        ["national_id_hash",employeeInputs.map(x=>x.nationalHash).filter(Boolean)],
+        ["normalized_name",employeeInputs.map(x=>x.nameKey).filter(Boolean)]
+      ].filter(x=>x[1].length);
+      if(groups.length){
         const binds=[],where=groups.map(([column,values])=>{binds.push(...values);return column+" IN ("+values.map(()=>"?").join(",")+")";}).join(" OR ");
         const existing=await env.DB.prepare("SELECT employee_number,normalized_name,national_id_hash FROM employees WHERE "+where).bind(...binds).all();
         for(const item of existing.results||[]){
@@ -694,14 +718,27 @@ async function route(req,env) {
           if(item.national_id_hash)existingNational.add(item.national_id_hash);
         }
       }
-    }
-    for(let i=0;i<data.rows.length;i++){
-      const row=data.rows[i]||{},errors=[],warnings=[];
-      const requestedRowNumber=Number(row.source_row_number);
-      const rowNumber=Number.isSafeInteger(requestedRowNumber)&&requestedRowNumber>=2?requestedRowNumber:i+2;
-      let payload={id:crypto.randomUUID()};
-      if(data.type==="employees"){
-        const input=employeeInputs[i],{employeeNo,fullName,national,phone,jobTitle,unitId,noKey,nameKey,nationalHash}=input;
+
+      const priorNumbers=new Set(),priorNational=new Set(),priorNames=new Set();
+      const priorGroups=[
+        ["json_extract(payload_json,'$.employee_number_key')",employeeInputs.map(x=>x.noKey).filter(Boolean)],
+        ["json_extract(payload_json,'$.national_id_hash')",employeeInputs.map(x=>x.nationalHash).filter(Boolean)],
+        ["json_extract(payload_json,'$.normalized_name')",employeeInputs.map(x=>x.nameKey).filter(Boolean)]
+      ].filter(x=>x[1].length);
+      if(priorGroups.length){
+        const binds=[batchId,...rowNumbers],where=priorGroups.map(([column,values])=>{binds.push(...values);return column+" IN ("+values.map(()=>"?").join(",")+")";}).join(" OR ");
+        const prior=await env.DB.prepare("SELECT json_extract(payload_json,'$.employee_number_key') AS no_key,json_extract(payload_json,'$.national_id_hash') AS national_hash,json_extract(payload_json,'$.normalized_name') AS name_key FROM import_batch_rows WHERE batch_id=? AND row_number NOT IN ("+rowPlaceholders+") AND ("+where+")").bind(...binds).all();
+        for(const item of prior.results||[]){
+          if(item.no_key)priorNumbers.add(item.no_key);
+          if(item.national_hash)priorNational.add(item.national_hash);
+          if(item.name_key)priorNames.add(item.name_key);
+        }
+      }
+
+      const seenNumbers=new Set(),seenNational=new Set(),seenNames=new Set();
+      for(let i=0;i<data.rows.length;i++){
+        const row=data.rows[i]||{},rowNumber=rowNumbers[i],input=employeeInputs[i],errors=[],warnings=[];
+        const {employeeNo,fullName,national,phone,jobTitle,unitId,unitPathInvalid,noKey,nameKey,nationalHash}=input;
         if(employeeNo.length<2||employeeNo.length>40)errors.push("invalid_employee_number");
         if(fullName.length<5||fullName.length>160)errors.push("invalid_full_name");
         if(national.length<8||national.length>20)errors.push("invalid_national_id");
@@ -709,14 +746,41 @@ async function route(req,env) {
         if(noKey&&seenNumbers.has(noKey))errors.push("duplicate_employee_number_in_file");else if(noKey)seenNumbers.add(noKey);
         if(nationalHash&&seenNational.has(nationalHash))errors.push("duplicate_national_id_in_file");else if(nationalHash)seenNational.add(nationalHash);
         if(nameKey&&seenNames.has(nameKey))warnings.push("possible_duplicate_name_in_file");else if(nameKey)seenNames.add(nameKey);
-        if(noKey&&existingNumbers.has(noKey))errors.push("employee_number_already_exists");
-        if(nationalHash&&existingNational.has(nationalHash))errors.push("national_id_already_exists");
-        if(nameKey&&existingNames.has(nameKey))warnings.push("possible_duplicate_name_in_registry");
-        if(input.unitPathInvalid)errors.push("org_unit_path_not_found_or_ambiguous");
+        if(noKey&&(existingNumbers.has(noKey)||priorNumbers.has(noKey)))errors.push("employee_number_already_exists_or_repeated_in_batch");
+        if(nationalHash&&(existingNational.has(nationalHash)||priorNational.has(nationalHash)))errors.push("national_id_already_exists_or_repeated_in_batch");
+        if(nameKey&&(existingNames.has(nameKey)||priorNames.has(nameKey)))warnings.push("possible_duplicate_name_in_registry_or_batch");
+        if(unitPathInvalid)errors.push("org_unit_path_not_found_or_ambiguous");
         if(unitId&&!activeUnitIds.has(unitId))errors.push("org_unit_not_found_or_inactive");
-        if(!unitId&&!input.unitPathInvalid)warnings.push("employee_without_org_unit");
-        payload={id:payload.id,employee_number:employeeNo,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone};
-      } else {
+        if(!unitId&&!unitPathInvalid)warnings.push("employee_without_org_unit");
+        const payload={id:batchId+"-"+rowNumber,employee_number:employeeNo,employee_number_key:noKey,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone};
+        const payloadJson=JSON.stringify(payload),errorsJson=JSON.stringify(errors),warningsJson=JSON.stringify(warnings);
+        const previous=existingRows.get(rowNumber);
+        if(previous){
+          if(previous.payload_json!==payloadJson||previous.errors_json!==errorsJson||previous.warnings_json!==warningsJson)
+            return json({error:"import_row_conflict",row_number:rowNumber},409);
+          continue;
+        }
+        errorsTotal+=errors.length;warningsTotal+=warnings.length;newRows++;
+        statements.push(env.DB.prepare("INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json,errors_json,warnings_json) VALUES(?,?,?,?,?,?)")
+          .bind(payload.id,batchId,rowNumber,payloadJson,errorsJson,warningsJson));
+      }
+    }else{
+      const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
+      const incomingRefs=[...new Set(data.rows.map(row=>String(row?.ref||"").trim()).filter(Boolean))];
+      const parentRefs=[...new Set(data.rows.map(row=>String(row?.parent_ref||"").trim()).filter(Boolean))];
+      const allRefs=[...new Set([...incomingRefs,...parentRefs])];
+      const refs=new Map();
+      if(allRefs.length){
+        const priorRefRows=await env.DB.prepare("SELECT json_extract(payload_json,'$.ref') AS ref,json_extract(payload_json,'$.id') AS id,json_extract(payload_json,'$.kind') AS kind,json_extract(payload_json,'$.parent_id') AS parent_id,json_extract(payload_json,'$.name_key') AS name_key FROM import_batch_rows WHERE batch_id=? AND row_number NOT IN ("+rowPlaceholders+") AND json_extract(payload_json,'$.ref') IN ("+allRefs.map(()=>"?").join(",")+")").bind(batchId,...rowNumbers,...allRefs).all();
+        for(const item of priorRefRows.results||[]){
+          if(item.ref)refs.set(item.ref,{id:item.id,kind:item.kind,parent_id:item.parent_id,name_key:item.name_key});
+        }
+      }
+      const priorSiblingRows=await env.DB.prepare("SELECT json_extract(payload_json,'$.kind') AS kind,json_extract(payload_json,'$.parent_id') AS parent_id,json_extract(payload_json,'$.name_key') AS name_key FROM import_batch_rows WHERE batch_id=? AND row_number NOT IN ("+rowPlaceholders+") AND json_extract(payload_json,'$.kind') IS NOT NULL").bind(batchId,...rowNumbers).all();
+      const priorSiblingKeys=new Set((priorSiblingRows.results||[]).map(x=>JSON.stringify([x.kind,x.parent_id,x.name_key])));
+
+      for(let i=0;i<data.rows.length;i++){
+        const row=data.rows[i]||{},rowNumber=rowNumbers[i],errors=[],warnings=[];
         const name=String(row.name||"").trim(),kind=String(row.kind||""),ref=String(row.ref||"").trim();
         const parentRef=String(row.parent_ref||"").trim(),parentId=row.parent_id?String(row.parent_id):null;
         if(name.length<2||name.length>120)errors.push("invalid_org_unit_name");
@@ -727,32 +791,71 @@ async function route(req,env) {
           if(parentRef){
             const p=refs.get(parentRef);
             if(!p)errors.push("parent_reference_missing_or_not_before_child");
-            else {parentKind=p.kind;resolvedParent=p.id;}
-          } else if(parentId){
+            else{parentKind=p.kind;resolvedParent=p.id;}
+          }else if(parentId){
             const p=await env.DB.prepare("SELECT id,kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
             if(!p)errors.push("parent_unit_not_found_or_inactive");else{parentKind=p.kind;resolvedParent=p.id;}
-          } else errors.push("orphan_org_unit_missing_parent");
+          }else errors.push("orphan_org_unit_missing_parent");
           if(parentKind&&!allowed[kind]?.includes(parentKind))errors.push("invalid_org_hierarchy_relationship");
         }
         const nameKey=normalizeName(name);
         if(nameKey){
           const existing=await env.DB.prepare("SELECT name FROM org_units WHERE active=1 AND kind=? AND parent_id IS ?").bind(kind,resolvedParent).all();
           if((existing.results||[]).some(x=>normalizeName(x.name)===nameKey))errors.push("org_unit_already_exists");
+          const siblingKey=JSON.stringify([kind,resolvedParent,nameKey]);
+          if(priorSiblingKeys.has(siblingKey))errors.push("duplicate_org_unit_in_batch");
           if([...refs.values()].some(x=>x.kind===kind&&x.parent_id===resolvedParent&&x.name_key===nameKey))errors.push("duplicate_org_unit_in_file");
         }
-        payload={id:payload.id,name,kind,parent_id:resolvedParent,ref,name_key:nameKey};
+        const payload={id:batchId+"-"+rowNumber,name,kind,parent_id:resolvedParent,ref,name_key:nameKey};
+        const payloadJson=JSON.stringify(payload),errorsJson=JSON.stringify(errors),warningsJson="[]";
+        const previous=existingRows.get(rowNumber);
+        if(previous){
+          if(previous.payload_json!==payloadJson||previous.errors_json!==errorsJson||previous.warnings_json!==warningsJson)
+            return json({error:"import_row_conflict",row_number:rowNumber},409);
+          if(ref&&!refs.has(ref)&&Object.prototype.hasOwnProperty.call(allowed,kind))refs.set(ref,{id:payload.id,kind,parent_id:resolvedParent,name_key:nameKey});
+          continue;
+        }
+        errorsTotal+=errors.length;newRows++;
+        statements.push(env.DB.prepare("INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json,errors_json,warnings_json) VALUES(?,?,?,?,?,?)")
+          .bind(payload.id,batchId,rowNumber,payloadJson,errorsJson,warningsJson));
         if(ref&&!refs.has(ref)&&Object.prototype.hasOwnProperty.call(allowed,kind))refs.set(ref,{id:payload.id,kind,parent_id:resolvedParent,name_key:nameKey});
       }
-      errorsTotal+=errors.length;warningsTotal+=warnings.length;
-      statements.push(env.DB.prepare("INSERT INTO import_batch_rows(id,batch_id,row_number,payload_json,errors_json,warnings_json) VALUES(?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(),batchId,rowNumber,JSON.stringify(payload),JSON.stringify(errors),JSON.stringify(warnings)));
     }
-    statements.unshift(env.DB.prepare("INSERT INTO import_batches(id,import_type,status,source_filename,total_rows,error_count,warning_count,created_by) VALUES(?,?,'staged',?,?,?,?,?)")
-      .bind(batchId,data.type,fileName,data.rows.length,errorsTotal,warningsTotal,user.id));
-    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(),user.id,"import_preview_created","import_batch",batchId,JSON.stringify({type:data.type,total_rows:data.rows.length,error_count:errorsTotal,warning_count:warningsTotal})));
-    await env.DB.batch(statements);
-    return json({batch_id:batchId,status:"staged",total_rows:data.rows.length,error_count:errorsTotal,warning_count:warningsTotal,can_approve:errorsTotal===0},201);
+
+    if(isNew){
+      statements.unshift(env.DB.prepare("INSERT INTO import_batches(id,import_type,status,source_filename,total_rows,error_count,warning_count,created_by) VALUES(?,?,'preparing',?,?,?,?,?)")
+        .bind(batchId,data.type,fileName,totalRows,0,0,user.id));
+    }
+    if(newRows){
+      statements.push(env.DB.prepare("UPDATE import_batches SET error_count=error_count+?,warning_count=warning_count+? WHERE id=? AND status='preparing'")
+        .bind(errorsTotal,warningsTotal,batchId));
+      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),user.id,isNew?"import_started":"import_chunk_uploaded","import_batch",batchId,JSON.stringify({type:data.type,rows:newRows,error_count:errorsTotal,warning_count:warningsTotal})));
+      await env.DB.batch(statements);
+    }else if(isNew){
+      await env.DB.batch(statements);
+    }
+    const progress=await env.DB.prepare("SELECT b.total_rows,b.error_count,b.warning_count,(SELECT COUNT(*) FROM import_batch_rows r WHERE r.batch_id=b.id) AS processed_rows FROM import_batches b WHERE b.id=?").bind(batchId).first();
+    return json({batch_id:batchId,status:"preparing",total_rows:progress.total_rows,processed_rows:Number(progress.processed_rows||0),error_count:progress.error_count,warning_count:progress.warning_count},isNew?201:200);
+  }
+
+  const importFinalize=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/finalize$/i);
+  if(importFinalize&&method==="POST") {
+    const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importFinalize[1]).first();
+    if(!batch)return json({error:"import_not_found"},404);
+    const canFinalize=batch.import_type==="employees"?await hasPermission(env,user,"employees.write"):await hasPermission(env,user,"org.write");
+    if(!canFinalize)return json({error:"forbidden"},403);
+    if(user.role!=="system_admin"&&batch.created_by!==user.id)return json({error:"import_not_found"},404);
+    if(batch.status!=="preparing")return json({error:"import_not_preparing"},409);
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM import_batch_rows WHERE batch_id=?").bind(batch.id).first();
+    if(Number(count?.total||0)!==Number(batch.total_rows))return json({error:"import_incomplete",processed_rows:Number(count?.total||0),total_rows:batch.total_rows},409);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE import_batches SET status='staged' WHERE id=? AND status='preparing'").bind(batch.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"import_preview_completed","import_batch",batch.id,JSON.stringify({total_rows:batch.total_rows,error_count:batch.error_count,warning_count:batch.warning_count}))
+    ]);
+    if(!results?.[0]?.meta?.changes)return json({error:"import_not_preparing"},409);
+    const updated=await env.DB.prepare("SELECT id,total_rows,error_count,warning_count,status FROM import_batches WHERE id=?").bind(batch.id).first();
+    return json({batch_id:updated.id,status:updated.status,total_rows:updated.total_rows,error_count:updated.error_count,warning_count:updated.warning_count,can_approve:Number(updated.error_count||0)===0});
   }
 
   if(path==="/api/hr/imports"&&method==="GET") {
@@ -776,7 +879,7 @@ async function route(req,env) {
     if(!canCancel)return json({error:"forbidden"},403);
     if(!batch|| (user.role!=="system_admin"&&batch.created_by!==user.id))return json({error:"import_not_found"},404);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE import_batches SET status='cancelled',cancelled_by=?,cancelled_at=CURRENT_TIMESTAMP WHERE id=? AND status='staged'").bind(user.id,batch.id),
+      env.DB.prepare("UPDATE import_batches SET status='cancelled',cancelled_by=?,cancelled_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('preparing','staged')").bind(user.id,batch.id),
       env.DB.prepare("DELETE FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='cancelled' AND b.cancelled_by=?)").bind(batch.id,batch.id,user.id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='cancelled' AND b.cancelled_by=?)").bind(crypto.randomUUID(),user.id,"import_cancelled","import_batch",batch.id,"{}",batch.id,user.id)
     ]);
