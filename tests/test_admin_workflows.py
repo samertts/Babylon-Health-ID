@@ -147,6 +147,18 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
             db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,replaces_request_id) VALUES('new2','e1','p1','pending','BHID-NEW0000002','2027-12-31','old')")
         self.assertEqual(db.execute("SELECT replaces_request_id FROM badge_requests WHERE id='new'").fetchone()[0], "old")
 
+    def test_badge_design_snapshot_is_preserved_across_reissue(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO org_units(id,kind,name) VALUES('s1','sector','Sector A')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id) VALUES('e1','100','Test Employee','testemployee','hash1','s1')")
+        db.execute("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active) VALUES('d1','Design v1','front-v1','back-v1',1,1)")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot,lifecycle_state) VALUES('old','e1','p1','d1','printed','BHID-OLD0000001','2027-12-31','Design v1','front-v1','back-v1','lost')")
+        db.execute("UPDATE badge_designs SET name='Design v2',front_key='front-v2',back_key='back-v2' WHERE id='d1'")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,badge_number,expires_on,lifecycle_state,replaces_request_id,design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot) SELECT 'new',employee_id,portrait_key,design_id,'pending','BHID-NEW0000001','2027-12-31','active','old',design_name_snapshot,design_front_key_snapshot,design_back_key_snapshot FROM badge_requests WHERE id='old'")
+        self.assertEqual(db.execute("SELECT design_front_key_snapshot FROM badge_requests WHERE id='new'").fetchone()[0], "front-v1")
+
     def test_reissue_endpoint_is_system_admin_only_and_audited(self):
         self.assertIn('const reissueMatch=path.match(new RegExp(', self.source)
         self.assertIn('badge_reissue_requested', self.source)
