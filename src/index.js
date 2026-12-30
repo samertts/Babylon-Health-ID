@@ -118,7 +118,7 @@ async function audit(env,user,action,type,id,details={}) {
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
 const REQUIRED_TABLES = ["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
-const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status"];
+const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status","idx_org_units_parent_active","idx_employees_org_active"];
 async function schemaReadiness(env) {
   try {
     const [tables,indexes]=await Promise.all([
@@ -349,6 +349,10 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20) return json({error:"invalid_employee_fields"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
+    if(unit) {
+      const activeUnit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unit).first();
+      if(!activeUnit) return json({error:"employee_org_unit_inactive_or_missing"},400);
+    }
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title) VALUES(?,?,?,?,?,?,?)")
@@ -398,11 +402,16 @@ async function route(req,env) {
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields"},400);
+    const unit=data.org_unit_id||null;
+    if(unit) {
+      const activeUnit=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(unit).first();
+      if(!activeUnit) return json({error:"employee_org_unit_inactive_or_missing"},400);
+    }
     try {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const results=await env.DB.batch([
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),org_unit_id=?,job_title=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,data.org_unit_id||null,String(data.job_title||""),employeeEdit[1]),
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,unit,String(data.job_title||""),employeeEdit[1]),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM employees WHERE id=?)")
           .bind(crypto.randomUUID(),user.id,"employee_updated","employee",employeeEdit[1],JSON.stringify({employee_number:employeeNo}),employeeEdit[1])
       ]);
