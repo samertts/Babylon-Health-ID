@@ -490,14 +490,22 @@ async function route(req,env) {
   const printedMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/printed$/i);
   if(printedMatch&&method==="POST") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const result=await env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved'").bind(printedMatch[1]).run();
-    if(!result.meta.changes) {
-      const existing=await env.DB.prepare("SELECT status FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
-      if(!existing) return json({error:"request_not_found"},404);
-      if(existing.status!=="printed") return json({error:"request_must_be_approved_before_printing"},409);
+    const existing=await env.DB.prepare("SELECT status FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+    if(!existing) return json({error:"request_not_found"},404);
+    if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
+    if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
+    try {
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved'").bind(printedMatch[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"badge_printed","badge_request",printedMatch[1],JSON.stringify({status:"printed"}))
+      ]);
+      if(!results[0]?.meta?.changes) return json({error:"request_state_changed_retry"},409);
+    } catch(e) {
+      console.error("[badge] print_transition_failed",e?.name||"Error");
+      return json({error:"print_status_temporarily_unavailable"},503);
     }
-    await audit(env,user,"badge_printed","badge_request",printedMatch[1]);
-    return json({printed:true});
+    return json({printed:true,audit_recorded:true});
   }
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
