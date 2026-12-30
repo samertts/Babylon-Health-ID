@@ -147,6 +147,16 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
             db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,replaces_request_id) VALUES('new2','e1','p1','pending','BHID-NEW0000002','2027-12-31','old')")
         self.assertEqual(db.execute("SELECT replaces_request_id FROM badge_requests WHERE id='new'").fetchone()[0], "old")
 
+    def test_print_uses_request_design_snapshot_not_current_design(self):
+        source = self.source
+        self.assertIn('design_front_key_snapshot?"/api/admin/badge-design-snapshot/"+row.id+"/front"', source)
+        self.assertIn('design_back_key_snapshot?"/api/admin/badge-design-snapshot/"+row.id+"/back"', source)
+        self.assertIn('SELECT "+column+" AS object_key FROM badge_requests WHERE id=?', source)
+        self.assertIn('getPrivateFileResponse(env,row.object_key)', source)
+
+    def test_badge_admin_actions_require_documented_reason(self):
+        self.assertIn('if(note.length<5) return json({error:"administrative_reason_required"},400)', self.source)
+
     def test_badge_design_snapshot_is_preserved_across_reissue(self):
         db = sqlite3.connect(":memory:")
         for migration in sorted(Path("migrations").glob("*.sql")):
