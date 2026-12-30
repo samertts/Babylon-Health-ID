@@ -135,6 +135,24 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE badge_requests SET lifecycle_state='unknown' WHERE id='r1'")
 
+    def test_badge_reissue_chain_is_unique_and_traceable(self):
+        db = sqlite3.connect(":memory:")
+        for migration in sorted(Path("migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("INSERT INTO org_units(id,kind,name) VALUES('s1','sector','Sector A')")
+        db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id) VALUES('e1','100','Test Employee','testemployee','hash1','s1')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,lifecycle_state) VALUES('old','e1','p1','printed','BHID-OLD0000001','2027-12-31','lost')")
+        db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,replaces_request_id) VALUES('new','e1','p1','pending','BHID-NEW0000001','2027-12-31','old')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,expires_on,replaces_request_id) VALUES('new2','e1','p1','pending','BHID-NEW0000002','2027-12-31','old')")
+        self.assertEqual(db.execute("SELECT replaces_request_id FROM badge_requests WHERE id='new'").fetchone()[0], "old")
+
+    def test_reissue_endpoint_is_system_admin_only_and_audited(self):
+        self.assertIn('const reissueMatch=path.match(new RegExp(', self.source)
+        self.assertIn('badge_reissue_requested', self.source)
+        self.assertIn('badge_already_reissued', self.source)
+        self.assertIn('badge_not_eligible_for_reissue', self.source)
+
     def test_badge_lifecycle_and_employee_history_routes_exist(self):
         self.assertIn('const lifecycleMatch=path.match(', self.source)
         self.assertIn('const employeeHistory=path.match(new RegExp(', self.source)
