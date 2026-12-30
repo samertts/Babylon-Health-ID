@@ -23,6 +23,22 @@ class BadgePrintAtomicityContractTests(unittest.TestCase):
         self.assertIn('already_printed:true', route)
         self.assertIn('existing.status!=="approved"', route)
 
+    def test_print_requires_official_logo_and_active_approved_design(self):
+        start = self.worker.index('if(cardMatch&&method==="GET")')
+        end = self.worker.index('const designFile=', start)
+        route = self.worker[start:end]
+        self.assertIn('official_logo_required', route)
+        self.assertIn('official_logo_file_missing', route)
+        self.assertIn('approved_design_required', route)
+
+    def test_print_contains_unique_badge_number_and_expiration_date(self):
+        start = self.worker.index('if(cardMatch&&method==="GET")')
+        end = self.worker.index('const designFile=', start)
+        route = self.worker[start:end]
+        self.assertIn('row.badge_number', route)
+        self.assertIn('31/12/2027', route)
+        self.assertIn('باج تعريفي', route)
+
     def test_only_approved_requests_can_be_printed(self):
         start = self.worker.index('if(printedMatch&&method==="POST")')
         end = self.worker.index('const cardMatch=', start)
