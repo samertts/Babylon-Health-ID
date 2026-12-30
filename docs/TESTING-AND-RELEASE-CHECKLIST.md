@@ -29,7 +29,10 @@
    - `0005_fcm_registration_tokens.sql`
    - `0006_badge_replacement_workflow.sql`
    - `0007_replacement_approval_semantics.sql`
-   - `0008_badge_integrity_guards.sql`
+   - `0008_badge_integrity_guards.sql` — قيود سلامة إصدار الباج.
+   - `0009_user_permissions.sql` — الصلاحيات المفوضة.
+   - `0010_phase_two_employee_data.sql` — دفعات استيراد الموظفين والوحدات وسجل النقل.
+   - `0011_org_hierarchy_integrity.sql` — قيود التسلسل التنظيمي ومنع التعيين في وحدة غير فعالة.
 5. تحقق من وجود أعمدة `employees.phone_number` و`badge_requests.badge_number` و`valid_until` و`badge_condition`.
 6. تحقق من وجود فهرس uniqueness لرقم الباج.
 
@@ -80,6 +83,10 @@
 - لا تعتبر CSS وحده إثباتاً للمقاس الفعلي.
 
 ## 7. حدود معروفة يجب إغلاقها قبل الإنتاج
+
+- PWA يعمل دون اتصال لملفات الواجهة العامة فقط. كل عمليات API والتحقق والإدارة والاستيراد الخادمي تتطلب اتصالاً. OCR وExcel يعتمدان على مكتبات CDN ولا نعدهما جاهزين للعمل دون اتصال.
+- فرع Phase 2 يتضمن ترحيلات 0009–0011؛ يجب اختبار جميع migrations من قاعدة نظيفة قبل تشغيل Staging.
+- الطباعة تشمل تسلسل مكان العمل وتاريخ صلاحية ديناميكي، لكن قياس بطاقة فعلية واختبار طابعة PVC ما زالا مطلوبين.
 
 - نجاح GitHub Actions وWrangler dry-run لا يثبت نشر أحدث commit. يوجد سجل سابق لنشر Preview على commit أقدم، لكن نشر commit الحالي والتحقق الحي من D1 وKV وsecrets ما زال مطلوباً.
 - لا يوجد اختبار E2E حي على حساب Cloudflare حتى الآن.
