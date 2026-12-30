@@ -991,6 +991,24 @@ async function loadHrUsers(){try{const d=await api("/api/admin/users");const use
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 
+function initializeResponsiveAdminTables(){
+ const enhance=table=>{
+  if(!table.closest(".table-wrap"))return;
+  const headers=[...table.querySelectorAll("thead th")].map(cell=>cell.textContent.trim());
+  table.querySelectorAll("tbody tr").forEach(row=>{
+   [...row.cells].forEach((cell,index)=>{
+    if(!cell.hasAttribute("data-label")&&headers[index])cell.setAttribute("data-label",headers[index]);
+   });
+  });
+ };
+ document.querySelectorAll(".table-wrap table").forEach(table=>{
+  enhance(table);
+  const body=table.tBodies[0];if(!body||body.dataset.responsiveObserver)return;
+  body.dataset.responsiveObserver="1";
+  new MutationObserver(()=>enhance(table)).observe(body,{childList:true,subtree:true});
+ });
+}
+initializeResponsiveAdminTables();
 // Register the public PWA shell for employees as well as administrators.
 function registerPwaServiceWorker(){
  if(!("serviceWorker" in navigator))return;
