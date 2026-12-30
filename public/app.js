@@ -194,7 +194,7 @@ function validateExcelRows(rows){
   if(national_id.length<8||national_id.length>20)errors.push("رقم وطني غير صالح");
   const noKey=employee_number.toLowerCase(),nameKey=full_name.normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase();
   if(noKey&&seenNo.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف");else if(noKey)seenNo.add(noKey);
-  if(nameKey&&seenName.has(nameKey))errors.push("اسم مكرر داخل الملف");else if(nameKey)seenName.add(nameKey);
+  if(nameKey&&seenName.has(nameKey))warnings.push("اسم مشابه مكرر داخل الملف؛ يلزم التحقق من أنه ليس موظفاً مكرراً");else if(nameKey)seenName.add(nameKey);
   if(window.employeeCache?.some(x=>String(x.employee_number).toLowerCase()===noKey))errors.push("الرقم الوظيفي موجود مسبقاً في السجل");
   return {row:i+2,employee_number,full_name,national_id,job_title,org_unit_id,errors,warnings};
  });
@@ -218,7 +218,6 @@ $("#excelFile").onchange=async e=>{try{
  if(!rows.length||rows.length>1000)throw Error("يجب أن يحتوي الملف من 1 إلى 1000 صف بيانات.");
  excelImportRows=validateExcelRows(rows);$("#excelFileStatus").textContent="تم فحص "+file.name+" ("+Math.ceil(file.size/1024)+" KB).";renderExcelPreview();
  }catch(err){excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="فشل فحص الملف.";msg("تعذر فحص الملف: "+err.message)}};
-$("#cancelExcelImport").onclick=()=>{$("#excelFile").value="";excelImportRows=[];$("#excelImportPreview").hidden=true;$("#excelFileStatus").textContent="لم يتم اختيار ملف.";};
 let activeEmployeeImportId=null;
 $("#cancelExcelImport").onclick=async()=>{
  try{if(activeEmployeeImportId)await api("/api/hr/imports/"+activeEmployeeImportId+"/cancel",{method:"POST"});}
@@ -293,7 +292,6 @@ $("#orgExcelFile")?.addEventListener("change",async e=>{try{
  $("#orgExcelSummary").textContent="عدد الوحدات: "+orgExcelRows.length+"؛ أخطاء: "+bad+".";
  $("#applyOrgExcel").disabled=bad>0;$("#orgExcelPreview").hidden=false;$("#orgExcelStatus").textContent="تمت معاينة الملف دون حفظ أي بيانات.";
  }catch(err){orgExcelRows=[];$("#orgExcelPreview").hidden=true;msg("تعذر فحص الهيكل: "+err.message);}});
-$("#cancelOrgExcel")?.addEventListener("click",()=>{$("#orgExcelFile").value="";orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelStatus").textContent="تم إلغاء المعاينة.";});
 let activeOrgImportId=null;
 $("#cancelOrgExcel")?.addEventListener("click",async()=>{
  try{if(activeOrgImportId)await api("/api/hr/imports/"+activeOrgImportId+"/cancel",{method:"POST"});}
