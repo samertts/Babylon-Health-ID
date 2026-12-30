@@ -33,7 +33,7 @@ async function api(path,options={}) {
   const data=contentType.includes("application/json")
    ? await r.json().catch(()=>({error:"invalid_json_response"}))
    : {error:"non_json_response"};
-  if(!r.ok){const failure=new Error(data.error||("http_"+r.status));failure.requestId=data.request_id||null;throw failure;}
+  if(!r.ok){const failure=new Error(data.error||("http_"+r.status));failure.status=r.status;failure.requestId=data.request_id||null;throw failure;}
   if(!contentType.includes("application/json")) throw new Error("non_json_response");
   return data;
  } catch(error) {
@@ -148,7 +148,18 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadEmployees();loadEmployeeImports();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadEmployees();loadEmployeeImports();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch(error){
+  if(error?.status===401){
+   $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+   return;
+  }
+  $("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+  const reason=error?.message==="network_error"?"تعذر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.":
+   error?.message==="request_timeout"?"استغرق الخادم وقتاً أطول من المتوقع. لم يتم تأكيد حالة تسجيل الدخول؛ أعد المحاولة.":
+   "خدمة تسجيل الدخول غير متاحة مؤقتاً. لم يتم تسجيل خروجك تلقائياً؛ أعد المحاولة لاحقاً.";
+  msg(reason+" لا تعِد إرسال أي طلب سابق قبل التحقق من حالته.",false);
+  return;
+ }
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
