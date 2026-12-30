@@ -118,7 +118,7 @@ async function audit(env,user,action,type,id,details={}) {
     .bind(crypto.randomUUID(),user?.id||null,action,type,id||null,JSON.stringify(details)).run();
 }
 const REQUIRED_TABLES = ["users","sessions","org_units","employees","employee_org_history","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts"];
-const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status"];
+const REQUIRED_INDEXES = ["idx_sessions_expiry","idx_login_attempts_window","idx_audit_actor_created","idx_badge_requests_employee_status","idx_badge_requests_badge_number"];
 async function schemaReadiness(env) {
   try {
     const [tables,indexes]=await Promise.all([
@@ -481,7 +481,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!requireRole(user,["system_admin"])) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("SELECT r.id,r.badge_number,r.status,r.submitted_at,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
     return json({requests:rows.results});
   }
   const review=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/review$/i);
