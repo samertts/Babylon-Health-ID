@@ -398,12 +398,18 @@ $("#saveEmployeeMove").onclick=async()=>{
 };
 $("#cancelEmployeeMove").onclick=()=>{$("#employeeMovePanel").hidden=true;};
 $("#closeEmployeeHistory").onclick=()=>{$("#employeeHistoryPanel").hidden=true;};
+async function cancelImportBatch(id){
+ if(!confirm("إلغاء دفعة الاستيراد؟ لن تُضاف سجلاتها إلى النظام."))return;
+ try{await api("/api/hr/imports/"+encodeURIComponent(id)+"/cancel",{method:"POST"});msg("تم إلغاء دفعة الاستيراد.",true);await Promise.all([loadEmployeeImports(),loadOrgImports()]);}
+ catch(error){msg("تعذر إلغاء الدفعة: "+error.message);}
+}
 async function loadEmployeeImports(){
  const root=$("#employeeImportHistory");if(!root)return;
  try{
   const d=await api("/api/hr/imports");
-  const labels={staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
-  root.innerHTML=(d.imports||[]).slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(x.import_type==="employees"?"موظفون":"هيكل تنظيمي")+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='7'>لا توجد دفعات استيراد.</td></tr>";
+  const labels={preparing:"قيد الرفع",staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
+  root.innerHTML=(d.imports||[]).slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(x.import_type==="employees"?"موظفون":"هيكل تنظيمي")+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td><td>"+(["preparing","staged"].includes(x.status)?"<button data-cancel-import='"+esc(x.id)+"' class='secondary'>إلغاء</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='8'>لا توجد دفعات استيراد.</td></tr>";
+  root.querySelectorAll("[data-cancel-import]").forEach(button=>button.onclick=()=>cancelImportBatch(button.dataset.cancelImport));
  }catch(e){root.textContent="تعذر تحميل سجل الاستيراد: "+e.message;}
 }
 $("#refreshEmployeeImports")?.addEventListener("click",loadEmployeeImports);
@@ -707,9 +713,10 @@ $("#cancelOrgImport").onclick=async()=>{
 async function loadOrgImports(){
  const root=$("#orgImportHistory");if(!root)return;
  try{
-  const d=await api("/api/hr/imports"),labels={staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
-  root.innerHTML=(d.imports||[]).slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(x.import_type==="employees"?"موظفون":"هيكل تنظيمي")+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td></tr>").join("")||"<tr><td colspan='7'>لا توجد دفعات استيراد.</td></tr>";
- }catch(error){root.innerHTML="<tr><td colspan='7'>تعذر تحميل سجل الاستيراد: "+esc(error.message)+"</td></tr>";}
+  const d=await api("/api/hr/imports"),labels={preparing:"قيد الرفع",staged:"بانتظار الاعتماد",approved:"معتمد",cancelled:"ملغى"};
+  root.innerHTML=(d.imports||[]).slice(0,20).map(x=>"<tr><td>"+esc(x.source_filename)+"</td><td>"+esc(x.import_type==="employees"?"موظفون":"هيكل تنظيمي")+"</td><td>"+esc(labels[x.status]||x.status)+"</td><td>"+esc(x.total_rows)+"</td><td>"+esc(x.error_count)+"</td><td>"+esc(x.warning_count)+"</td><td>"+esc(x.created_at)+"</td><td>"+(["preparing","staged"].includes(x.status)?"<button data-cancel-import='"+esc(x.id)+"' class='secondary'>إلغاء</button>":"—")+"</td></tr>").join("")||"<tr><td colspan='8'>لا توجد دفعات استيراد.</td></tr>";
+  root.querySelectorAll("[data-cancel-import]").forEach(button=>button.onclick=()=>cancelImportBatch(button.dataset.cancelImport));
+ }catch(error){root.innerHTML="<tr><td colspan='8'>تعذر تحميل سجل الاستيراد: "+esc(error.message)+"</td></tr>";}
 }
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
