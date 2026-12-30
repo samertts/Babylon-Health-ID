@@ -596,7 +596,7 @@ async function route(req,env) {
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
     return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
   }
-  const permissionTarget=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/permissions$/i);
+  const permissionTarget=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/permissions$/i);
   if(permissionTarget&&method==="PUT") {
     if(!await hasPermission(env,user,"requests.review")) return json({error:"forbidden"},403);
     if(permissionTarget[1]===user.id) return json({error:"system_admin_permissions_are_immutable"},409);
