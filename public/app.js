@@ -303,6 +303,14 @@ $("#applyOrgExcel")?.addEventListener("click",async()=>{
  if(!orgExcelRows.length||orgExcelRows.some(x=>x.errors.length))return;
  const btn=$("#applyOrgExcel");btn.disabled=true;
  try{
+  if(activeOrgImportId){
+   const detail=await api("/api/hr/imports/"+activeOrgImportId),errors=(detail.rows||[]).reduce((n,x)=>n+(x.errors||[]).length,0);
+   if(errors||detail.batch?.error_count){msg("توجد أخطاء مانعة في الدفعة. ألغِها وصحّح الملف.");return;}
+   if(!confirm("اعتماد الدفعة المفحوصة ذات الرقم "+activeOrgImportId+"؟"))return;
+   const approved=await api("/api/hr/imports/"+activeOrgImportId+"/approve",{method:"POST"});
+   msg("تم استيراد "+approved.imported+" وحدة تنظيمية في عملية اعتماد واحدة.",true);
+   activeOrgImportId=null;orgExcelRows=[];$("#orgExcelPreview").hidden=true;$("#orgExcelFile").value="";await loadUnits();await loadAudit();return;
+  }
   const preview=await api("/api/hr/imports/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
    type:"org_units",source_filename:$("#orgExcelFile").files[0]?.name||"org-units.xlsx",
    rows:orgExcelRows.map(x=>({ref:x.ref,name:x.name,kind:x.kind,parent_ref:x.parent_ref,parent_id:x.parent_id}))
