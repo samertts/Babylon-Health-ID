@@ -64,6 +64,15 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
         self.assertIn('event.respondWith(fetch(request)', self.worker)
         self.assertIn('caches.match(request)', self.worker)
 
+    def test_print_page_uses_external_script_allowed_by_csp(self):
+        self.assertIn("script src='/print.js' defer", self.source)
+        self.assertNotIn("onclick='window.print()'", self.source)
+        self.assertNotIn("document.getElementById('markPrinted').onclick", self.source)
+        print_script = Path("public/print.js").read_text(encoding="utf-8")
+        self.assertIn('printButton.addEventListener("click"', print_script)
+        self.assertIn('markButton.addEventListener("click"', print_script)
+        self.assertIn("script-src 'self'", self.source)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
