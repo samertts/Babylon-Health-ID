@@ -23,7 +23,7 @@ Scope: pilot for Sector Al-Hashimiyah; employee registry, organizational hierarc
 | R-15 | Unapproved/stale badge design used | High | Requests select approved active design | Historical request does not snapshot design revision/content |
 | R-16 | Badge duplication or collision | High | Unique random badge number and unique DB index | No signed QR / offline verification |
 | R-17 | Wrong badge printed for wrong employee | Critical | Print route checks request status and employee active state | Human dual-check and print-job reconciliation absent |
-| R-18 | Badge remains valid after transfer, termination or loss | Critical | Inactive employees cannot be approved/printed | No revoke/suspend/reissue/lost/damaged lifecycle |
+| R-18 | Badge remains valid after transfer, termination or loss | Critical | Inactive employees cannot be approved/printed | Revoke/suspend/lost/damaged states are now recorded; reissue workflow and independently verifiable public status remain outstanding |
 | R-19 | Expiry not enforced consistently | High | Expiry persisted and printed as 2027-12-31 | No scheduled expiry state or controlled validity lookup |
 | R-20 | Employee edited while old request pending | High | Print loads current employee record | No immutable employee snapshot/version on request |
 | R-21 | Organizational rename/restructure loses historical placement | High | Hierarchy constraints protect new relationships | No effective-dated history or bulk transfer impact preview |
@@ -72,3 +72,9 @@ Migration 0004 adds unique badge numbers and explicit expiry dates, backfills ex
 - No real employee data until mandatory production gates are signed off.
 
 These are proposed targets, not measured service guarantees.
+
+## Follow-up implementation — migration 0005
+
+Migration 0005 adds a constrained badge lifecycle state (active, suspended, revoked, lost, damaged) and an effective-dated employee organizational assignment history. Deactivating an employee through the HR API suspends active badges in the same D1 batch; reactivation deliberately does not reactivate badges automatically. System administrators can set a badge to suspended/revoked/lost/damaged, with an audit event. Printing is blocked when the badge is not active or is past its expiry date. HR and system administrators can retrieve up to 200 employee assignment history events.
+
+Remaining limits: reissue is not yet a dedicated workflow; history rows currently identify the system trigger rather than reliably attributing the acting HR user; employee lifecycle events need a formal reason code and supporting administrative reference; QR verification and cryptographic signatures are not yet implemented.
