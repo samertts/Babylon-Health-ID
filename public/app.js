@@ -134,13 +134,127 @@ async function loadEmployees(){try{
  }catch(e){msg(e.message)}}
 
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
-$("#excelFile").onchange=async e=>{try{
- const file=e.target.files[0];if(!file)return;if(!window.XLSX)throw Error("تعذر تحميل قارئ Excel");
- const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:""});
- let done=0,failed=0;
- for(const row of rows){try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number||row["الرقم الوظيفي"],full_name:row.full_name||row["الاسم الكامل"],national_id:row.national_id||row["الرقم الوطني"],job_title:row.job_title||row["العنوان الوظيفي"]})});done++;}catch{failed++;}}
- msg("اكتمل الاستيراد: أضيف "+done+" موظف، وتعذر "+failed+".",failed===0);loadEmployees();
- }catch(err){msg(err.message)}};
+function normalizeHeader(value){return String(value??"").trim().toLowerCase().replace(/[\s_\-\/]+/g,"");}
+function cell(row,names){const wanted=new Set(names.map(normalizeHeader));for(const [k,v] of Object.entries(row)){if(wanted.has(normalizeHeader(k)))return String(v??"").trim();}return "";}
+function parseWorkbook(file){if(!window.XLSX)throw Error("قارئ Excel لم يُحمّل. تحقق من الاتصال ثم أعد تحميل الصفحة.");const wb=XLSX.read(file,{type:"array",cellDates:false});if(!wb.SheetNames.length)throw Error("الملف لا يحتوي أوراق عمل.");const sheet=wb.Sheets[wb.SheetNames[0]];if(!sheet)throw Error("تعذر قراءة الورقة الأولى.");return XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});}
+function unitKind(value){const v=normalizeHeader(value);const map={sector:"sector",قطاع:"sector",division:"division",شعبة:"division",center:"center",مركزصحي:"center",unit:"unit",وحدة:"unit"};return map[v]||"";}
+function unitPath(unit,byId){const parts=[unit.name];let p=byId[unit.parent_id],n=0;while(p&&n++<6){parts.unshift(p.name);p=byId[p.parent_id];}return parts.join(" / ");}
+let employeeImportRows=[],orgImportRows=[];
+function renderEmployeeImport(){
+ const preview=$("#employeeImportPreview"),body=$("#employeeImportRows");preview.hidden=false;
+ body.innerHTML=employeeImportRows.map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_label||"—")+"</td><td class='"+(x.error?"error":"ok")+"'>"+esc(x.error||"جاهز للاستيراد")+"</td></tr>").join("");
+ const valid=employeeImportRows.filter(x=>!x.error).length,failed=employeeImportRows.length-valid;
+ $("#employeeImportSummary").textContent="عدد الصفوف: "+employeeImportRows.length+"؛ صالح: "+valid+"؛ يحتاج تصحيحاً: "+failed+". لن تُرسل الصفوف غير الصالحة.";
+ $("#confirmEmployeeImport").disabled=!valid;
+}
+$("#excelFile").onchange=async e=>{
+ try{
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>10*1024*1024)throw Error("حجم الملف يتجاوز 10 ميغابايت.");
+  const rows=parseWorkbook(await file.arrayBuffer());if(!rows.length)throw Error("لا توجد بيانات في الورقة الأولى.");
+  if(rows.length>2000)throw Error("الملف يتجاوز الحد الآمن للمعاينة (2000 صف). قسّمه إلى ملفات أصغر.");
+  const existing=window.employeeCache||[],numbers=new Set(existing.map(x=>String(x.employee_number).trim()));
+  const units=window.orgUnitCache||[],byId=Object.fromEntries(units.map(x=>[x.id,x]));
+  const paths=units.map(x=>({id:x.id,path:unitPath(x,byId),name:x.name}));
+  const seen=new Set();
+  employeeImportRows=rows.map((r,i)=>{
+   const employee_number=cell(r,["employee_number","الرقم الوظيفي","رقم الموظف"]);
+   const full_name=cell(r,["full_name","الاسم الكامل","اسم الموظف"]);
+   const national_id=cell(r,["national_id","الرقم الوطني","رقم البطاقة الوطنية"]).replace(/\D/g,"");
+   const job_title=cell(r,["job_title","العنوان الوظيفي","الوظيفة"]);
+   const org_label=cell(r,["org_unit","الوحدة التنظيمية","الوحدة","المركز الصحي","الشعبة"]);
+   let org_unit_id=null,error="";
+   if(employee_number.length<2)error="الرقم الوظيفي مفقود أو قصير.";
+   else if(numbers.has(employee_number)||seen.has(employee_number))error="رقم وظيفي مكرر في السجل أو الملف.";
+   else if(full_name.length<5)error="الاسم الكامل غير مكتمل.";
+   else if(national_id.length<8||national_id.length>20)error="الرقم الوطني غير صحيح أو مفقود.";
+   else if(org_label){const matches=paths.filter(x=>x.path===org_label||x.name===org_label);if(matches.length!==1)error=matches.length?"اسم الوحدة غير فريد؛ أدخل المسار التنظيمي كاملاً.":"الوحدة غير موجودة في الهيكل الحالي.";else org_unit_id=matches[0].id;}
+   seen.add(employee_number);
+   return {line:i+2,employee_number,full_name,national_id,job_title,org_label,org_unit_id,error};
+  });
+  renderEmployeeImport();msg("تمت معاينة الملف محلياً. راجع جميع الصفوف قبل الاعتماد.",true);
+ }catch(err){msg(err.message);$("#employeeImportPreview").hidden=true;}
+};
+$("#cancelEmployeeImport").onclick=()=>{employeeImportRows=[];$("#employeeImportPreview").hidden=true;$("#excelFile").value="";};
+$("#confirmEmployeeImport").onclick=async()=>{
+ const button=$("#confirmEmployeeImport");button.disabled=true;
+ const valid=employeeImportRows.filter(x=>!x.error);let done=0,failed=[];
+ for(const row of valid){
+  try{await api("/api/hr/employees",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:row.employee_number,full_name:row.full_name,national_id:row.national_id,job_title:row.job_title,org_unit_id:row.org_unit_id})});done++;}
+  catch(err){failed.push("صف "+row.line+" ("+row.employee_number+"): "+err.message);}
+ }
+ await loadEmployees();
+ $("#employeeImportSummary").textContent="انتهى التنفيذ: أضيف "+done+" من "+valid.length+" صف صالح. فشل "+failed.length+". "+failed.slice(0,12).join(" | ");
+ $("#employeeImportRows").innerHTML=failed.map(x=>"<tr><td colspan='5' class='error'>"+esc(x)+"</td></tr>").join("");
+ if(failed.length){msg("اكتمل الاستيراد جزئياً. احتفظ بتقرير الصفوف الفاشلة وصححها قبل إعادة المحاولة.");button.disabled=false;}
+ else{msg("تم استيراد جميع الصفوف الصالحة بنجاح.",true);button.disabled=true;}
+};
+function validateOrgImport(rows){
+ const existing=window.orgUnitCache||[], staged=[],known=existing.map(x=>({id:x.id,name:x.name,kind:x.kind,parent_id:x.parent_id,staged:false}));
+ const parentKinds={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+ const parsed=rows.map((r,i)=>({line:i+2,kind:unitKind(cell(r,["kind","type","نوع الوحدة","النوع"])),name:cell(r,["name","unit_name","اسم الوحدة","الاسم"]),parent_name:cell(r,["parent_name","parent","الوحدة الأعلى","اسم الوحدة الأعلى"]),error:""}));
+ const seen=new Set();
+ for(const x of parsed){
+  if(!x.kind)x.error="نوع الوحدة غير معروف.";
+  else if(x.name.length<2)x.error="اسم الوحدة غير مكتمل.";
+  else if(x.kind==="sector"&&x.parent_name)x.error="القطاع لا يقبل وحدة أعلى.";
+  else if(x.kind!=="sector"&&!x.parent_name)x.error="اسم الوحدة الأعلى مطلوب.";
+  const key=x.kind+"|"+x.name+"|"+x.parent_name;
+  if(!x.error&&(seen.has(key)||known.some(y=>y.kind===x.kind&&y.name===x.name&&(!x.parent_name||known.find(z=>z.id===y.parent_id)?.name===x.parent_name))))x.error="وحدة مكررة أو موجودة مسبقاً.";
+  seen.add(key);
+ }
+ // Resolve parent references in repeated passes so rows may be in any order.
+ for(let pass=0;pass<parsed.length;pass++){
+  let changed=false;
+  for(const x of parsed){
+   if(x.error||x.resolved)continue;
+   if(x.kind==="sector"){x.resolved=true;staged.push(x);known.push({id:"staged-"+x.line,name:x.name,kind:x.kind,parent_id:null,staged:true,line:x.line});changed=true;continue;}
+   const parents=known.filter(y=>y.name===x.parent_name&&(parentKinds[x.kind]||[]).includes(y.kind));
+   if(parents.length===1){x.parent=parents[0];x.resolved=true;staged.push(x);known.push({id:"staged-"+x.line,name:x.name,kind:x.kind,parent_id:parents[0].id,staged:true,line:x.line});changed=true;}
+   else if(parents.length>1)x.error="اسم الوحدة الأعلى غير فريد؛ استخدم اسماً فريداً.";
+  }
+  if(!changed)break;
+ }
+ for(const x of parsed)if(!x.error&&!x.resolved)x.error="الوحدة الأعلى غير موجودة أو نوعها غير متوافق؛ راجع ترتيب/أسماء الملف.";
+ return parsed;
+}
+function renderOrgImport(){
+ $("#orgImportPreview").hidden=false;
+ $("#orgImportRows").innerHTML=orgImportRows.map(x=>"<tr><td>"+x.line+"</td><td>"+esc(x.kind||"—")+"</td><td>"+esc(x.name)+"</td><td>"+esc(x.parent_name||"—")+"</td><td class='"+(x.error?"error":"ok")+"'>"+esc(x.error||"جاهز")+"</td></tr>").join("");
+ const valid=orgImportRows.filter(x=>!x.error).length;
+ $("#orgImportSummary").textContent="صفوف: "+orgImportRows.length+"؛ صالحة: "+valid+"؛ أخطاء: "+(orgImportRows.length-valid)+". ستُنشأ الوحدات حسب اعتماد كل وحدة على وحدتها الأعلى.";
+ $("#confirmOrgImport").disabled=!valid;
+}
+$("#orgExcelFile").onchange=async e=>{
+ try{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024)throw Error("حجم ملف الهيكل يتجاوز 5 ميغابايت.");
+  const rows=parseWorkbook(await file.arrayBuffer());if(!rows.length)throw Error("ملف الهيكل فارغ.");if(rows.length>1000)throw Error("الحد الأعلى 1000 وحدة في الملف الواحد.");
+  orgImportRows=validateOrgImport(rows);renderOrgImport();msg("تمت معاينة الهيكل التنظيمي. لم تُحفظ أي وحدة بعد.",true);
+ }catch(err){msg(err.message);$("#orgImportPreview").hidden=true;}
+};
+$("#cancelOrgImport").onclick=()=>{orgImportRows=[];$("#orgImportPreview").hidden=true;$("#orgExcelFile").value="";};
+$("#confirmOrgImport").onclick=async()=>{
+ const button=$("#confirmOrgImport");button.disabled=true;let done=0,failed=[];
+ const pending=orgImportRows.filter(x=>!x.error),created=new Map();
+ const byId=Object.fromEntries((window.orgUnitCache||[]).map(x=>[x.id,x]));
+ for(const x of pending){
+  try{
+   let parent_id=null;
+   if(x.kind!=="sector"){
+    const parentExisting=(window.orgUnitCache||[]).filter(y=>y.name===x.parent_name&&["division","center","sector"].includes(y.kind));
+    const parentStaged=pending.find(y=>y.name===x.parent_name&&y.resolved&&created.has(y.line));
+    if(parentStaged)parent_id=created.get(parentStaged.line);
+    else if(parentExisting.length===1)parent_id=parentExisting[0].id;
+    else throw Error("تعذر تحديد الوحدة الأعلى عند التنفيذ.");
+   }
+   const d=await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:x.name,kind:x.kind,parent_id})});
+   created.set(x.line,d.id);done++;
+  }catch(err){failed.push("صف "+x.line+" "+x.name+": "+err.message);}
+ }
+ await loadUnits();
+ $("#orgImportSummary").textContent="أُنشئت "+done+" وحدة. تعذر "+failed.length+". "+failed.slice(0,12).join(" | ");
+ if(failed.length){msg("الاستيراد جزئي. راجع الوحدات التي أُنشئت ثم صحح الصفوف الفاشلة قبل إعادة المحاولة.");button.disabled=false;}
+ else{msg("تم استيراد الهيكل التنظيمي بنجاح.",true);button.disabled=true;}
+};
 $("#addOrgUnit").onclick=async()=>{const b=$("#addOrgUnit");try{const kind=$("#orgKind").value,parent_id=$("#parentUnit").value||null;if(kind!=="sector"&&!parent_id)throw Error("اختر الوحدة الأعلى قبل الإضافة.");b.disabled=true;await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value.trim(),kind,parent_id})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";await loadUnits();}catch(e){msg(e.message)}finally{b.disabled=false}};
 $("#uploadLogo").onclick=async()=>{const b=$("#uploadLogo");try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");b.disabled=true;const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=document.querySelector("header .logo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;}$("#logoFile").value="";msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}finally{b.disabled=false}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
