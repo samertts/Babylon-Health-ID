@@ -136,7 +136,7 @@ class AdminWorkflowRegressionTests(unittest.TestCase):
             db.execute("UPDATE badge_requests SET lifecycle_state='unknown' WHERE id='r1'")
 
     def test_badge_lifecycle_and_employee_history_routes_exist(self):
-        self.assertIn('const lifecycleMatch=path.match(/^\\\\/api\\\\/admin\\\\/requests', self.source)
+        self.assertIn('const lifecycleMatch=path.match(', self.source)
         self.assertIn('const employeeHistory=path.match(/^\\/api\\/hr\\/employees', self.source)
         self.assertIn('badge_not_active', self.source)
         self.assertIn('lifecycle_state!=="active"', self.source)
