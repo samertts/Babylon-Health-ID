@@ -186,7 +186,7 @@ $("#confirmEmployeeImport").onclick=async()=>{
  await loadEmployees();
  $("#employeeImportSummary").textContent="انتهى التنفيذ: أضيف "+done+" من "+valid.length+" صف صالح. فشل "+failed.length+". "+failed.slice(0,12).join(" | ");
  $("#employeeImportRows").innerHTML=failed.map(x=>"<tr><td colspan='5' class='error'>"+esc(x)+"</td></tr>").join("");
- if(failed.length){msg("اكتمل الاستيراد جزئياً. احتفظ بتقرير الصفوف الفاشلة وصححها قبل إعادة المحاولة.");button.disabled=false;}
+ if(failed.length){button.disabled=true;msg("اكتمل الاستيراد جزئياً. لا تعِد إرسال الملف نفسه؛ ارفع ملفاً جديداً يحتوي الصفوف الفاشلة فقط بعد تصحيحها لتجنب التكرار.");}
  else{msg("تم استيراد جميع الصفوف الصالحة بنجاح.",true);button.disabled=true;}
 };
 function validateOrgImport(rows){
@@ -253,7 +253,7 @@ $("#confirmOrgImport").onclick=async()=>{
  }
  await loadUnits();
  $("#orgImportSummary").textContent="أُنشئت "+done+" وحدة. تعذر "+failed.length+". "+failed.slice(0,12).join(" | ");
- if(failed.length){msg("الاستيراد جزئي. راجع الوحدات التي أُنشئت ثم صحح الصفوف الفاشلة قبل إعادة المحاولة.");button.disabled=false;}
+ if(failed.length){button.disabled=true;msg("الاستيراد جزئي. لا تعِد رفع الملف نفسه؛ راجع الهيكل المحدّث ثم ارفع ملفاً جديداً بالوحدات التي لم تُنشأ فقط.");}
  else{msg("تم استيراد الهيكل التنظيمي بنجاح.",true);button.disabled=true;}
 };
 $("#addOrgUnit").onclick=async()=>{const b=$("#addOrgUnit");try{const kind=$("#orgKind").value,parent_id=$("#parentUnit").value||null;if(kind!=="sector"&&!parent_id)throw Error("اختر الوحدة الأعلى قبل الإضافة.");b.disabled=true;await api("/api/admin/org-units",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:$("#orgName").value.trim(),kind,parent_id})});msg("تمت إضافة الوحدة التنظيمية.",true);$("#orgName").value="";await loadUnits();}catch(e){msg(e.message)}finally{b.disabled=false}};
