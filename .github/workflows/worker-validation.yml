@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry, feature/camera-ocr-portal-redesign]
   pull_request:
     branches: [main, release/badge-identity-current-main]
   workflow_dispatch:
@@ -32,6 +32,10 @@ jobs:
           grep -q '/api/hr/imports/preview' src/index.js
           grep -q 'employee_unit_change_requires_move_endpoint' src/index.js
           grep -q 'employeeHistoryRows' public/index.html
+          grep -q 'camera-frame' public/index.html
+          grep -q 'cameraStream=await navigator.mediaDevices.getUserMedia' public/app.js
+          grep -q 'getOcrWorker' public/app.js
+          grep -q 'idCamera.*hidden=false' public/app.js
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
