@@ -113,7 +113,9 @@ function orgLabel(x,byId){let parts=[x.name],p=byId[x.parent_id],n=0;while(p&&n+
 function renderOrgRows(){
  const q=($("#orgSearch")?.value||"").trim().toLocaleLowerCase(),byId=Object.fromEntries(orgCache.map(x=>[x.id,x]));
  const rows=orgCache.filter(x=>(orgLabel(x,byId)+" "+x.kind).toLocaleLowerCase().includes(q));
- $("#orgRows").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[x.kind]||x.kind)+"</td><td>"+esc(byId[x.parent_id]?.name||"—")+"</td></tr>").join(""):"<tr><td colspan='3'>لا توجد وحدات مطابقة.</td></tr>";
+ $("#orgRows").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[x.kind]||x.kind)+"</td><td>"+esc(byId[x.parent_id]?.name||"—")+"</td><td><button data-org-edit='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-org-disable='"+esc(x.id)+"'>إيقاف</button></td></tr>").join(""):"<tr><td colspan='4'>لا توجد وحدات مطابقة.</td></tr>";
+ $("#orgRows").querySelectorAll("[data-org-edit]").forEach(b=>b.onclick=()=>{const x=orgCache.find(y=>y.id===b.dataset.orgEdit);$("#orgEditId").value=x.id;$("#orgName").value=x.name;$("#orgKind").value=x.kind;$("#orgKind").disabled=true;$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;msg("نوع الوحدة ثابت أثناء التعديل.");});
+ $("#orgRows").querySelectorAll("[data-org-disable]").forEach(b=>b.onclick=async()=>{if(!confirm("إيقاف الوحدة؟ يجب معالجة الموظفين والوحدات التابعة أولاً."))return;b.disabled=true;try{await api("/api/admin/org-units/"+b.dataset.orgDisable+"/deactivate",{method:"POST"});msg("تم إيقاف الوحدة.",true);await loadUnits();await loadAudit();}catch(e){msg(e.message==="active_child_units_exist"?"توجد وحدات تابعة فعالة.":e.message==="active_employees_assigned"?"توجد سجلات موظفين فعالة مرتبطة بهذه الوحدة.":e.message);b.disabled=false;}});
  $("#metricUnits").textContent=orgCache.length;
 }
 async function loadUnits(){try{
