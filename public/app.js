@@ -160,7 +160,7 @@ $("#excelFile").onchange=async e=>{
   employeeImportRows=rows.map((r,i)=>{
    const employee_number=cell(r,["employee_number","الرقم الوظيفي","رقم الموظف"]);
    const full_name=cell(r,["full_name","الاسم الكامل","اسم الموظف"]);
-   const national_id=cell(r,["national_id","الرقم الوطني","رقم البطاقة الوطنية"]).replace(/\D/g,"");
+   const national_id=cell(r,["national_id","الرقم الوطني","رقم البطاقة الوطنية"]).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/\D/g,"");
    const job_title=cell(r,["job_title","العنوان الوظيفي","الوظيفة"]);
    const org_label=cell(r,["org_unit","الوحدة التنظيمية","الوحدة","المركز الصحي","الشعبة"]);
    let org_unit_id=null,error="";
@@ -234,13 +234,14 @@ $("#orgExcelFile").onchange=async e=>{
 $("#cancelOrgImport").onclick=()=>{orgImportRows=[];$("#orgImportPreview").hidden=true;$("#orgExcelFile").value="";};
 $("#confirmOrgImport").onclick=async()=>{
  const button=$("#confirmOrgImport");button.disabled=true;let done=0,failed=[];
- const pending=orgImportRows.filter(x=>!x.error),created=new Map();
- const byId=Object.fromEntries((window.orgUnitCache||[]).map(x=>[x.id,x]));
+ const kindOrder={sector:0,division:1,center:2,unit:3};
+ const pending=orgImportRows.filter(x=>!x.error).slice().sort((a,b)=>kindOrder[a.kind]-kindOrder[b.kind]||a.line-b.line),created=new Map();
  for(const x of pending){
   try{
    let parent_id=null;
    if(x.kind!=="sector"){
-    const parentExisting=(window.orgUnitCache||[]).filter(y=>y.name===x.parent_name&&["division","center","sector"].includes(y.kind));
+    const allowedParent={division:["sector"],center:["sector","division"],unit:["division","center"]}[x.kind]||[];
+    const parentExisting=(window.orgUnitCache||[]).filter(y=>y.name===x.parent_name&&allowedParent.includes(y.kind));
     const parentStaged=pending.find(y=>y.name===x.parent_name&&y.resolved&&created.has(y.line));
     if(parentStaged)parent_id=created.get(parentStaged.line);
     else if(parentExisting.length===1)parent_id=parentExisting[0].id;
