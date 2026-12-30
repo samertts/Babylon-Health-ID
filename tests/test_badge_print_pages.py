@@ -17,9 +17,9 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("باج تعريفي", source)
         self.assertIn("صالح لغاية", source)
         self.assertIn("const unitLabels={sector:", source)
-        self.assertIn("division:\\"الشعبة\\", source)
-        self.assertIn("center:\\"المركز الصحي\\", source)
-        self.assertIn("unit:\\"الوحدة\\", source)
+        self.assertIn('division:"الشعبة"', source)
+        self.assertIn('center:"المركز الصحي"', source)
+        self.assertIn('unit:"الوحدة"', source)
         self.assertIn("const validUntil=", source)
 
     def test_qr_payload_contains_badge_status_url_only(self):
