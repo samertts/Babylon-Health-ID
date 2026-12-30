@@ -222,7 +222,7 @@ function readOrgExcel(rows){
    }
   }
   const parentKind=parentRef?out.find(x=>x.ref===parentRef)?.kind:orgCache.find(x=>x.id===parentId)?.kind;
-  const allowed={sector:[],division:["sector"],center:["sector","division"],unit:["division","center"]};
+  const allowed={sector:[],division:["sector"],center:["division"],unit:["center"]};
   if(kind!=="sector"&&parentKind&&!allowed[kind].includes(parentKind))errors.push("تسلسل الأنواع التنظيمية غير صحيح");
   if(out.some(x=>x.kind===kind&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase())||orgCache.some(x=>x.kind===kind&&x.name.toLocaleLowerCase()===name.toLocaleLowerCase()))errors.push("وحدة مكررة");
   const item={ref,name,kind,parent_name:parentName,parent_ref:parentRef,parent_id:parentId,errors,row:i+2};out.push(item);
