@@ -1,7 +1,7 @@
 # Firebase Analytics integration
 # تكامل Firebase Analytics
 
-The portal uses the existing Firebase project for aggregate web usage analytics. Analytics remains **off until the visitor explicitly opts in**.
+The portal uses the existing Firebase project for aggregate web usage analytics. Analytics remains **off until the visitor explicitly opts in**. Firebase Auth is not used by this integration, so authDomain is not a readiness dependency.
 
 ## Privacy behavior
 - A first-time visitor sees an Arabic consent panel with separate accept and reject actions.
