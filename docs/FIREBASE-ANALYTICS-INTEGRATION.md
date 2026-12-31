@@ -24,7 +24,7 @@ Push requires the existing Cloudflare Worker configuration documented in [PUSH-N
 
 ## Validation before production
 
-1. Confirm the deployed Worker has the six public Firebase/FCM configuration values and the required server-side secrets.
+1. Confirm the deployed Worker has the seven public Firebase web-app configuration values, including the Analytics measurement ID, plus the server-side FCM settings and the required server-side secrets.
 2. Confirm the production D1 database has migrations 0004 and 0005 applied exactly once.
 3. Test Analytics with consent accepted and verify events appear in Firebase Analytics DebugView.
 4. Test consent rejection and verify no Analytics requests are sent.
