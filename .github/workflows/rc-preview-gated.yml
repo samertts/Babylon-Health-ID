@@ -36,6 +36,7 @@ jobs:
           node tests/test_baghdad_date_runtime.cjs
           node tests/test_image_metadata_sanitization.cjs
           node tests/test_data_quality_runtime.cjs
+          node tests/test_totp_runtime.cjs
       - name: Validate required routes and UI contracts
         run: |
           grep -q 'user_permissions_replaced' src/index.js
