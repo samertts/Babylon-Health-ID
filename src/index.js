@@ -707,6 +707,11 @@ async function route(req,env) {
     return json({valid,status,valid_until:badge.valid_until});
   }
 
+  if(path==="/api/public/identity-settings"&&method==="GET") {
+    const row=await env.DB.prepare("SELECT value FROM settings WHERE key='national_id_capture_required'").first();
+    return json({national_id_capture_required:row?.value!=="0"});
+  }
+
   if(path==="/api/employee/verify"&&method==="POST") {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(!await rateLimit(env,req,"employee_verify",60)) return json({error:"too_many_attempts"},429);
@@ -750,6 +755,18 @@ async function route(req,env) {
       env.DB.prepare("SELECT COUNT(*) AS count FROM employee_notifications WHERE employee_id=? AND read_at IS NULL").bind(verified.employee_id).first()
     ]);
     return json({notifications:items.results||[],unread_count:Number(unread?.count||0)});
+  }
+
+  if(path==="/api/employee/badge-status"&&method==="GET") {
+    if(!await rateLimit(env,req,"employee_badge_status_read",90)) return json({error:"too_many_attempts"},429);
+    const token=String(req.headers.get("X-Employee-Verification")||"");
+    if(token.length<32) return json({error:"verification_required"},401);
+    const tokenHash=await digest(token);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(tokenHash).first();
+    if(!verified||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
+    const request=await env.DB.prepare("SELECT id,badge_number,status,badge_condition,valid_until,review_note,submitted_at,reviewed_at FROM badge_requests WHERE employee_id=? ORDER BY submitted_at DESC LIMIT 1").bind(verified.employee_id).first();
+    return json({badge:request||null});
   }
 
   if(path==="/api/employee/notifications/read"&&method==="POST") {
@@ -2048,6 +2065,18 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.entity_id,a.details_json,a.created_at,u.display_name AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 200").all();
     return json({events:rows.results});
   }
+  if(path==="/api/admin/settings/national-id-capture"&&method==="POST") {
+    if(user.role!=="system_admin") return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(typeof data?.enabled!=="boolean") return json({error:"invalid_setting"},400);
+    const value=data.enabled?"1":"0";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO settings(key,value) VALUES('national_id_capture_required',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(value),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"national_id_capture_requirement_updated","setting","national_id_capture_required",JSON.stringify({enabled:data.enabled}))
+    ]);
+    return json({updated:true,enabled:data.enabled});
+  }
+
   if(path==="/api/admin/settings"&&method==="GET") {
     if(!await hasPermission(env,user,"branding.write")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT key,value,updated_at FROM settings").all();
