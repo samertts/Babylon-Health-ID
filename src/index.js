@@ -858,7 +858,7 @@ async function route(req,env) {
   if(path==="/api/hr/employees"&&method==="POST") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number), reason=String(data.reason||"").trim();
+    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20||!validPhone(phone)) return json({error:"invalid_employee_fields_or_phone"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
@@ -1483,7 +1483,7 @@ async function route(req,env) {
   if(employeeEdit&&method==="PUT") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
+    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number), reason=String(data.reason||"").trim();
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))||reason.length<3||reason.length>500) return json({error:"invalid_employee_fields_phone_or_change_reason"},400);
     try {
