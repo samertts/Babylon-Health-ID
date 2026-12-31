@@ -778,7 +778,7 @@ async function route(req,env) {
     const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(tokenHash).first();
     if(!verified||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     if(!verified.active) return json({error:"employee_inactive"},403);
-    const request=await env.DB.prepare("SELECT id,badge_number,status,badge_condition,valid_until,review_note,submitted_at,reviewed_at FROM badge_requests WHERE employee_id=? ORDER BY submitted_at DESC LIMIT 1").bind(verified.employee_id).first();
+    const request=await env.DB.prepare("SELECT id,badge_number,status,badge_condition,valid_until,revoked_at,revocation_reason,review_note,submitted_at,reviewed_at FROM badge_requests WHERE employee_id=? ORDER BY submitted_at DESC LIMIT 1").bind(verified.employee_id).first();
     return json({badge:request||null});
   }
 
@@ -2107,7 +2107,7 @@ async function route(req,env) {
       env.DB.prepare("SELECT COUNT(*) AS n FROM employees WHERE active=1").first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM badge_requests").first(),
       env.DB.prepare("SELECT status,COUNT(*) AS n FROM badge_requests GROUP BY status").all(),
-      env.DB.prepare("SELECT badge_condition,COUNT(*) AS n FROM badge_requests WHERE status IN ('approved','printed') GROUP BY badge_condition").all(),
+      env.DB.prepare("SELECT CASE WHEN revoked_at IS NOT NULL THEN 'revoked' ELSE badge_condition END AS badge_condition,COUNT(*) AS n FROM badge_requests WHERE status IN ('approved','printed') GROUP BY CASE WHEN revoked_at IS NOT NULL THEN 'revoked' ELSE badge_condition END").all(),
       env.DB.prepare("SELECT kind,COUNT(*) AS n FROM org_units WHERE active=1 GROUP BY kind").all(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='hr_manager' AND active=1").first()
     ]);
