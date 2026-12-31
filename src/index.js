@@ -1114,7 +1114,7 @@ async function route(req,env) {
   const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
   if(userScopes&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
-    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(userScopes[1]).first();
     if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
     const data=await bodyJson(req);
     if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
