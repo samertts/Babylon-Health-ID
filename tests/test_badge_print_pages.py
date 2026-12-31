@@ -83,6 +83,18 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("مساحة علوية خالية 10 ملم", html)
 
 
+
+    def test_badge_request_routes_enforce_organizational_scope(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("WITH RECURSIVE scoped_units(id)", source)
+        self.assertIn("WHERE e.org_unit_id IN (SELECT id FROM scoped_units)", source)
+        self.assertIn('hasScopedPermission(env,user,"badges.condition",current.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.review",original.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.review",target.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.read",row.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.print",existing.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.print",row.org_unit_id)', source)
+
     def test_badge_download_is_self_contained_and_preserves_private_assets(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn("id='downloadBadge'", source)
