@@ -133,7 +133,7 @@ Stable v1.0 should remain blocked until:
 
 ## 10. Additional verified release-candidate evidence
 
-- Production D1's migration ledger contains 16 recorded entries. Two entries (0002_operational_indexes.sql and 0004_badge_number_and_print_requirements.sql) do not exist in the current repository migration directory. Production must not be reset or replayed from the repository's migration files.
+- Production D1's migration ledger contains 16 recorded entries. One entry (0004_badge_number_and_print_requirements.sql) does not exist in the current repository migration directory. The current Preview ledger also lacks two repository files (0002_operational_indexes.sql and 0003_employee_org_history.sql), which the gated RC Preview workflow will apply after validation. Production must not be reset or replayed from the repository's migration files.
 - The intended Preview D1 candidate has 13 recorded migrations (0001–0013), 19 tables, and no employee, badge request, active push subscription, or import-batch rows.
 - The production D1 read-only inventory returned 37 named indexes. At least three named unique indexes duplicate uniqueness already declared in table definitions (employee_number, national_id_hash, and the renamed FCM token column). Do not drop them until schema provenance is reconciled and a backup/restore drill succeeds.
 - R2 is not enabled on the Cloudflare account; the R2 bucket-list API returned the explicit platform response that R2 must first be enabled in the Dashboard. No independent object backup target is therefore available in the inspected account.
