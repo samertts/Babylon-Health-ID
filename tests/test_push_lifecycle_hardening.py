@@ -21,6 +21,11 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         self.assertIn("registration.showNotification", push)
         self.assertNotIn("new Notification(", push)
 
+    def test_notification_click_rejects_cross_origin_targets(self):
+        worker = Path("public/sw.js").read_text(encoding="utf-8")
+        self.assertIn("requestedTarget.origin === self.location.origin", worker)
+        self.assertIn('self.location.origin + "/"', worker)
+
     def test_device_revocation_requires_fresh_employee_verification(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
         push = Path("public/push.js").read_text(encoding="utf-8")
