@@ -363,9 +363,9 @@ async function getOcrWorker(Tesseract){
 async function ocrCanvas(canvas){
  $("#ocrProgress").textContent="تهيئة محرك القراءة المحلي…";
  let Tesseract;
- try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+ try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
  catch(firstError){
-  try{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+  try{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
   catch{throw new Error("تعذر تحميل محرك OCR. تحقق من الإنترنت ثم أعد المحاولة؛ الصورة لا تُرسل إلى الخادم.");}
  }
  const prepared=prepareOcrImage(cropIdCardRegion(canvas));
@@ -396,8 +396,8 @@ async function startLiveOcr(video){
  if(status)status.textContent="التعرف التلقائي: تهيئة محرك القراءة…";
  try{
   let Tesseract;
-  try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
-  catch{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
+  try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
+  catch{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
   if(!liveOcrActive||!cameraStream)return;
   const worker=await getOcrWorker(Tesseract);
   if(!liveOcrActive||!cameraStream)return;
