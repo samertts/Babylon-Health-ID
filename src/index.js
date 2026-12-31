@@ -1218,7 +1218,8 @@ async function route(req,env) {
     const history=await env.DB.prepare("SELECT id FROM employee_unit_history WHERE employee_id=? LIMIT 1").bind(target.id).first();
     if(history)return json({error:"employee_has_unit_history_archive_instead"},409);
     const results=await env.DB.batch([
-      env.DB.prepare("DELETE FROM badge_push_subscriptions WHERE employee_id=?").bind(target.id),
+      // Employee deletion is first; dependent push rows cascade only if the
+      // guarded employee delete succeeds. A conflict cannot orphan subscriptions.
       env.DB.prepare("DELETE FROM employees WHERE id=? AND active=0 AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE employee_id=?) AND NOT EXISTS (SELECT 1 FROM employee_unit_history WHERE employee_id=?)").bind(target.id,target.id,target.id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_permanently_deleted','employee',?,? WHERE NOT EXISTS (SELECT 1 FROM employees WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,JSON.stringify({permanent:true,reason:"unreferenced_inactive_record"}),target.id)
     ]);
