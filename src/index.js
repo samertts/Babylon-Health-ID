@@ -234,7 +234,7 @@ async function totpCode(secret,now=Date.now()) {
   return String(binary%1000000).padStart(6,"0");
 }
 async function verifyTotp(secret,code,now=Date.now()) {
-  if(!/^\\d{6}$/.test(String(code||""))) return false;
+  if(!/^\d{6}$/.test(String(code||""))) return false;
   for(const offset of [-1,0,1]) {
     const candidate=await totpCode(secret,now+offset*30000);
     if(safeEqual(candidate,String(code))) return true;
@@ -633,7 +633,7 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"mfa_verify",30)) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req),challengeToken=String(data?.challenge_token||""),code=String(data?.code||"").trim();
     const recoveryCode=code.toUpperCase().replace(/-/g,"");
-    if(challengeToken.length<32||(!/^\\d{6}$/.test(code)&&! /^[A-Z2-7]{16}$/.test(recoveryCode))) return json({error:"invalid_mfa_challenge"},400);
+    if(challengeToken.length<32||(!/^\d{6}$/.test(code)&&! /^[A-Z2-7]{16}$/.test(recoveryCode))) return json({error:"invalid_mfa_challenge"},400);
     const challengeHash=await digest(challengeToken);
     const challenge=await env.DB.prepare("SELECT c.token_hash,c.user_id,c.expires_at,c.attempts,u.username,u.display_name,u.role,u.active,u.mfa_enabled,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM auth_mfa_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=?").bind(challengeHash).first();
     if(!challenge||!challenge.active||!challenge.mfa_enabled||challenge.expires_at<Math.floor(Date.now()/1000)||challenge.attempts>=5) {
@@ -918,7 +918,7 @@ async function route(req,env) {
   if(path==="/api/admin/mfa/confirm"&&method==="POST") {
     if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"forbidden"},403);
     const data=await bodyJson(req),code=String(data?.code||"");
-    if(!/^\\d{6}$/.test(code)) return json({error:"invalid_mfa_code"},400);
+    if(!/^\d{6}$/.test(code)) return json({error:"invalid_mfa_code"},400);
     const row=await env.DB.prepare("SELECT mfa_secret_ciphertext,mfa_secret_iv FROM users WHERE id=?").bind(user.id).first();
     if(!row?.mfa_secret_ciphertext||!row?.mfa_secret_iv) return json({error:"mfa_enrollment_not_started"},409);
     let secret="";
