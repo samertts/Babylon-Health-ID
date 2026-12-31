@@ -25,6 +25,13 @@ class PwaPrivacyContractTests(unittest.TestCase):
         offline = Path("public/offline.html").read_text(encoding="utf-8")
         self.assertIn("لا تُحفظ الأرقام الوطنية أو الصور أو الطلبات محلياً", offline)
         self.assertIn("يلزم الاتصال بالإنترنت", offline)
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", offline)
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        html = Path("public/index.html").read_text(encoding="utf-8")
+        self.assertIn('requestMethod!=="GET"&&navigator.onLine===false', app)
+        self.assertIn('offline_writes_disabled', app)
+        self.assertIn('id="offlineNotice"', html)
+        self.assertIn('updateConnectivityNotice', app)
 
     def test_portrait_preview_uses_canvas_not_raw_blob_urls(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
