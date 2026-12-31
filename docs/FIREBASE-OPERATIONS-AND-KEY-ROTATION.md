@@ -16,13 +16,13 @@ The connected Firebase Console session showed project `babylon-health-id`, FCM H
 
 ## Cloudflare Preview secret gap
 
-The isolated Worker `babylon-health-id-preview` currently has these secret bindings:
+The named environment Worker `babylon-health-id-preview` currently has only these secret bindings:
 - `BADGE_QR_SECRET`
 - `BOOTSTRAP_SECRET`
 - `NATIONAL_ID_PEPPER`
 - `PUSH_TOKEN_ENCRYPTION_KEY`
 
-It is missing the Firebase bindings required by the current Worker:
+This named environment is separate from the Git-integration PR Preview. The current Git-integration Preview version exposes Firebase secret binding names (`FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, `FIREBASE_MEASUREMENT_ID`, `FIREBASE_VAPID_KEY`, and `FCM_SERVICE_ACCOUNT_JSON`), but binding names do not prove the stored values are valid. The PR Preview `/api/public/push-config` returned `enabled=false`; Firebase Web App config and VAPID are present, but either the FCM service-account secret or the push-token encryption secret is absent/invalid. The current PR Preview diagnostic response does not yet expose which one; the latest source adds safe readiness flags for that purpose. The named environment worker remains missing these Firebase bindings:
 - `FIREBASE_API_KEY`
 - `FIREBASE_AUTH_DOMAIN`
 - `FIREBASE_PROJECT_ID`
