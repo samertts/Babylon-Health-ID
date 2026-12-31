@@ -36,6 +36,8 @@ It does not deploy Production, change Production D1/KV, or create paid resources
 
 The Preview D1 was inspected read-only. It has no users, employees, organizational units, badge designs, badge requests, or sessions. It contains one setting for live national-ID capture. No official sector logo is configured.
 
+Preview Worker secrets currently include `BOOTSTRAP_SECRET`, `NATIONAL_ID_PEPPER`, and `PUSH_TOKEN_ENCRYPTION_KEY`. The Preview environment still lacks `ADMIN_MFA_ENCRYPTION_KEY`, `FCM_SERVICE_ACCOUNT_JSON`, and the Firebase Web configuration variables (`FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID`, `FIREBASE_VAPID_KEY`). Do not paste these values into chat; set them as Worker secrets/variables in the Preview environment.
+
 The current database migration ledger stops at `0021_badge_operator_profile_reconciliation.sql`. Migrations `0022_badge_operator_role.sql`, `0023_dynamic_role_scopes.sql`, `0024_badge_revocation.sql`, and `0025_badge_renewal_link.sql` are present in the candidate branch but have not been applied because the Cloudflare Free D1 daily row-write limit was reached. Wait until the next UTC day; do not upgrade the plan without explicit approval.
 
 The latest RC deploy attempt also showed that the GitHub token used by Wrangler did not have D1 authorization (Cloudflare API error 7403). Add or replace `CLOUDFLARE_D1_API_TOKEN` with Account D1: Edit permission before retrying. The existing `CLOUDFLARE_API_TOKEN` remains the Worker deployment token.
