@@ -41,6 +41,11 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("allowed_units(id)", self.worker)
         self.assertGreaterEqual(self.worker.count("scoped_import_workflow_not_enabled"), 6)
 
+    def test_scope_editor_displays_full_organization_paths(self):
+        self.assertIn("function scopeUnitLabel(unit)", self.app)
+        self.assertIn("parts.unshift(parent.name)", self.app)
+        self.assertIn("scopeUnitLabel(u)", self.app)
+
     def test_scope_management_ui_is_present(self):
         for marker in ("scopeEditor", "scopePermission", "scopeOrgUnit", "addScopeGrant", "scopeRows"):
             self.assertIn(marker, self.html)
