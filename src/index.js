@@ -1039,7 +1039,7 @@ async function route(req,env) {
     if(permissions.includes("users.manage"))return json({error:"users_manage_reserved_for_system_admin"},403);
     const role=await env.DB.prepare("SELECT id,code,system_managed FROM roles WHERE id=? AND active=1").bind(rolePermissions[1]).first();
     if(!role)return json({error:"role_not_found"},404);
-    if(role.code==="badge_operator")return json({error:"badge_operator_permissions_are_fixed"},403);
+    if(Number(role.system_managed))return json({error:role.code==="badge_operator"?"badge_operator_permissions_are_fixed":"system_managed_role_permissions_are_fixed"},403);
     try{await env.DB.batch([
       env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id IN (SELECT user_id FROM user_role_assignments WHERE role_id=?)").bind(role.id),
       env.DB.prepare("DELETE FROM role_permissions WHERE role_id=?").bind(role.id),
