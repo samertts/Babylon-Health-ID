@@ -219,8 +219,10 @@ async function refreshAuth(){
  }
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
-async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stopCamera();});
+let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false,liveOcrCandidate="",liveOcrCandidateHits=0;
+async function stopLiveOcr(){liveOcrActive=false;if(liveOcrTimer!==null){clearTimeout(liveOcrTimer);liveOcrTimer=null;}const status=$("#ocrLiveStatus");if(status&&status.textContent.includes("جارٍ"))status.textContent="التعرف التلقائي: متوقف";}
+async function stopCamera(){await stopLiveOcr();if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});if(liveOcrBusy){const deadline=Date.now()+12000;while(liveOcrBusy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));}}
+document.addEventListener("visibilitychange",()=>{if(document.hidden){stopCamera();const status=$("#cameraStatus");if(status&&$("#idCamera")&&!$("#idCamera").hidden)status.textContent="توقفت الكاميرا عند مغادرة الصفحة؛ أعد تشغيلها.";$("#takeId").disabled=true;$("#takeIdInline").disabled=true;}});
 $("#checkBadgeStatus").onclick=async()=>{
  const number=$("#badgeStatusNumber").value.trim().toUpperCase(), output=$("#badgeStatusResult");
  output.textContent="جارٍ التحقق…";
@@ -235,8 +237,38 @@ $("#checkBadgeStatus").onclick=async()=>{
 };
 async function startCamera(videoId){
  await stopCamera();
- cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"},audio:false});
- const v=$(videoId);v.srcObject=cameraStream;await v.play();
+ if(!window.isSecureContext)throw new Error("يلزم فتح المنصة عبر HTTPS حتى يسمح المتصفح باستخدام الكاميرا.");
+ if(!navigator.mediaDevices||typeof navigator.mediaDevices.getUserMedia!=="function")throw new Error("هذا المتصفح لا يتيح الكاميرا. حدّث Chrome أو افتح المنصة من متصفح حديث.");
+ const v=$(videoId);
+ const attempts=[
+  {audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}},
+  {audio:false,video:{facingMode:"environment"}},
+  {audio:false,video:true}
+ ];
+ let lastError=null;
+ for(const constraints of attempts){
+  try{cameraStream=await navigator.mediaDevices.getUserMedia(constraints);break;}
+  catch(error){lastError=error;if(error?.name==="NotAllowedError"||error?.name==="SecurityError"||error?.name==="NotFoundError")break;}
+ }
+ if(!cameraStream){
+  const reasons={NotAllowedError:"رفض المتصفح إذن الكاميرا. افتح إعدادات الموقع واسمح باستخدام الكاميرا ثم أعد المحاولة.",SecurityError:"المتصفح منع الوصول إلى الكاميرا لأسباب أمنية.",NotFoundError:"لم يتم العثور على كاميرا متاحة.",NotReadableError:"الكاميرا مستخدمة من تطبيق آخر. أغلق تطبيق الكاميرا وأعد المحاولة.",OverconstrainedError:"تعذر تشغيل الكاميرا بالمواصفات المطلوبة."};
+  throw new Error(reasons[lastError?.name]||"تعذر الوصول إلى الكاميرا ("+(lastError?.name||"unknown")+").");
+ }
+ v.srcObject=cameraStream;
+ v.muted=true;v.playsInline=true;
+ await new Promise((resolve,reject)=>{
+  if(v.readyState>=2&&v.videoWidth){resolve();return;}
+  const timer=setTimeout(()=>reject(new Error("انتهت مهلة انتظار بث الكاميرا. أعد تشغيلها وتأكد من عدم حجب العدسة.")),10000);
+  v.onloadedmetadata=()=>{clearTimeout(timer);resolve();};
+  v.onerror=()=>{clearTimeout(timer);reject(new Error("تعذر عرض بث الكاميرا داخل الصفحة."));};
+ });
+ try{await v.play();}catch{throw new Error("تم فتح الكاميرا لكن المتصفح منع عرض الصورة. اضغط تشغيل الكاميرا مرة أخرى.");}
+ if(!v.videoWidth)throw new Error("الكاميرا تعمل دون صورة قابلة للالتقاط. أعد المحاولة.");
+ const track=cameraStream.getVideoTracks()[0];
+ const settings=track?.getSettings?.()||{};
+ const status=$("#cameraStatus");
+ if(status)status.textContent=(settings.facingMode==="environment"?"الكاميرا الخلفية جاهزة":"الكاميرا جاهزة")+" · "+v.videoWidth+"×"+v.videoHeight;
+ return true;
 }
 function snap(videoId,canvasId){
  const v=$(videoId),c=$(canvasId);if(!v.videoWidth)throw Error("الكاميرا غير جاهزة");
@@ -265,17 +297,184 @@ function clearPortraitPreview(){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
  ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;
 }
+let ocrWorkerPromise=null;
+function normalizeOcrDigits(value){
+ return String(value||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
+}
+function cropIdCardRegion(source){
+ const width=source.width||source.videoWidth,height=source.height||source.videoHeight;
+ if(!width||!height)throw new Error("تعذر تحديد أبعاد صورة البطاقة.");
+ const x=Math.round(width*.08),y=Math.round(height*.12);
+ const cropWidth=Math.max(1,Math.round(width*.84)),cropHeight=Math.max(1,Math.round(height*.76));
+ const canvas=document.createElement("canvas");
+ canvas.width=cropWidth;canvas.height=cropHeight;
+ canvas.getContext("2d",{willReadFrequently:true}).drawImage(source,x,y,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
+ return canvas;
+}
+function extractOcrName(text){
+ const lines=String(text||"").split(/\r?\n/).map(line=>line.replace(/\s+/g," ").trim()).filter(Boolean);
+ const label=/^(?:الاسم(?:\s+(?:الكامل|الثلاثي|الرباعي))?|full\s*name|name)\s*[:：\-]?\s*(.*)$/i;
+ const clean=value=>String(value||"").replace(/[^ \u0600-\u06FF]/g," ").replace(/\s+/g," ").trim();
+ for(let i=0;i<lines.length;i++){
+  if(/اسم\s+(?:الأم|الام|الزوج|الزوجة)/.test(lines[i]))continue;
+  const match=lines[i].match(label);
+  if(!match)continue;
+  const inline=clean(match[1]);
+  if(inline.split(" ").filter(Boolean).length>=2)return inline;
+  if(i+1<lines.length){
+   const next=clean(lines[i+1]);
+   if(next.split(" ").filter(Boolean).length>=2&&!/^(?:تاريخ|الجنسية|العنوان|محافظة|قضاء|ناحية)/.test(next))return next;
+  }
+ }
+ return "";
+}
+function extractOcrNumberCandidates(text){
+ const normalized=normalizeOcrDigits(text);
+ return [...new Set((normalized.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(value=>value.replace(/\D/g,"")))];
+}
+function prepareOcrImage(source){
+ const maxWidth=2400,scale=Math.min(1,maxWidth/source.width);
+ const canvas=document.createElement("canvas");
+ canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+ const ctx=canvas.getContext("2d",{willReadFrequently:true});
+ ctx.drawImage(source,0,0,canvas.width,canvas.height);
+ const image=ctx.getImageData(0,0,canvas.width,canvas.height),d=image.data;
+ for(let i=0;i<d.length;i+=4){
+  const gray=Math.min(255,Math.max(0,((d[i]*299+d[i+1]*587+d[i+2]*114)/1000-128)*1.35+128));
+  d[i]=d[i+1]=d[i+2]=gray;
+ }
+ ctx.putImageData(image,0,0);
+ return canvas;
+}
+async function getOcrWorker(Tesseract){
+ if(ocrWorkerPromise)return ocrWorkerPromise;
+ ocrWorkerPromise=(async()=>{
+  if(typeof Tesseract.createWorker==="function"){
+   const worker=await Tesseract.createWorker("ara+eng",1,{logger:m=>{
+    if(m.status==="loading language traineddata")$("#ocrProgress").textContent="تحميل نموذج اللغة العربية والإنجليزية…";
+    if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";
+   }});
+   return worker;
+  }
+  return null;
+ })().catch(error=>{ocrWorkerPromise=null;throw error;});
+ return ocrWorkerPromise;
+}
 async function ocrCanvas(canvas){
- const Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js","Tesseract");
- const result=await Tesseract.recognize(canvas,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent=Math.round(m.progress*100)+"%";}});
- const text=result.data.text||"";$("#ocrText").value=text;
- const digits=text.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
- const candidates=digits.match(/\d{8,20}/g)||[];
- if(candidates.length===1)$("#nationalId").value=candidates[0];
+ $("#ocrProgress").textContent="تهيئة محرك القراءة المحلي…";
+ let Tesseract;
+ try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
+ catch(firstError){
+  try{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
+  catch{throw new Error("تعذر تحميل محرك OCR. تحقق من الإنترنت ثم أعد المحاولة؛ الصورة لا تُرسل إلى الخادم.");}
+ }
+ const prepared=prepareOcrImage(cropIdCardRegion(canvas));
+ let result;
+ const worker=await getOcrWorker(Tesseract);
+ if(worker)result=await worker.recognize(prepared);
+ else result=await Tesseract.recognize(prepared,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";}});
+ const text=String(result?.data?.text||"").trim();
+ $("#ocrText").value=text;
+ // OCR suggestions are never treated as verified identity.
+ const nameLine=extractOcrName(text);
+ if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
+ const candidates=extractOcrNumberCandidates(text);
+ if(candidates.length===1){
+  if(!$("#nationalId").value.trim())$("#nationalId").value=candidates[0];
+  $("#ocrProgress").textContent="تم استخراج رقم محتمل. راجعه يدوياً قبل التحقق.";
+ }else if(candidates.length>1){
+  $("#ocrProgress").textContent="تمت القراءة، لكن ظهرت عدة أرقام. أدخل الرقم الوطني الصحيح يدوياً.";
+ }else{
+  $("#ocrProgress").textContent=text?"تم استخراج النص دون تحديد رقم وطني موثوق. أدخل الرقم يدوياً.":"لم يتم استخراج نص واضح. حسّن الإضاءة وثبّت البطاقة ثم أعد الالتقاط.";
+ }
  return text;
 }
-$("#captureId").onclick=async()=>{try{await startCamera("#idVideo");$("#idCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
-$("#takeId").onclick=async()=>{try{const c=snap("#idVideo","#idCanvas");idCaptured=true;await stopCamera();$("#idCamera").hidden=true;await ocrCanvas(c);msg("اكتملت قراءة الصورة محلياً. راجع الرقم والاسم قبل التحقق.",true);}catch(e){msg(e.message)}};
+async function startLiveOcr(video){
+ await stopLiveOcr();
+ liveOcrActive=true;liveOcrLastText="";liveOcrStarted=false;liveOcrCandidate="";liveOcrCandidateHits=0;
+ const status=$("#ocrLiveStatus");
+ if(status)status.textContent="التعرف التلقائي: تهيئة محرك القراءة…";
+ try{
+  let Tesseract;
+  try{Tesseract=await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
+  catch{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js","Tesseract");}
+  if(!liveOcrActive||!cameraStream)return;
+  const worker=await getOcrWorker(Tesseract);
+  if(!liveOcrActive||!cameraStream)return;
+  liveOcrStarted=true;
+  if(status)status.textContent="التعرف التلقائي: يعمل محلياً – ثبّت البطاقة بوضوح";
+  const scan=async()=>{
+   if(!liveOcrActive||!cameraStream||liveOcrBusy)return;
+   liveOcrBusy=true;
+   try{
+    if(video.readyState>=2&&video.videoWidth>0){
+     const frame=document.createElement("canvas");
+     const scale=Math.min(1,1400/video.videoWidth);
+     frame.width=Math.max(1,Math.round(video.videoWidth*scale));
+     frame.height=Math.max(1,Math.round(video.videoHeight*scale));
+     frame.getContext("2d",{willReadFrequently:true}).drawImage(video,0,0,frame.width,frame.height);
+     const prepared=prepareOcrImage(cropIdCardRegion(frame));
+     const result=await worker.recognize(prepared);
+     if(!liveOcrActive||!cameraStream)return;
+     const text=String(result?.data?.text||"").trim();
+     const candidates=extractOcrNumberCandidates(text);
+     const nameLine=extractOcrName(text);
+     if(text&&text!==liveOcrLastText){
+      liveOcrLastText=text;$("#ocrText").value=text;
+      if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
+     }
+     if(candidates.length===1){
+      if(candidates[0]===liveOcrCandidate)liveOcrCandidateHits++;
+      else{liveOcrCandidate=candidates[0];liveOcrCandidateHits=1;}
+      if(liveOcrCandidateHits>=2){
+       if(!$("#nationalId").value.trim())$("#nationalId").value=candidates[0];
+       if(status)status.textContent="التعرف التلقائي: رُصد رقم متكرر في قراءتين. راجعه ثم التقط البطاقة لتثبيت القراءة.";
+       await stopLiveOcr();
+       return;
+      }
+      if(status)status.textContent="التعرف التلقائي: رُصد رقم محتمل؛ يجري التأكد من ثبات القراءة…";
+     }else{
+      liveOcrCandidate="";liveOcrCandidateHits=0;
+      if(status)status.textContent=candidates.length>1?"التعرف التلقائي: رُصدت أرقام متعددة؛ حسّن وضع البطاقة أو أدخل الرقم يدوياً.":"التعرف التلقائي: جارٍ البحث عن النص والرقم…";
+     }
+    }
+   }catch(error){
+    if(status)status.textContent="التعرف التلقائي: تعذرت القراءة مؤقتاً؛ ثبّت البطاقة وحسّن الإضاءة.";
+   }finally{
+    liveOcrBusy=false;
+    if(liveOcrActive&&cameraStream)liveOcrTimer=setTimeout(scan,2200);
+   }
+  };
+  scan();
+ }catch(error){
+  liveOcrActive=false;
+  if(status)status.textContent="التعرف التلقائي غير متاح: "+(error.message||"تعذر تحميل المحرك")+"؛ يمكنك الالتقاط اليدوي بعد تحميل المكتبة.";
+ }
+}
+async function captureNationalCard(){
+ const button=$("#takeId");
+ try{
+  const c=snap("#idVideo","#idCanvas");
+  button.disabled=true;$("#takeIdInline").disabled=true;
+  $("#ocrProgress").textContent="تم التقاط الصورة. يجري تحليلها محلياً…";
+  await stopCamera();
+  await ocrCanvas(c);
+  idCaptured=true;
+  msg("انتهت قراءة البطاقة محلياً. راجع الاسم والرقم الوطني وصححهما قبل التحقق.",true);
+ }catch(e){idCaptured=false;$("#ocrProgress").textContent=e.message||"تعذرت قراءة البطاقة.";msg(e.message||"تعذرت قراءة البطاقة.");}
+ finally{button.disabled=false;$("#takeIdInline").disabled=false;}
+}
+$("#captureId").onclick=async()=>{
+ const panel=$("#idCamera");panel.hidden=false;
+ $("#takeId").disabled=true;$("#takeIdInline").disabled=true;
+ $("#cameraStatus").textContent="جارٍ طلب إذن الكاميرا…";
+ try{await startCamera("#idVideo");$("#takeId").disabled=false;$("#takeIdInline").disabled=false;$("#ocrProgress").textContent="ضع البطاقة كاملة داخل الإطار وتجنب الانعكاس والظلال.";startLiveOcr($("#idVideo"));}
+ catch(e){await stopCamera();panel.hidden=false;$("#cameraStatus").textContent="تعذر تشغيل الكاميرا";$("#ocrProgress").textContent=e.message;msg("تعذر تشغيل الكاميرا: "+e.message);}
+};
+$("#takeId").onclick=captureNationalCard;
+$("#takeIdInline").onclick=captureNationalCard;
+$("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
+
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
@@ -925,7 +1124,7 @@ async function loadRequests(){try{
   if(x.status==="pending") {
    actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
   } else if(issued) {
-   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
+   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
    if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
    if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
   }
