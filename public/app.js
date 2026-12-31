@@ -784,7 +784,7 @@ $("#addEmployee").onclick=async()=>{try{
  const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null,reason};
  await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
  msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();
- }catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
+ }catch(e){const messages={identity_change_requires_verified_approval:"تغيير الرقم الوظيفي أو الهوية الوطنية يتطلب طلب تحقق وموافقة مسؤول النظام.",employee_unit_change_requires_move_endpoint:"تغيير الوحدة يجب أن يتم من إجراء النقل حتى يُحفظ التاريخ."};msg("تعذر حفظ بيانات الموظف: "+(messages[e.message]||e.message))}};
 
 function orgKindLabel(kind){return ({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[kind]||kind;}
 function refreshOrgParentOptions(){
