@@ -10,3 +10,12 @@ CREATE TABLE auth_mfa_challenges (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_auth_mfa_challenges_expires ON auth_mfa_challenges(expires_at);
+
+CREATE TABLE user_mfa_recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_user_mfa_recovery_codes_user ON user_mfa_recovery_codes(user_id, used_at);
