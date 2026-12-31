@@ -724,7 +724,6 @@ async function route(req,env) {
       env.DB.prepare("SELECT id,status,submitted_at FROM badge_requests WHERE employee_id=? AND status='pending' ORDER BY submitted_at DESC LIMIT 1").bind(employee.id).first(),
       env.DB.prepare("SELECT id,badge_number,status,valid_until FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id,baghdadToday()).first()
     ]);
-    if(activeBadge) return json({error:"active_badge_already_exists"},409);
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     const verifyFailureKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
     await env.DB.batch([
