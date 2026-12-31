@@ -96,7 +96,10 @@ class DelegatedPermissionTests(unittest.TestCase):
         app = (Path(__file__).resolve().parents[1] / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn('api("/api/auth/permissions")', app)
         self.assertIn("applyDelegatedDashboardAccess(grants)", app)
-        self.assertIn('["requestsSection",grants.has("requests.read")]', app)
+        self.assertIn('["adminRequests",grants.has("requests.read")]', app)
+        self.assertIn('["adminOrganization",grants.has("org.read")||grants.has("org.write")]', app)
+        self.assertIn('["adminAssistant",True]', app)
+        self.assertIn('initializePanelPages("#adminPanel")', app)
 
     def test_admin_permission_management_is_role_protected(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
