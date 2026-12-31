@@ -1108,7 +1108,7 @@ async function route(req,env) {
     const filterSql=filterParts.join("");
     const countSql=scopeCte+"SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN e.active=1 THEN 1 ELSE 0 END),0) AS active,COALESCE(SUM(CASE WHEN e.active=0 THEN 1 ELSE 0 END),0) AS inactive FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+baseWhere+filterSql;
     const counts=await env.DB.prepare(countSql).bind(user.id,user.role,...filterValues).first();
-    const cursorSql=cursor?" AND (e.full_name>? OR (e.full_name=? AND e.id>?))":"";
+    const cursorSql=cursor?" AND (e.full_name COLLATE NOCASE>? COLLATE NOCASE OR (e.full_name COLLATE NOCASE=? COLLATE NOCASE AND e.id>?))":"";
     const listSql=scopeCte+"SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+baseWhere+filterSql+cursorSql+" ORDER BY e.full_name COLLATE NOCASE,e.id LIMIT ?";
     const values=[user.id,user.role,...filterValues];
     if(cursor) values.push(cursor.name,cursor.name,cursor.id);
