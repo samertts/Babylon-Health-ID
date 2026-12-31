@@ -353,6 +353,12 @@ async function decryptPushIdentifier(env,iv,ciphertext,version="legacy") {
   return new TextDecoder().decode(plain);
 }
 let fcmAccessTokenCache=null;
+function fcmServiceAccountReady(env) {
+  try {
+    const account=JSON.parse(String(env.FCM_SERVICE_ACCOUNT_JSON||""));
+    return !!account.client_email&&!!account.private_key&&account.private_key.includes("BEGIN PRIVATE KEY")&&!!account.project_id&&account.project_id===env.FIREBASE_PROJECT_ID;
+  } catch { return false; }
+}
 async function getFcmAccessToken(env) {
   if(fcmAccessTokenCache&&fcmAccessTokenCache.expiresAt>Date.now()+60000) return fcmAccessTokenCache.token;
   if(!env.FCM_SERVICE_ACCOUNT_JSON) throw new Error("fcm_sender_not_configured");
@@ -522,7 +528,7 @@ async function route(req,env) {
   if(path==="/api/public/push-config"&&method==="GET") {
     const firebase={
       apiKey:env.FIREBASE_API_KEY||"",
-      authDomain:env.FIREBASE_AUTH_DOMAIN||"",
+      authDomain:env.FIREBASE_AUTH_DOMAIN||(env.FIREBASE_PROJECT_ID?env.FIREBASE_PROJECT_ID+".firebaseapp.com":""),
       projectId:env.FIREBASE_PROJECT_ID||"",
       messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID||"",
       appId:env.FIREBASE_APP_ID||"",
@@ -531,8 +537,9 @@ async function route(req,env) {
     const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"];
     const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
     const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
-    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&pushEncryptionConfigured(env);
-    return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null});
+    const serviceAccountReady=fcmServiceAccountReady(env),tokenEncryptionReady=pushEncryptionConfigured(env);
+    const enabled=pushReady&&serviceAccountReady&&tokenEncryptionReady;
+    return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null,readiness:{firebase_config:firebaseReady,vapid_key:!!env.FIREBASE_VAPID_KEY,service_account:serviceAccountReady,token_encryption:tokenEncryptionReady}});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
