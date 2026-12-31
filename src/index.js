@@ -1749,7 +1749,7 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
     return json({designs:rows.results});
   }
-  const designArchive=path.match(/^\\/api\\/admin\\/designs\\/([0-9a-f-]+)\\/archive$/i);
+  const designArchive=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/archive$/i);
   if(designArchive&&method==="POST") {
     if(!await hasPermission(env,user,"designs.write"))return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id FROM badge_designs WHERE id=?").bind(designArchive[1]).first();
@@ -1760,7 +1760,7 @@ async function route(req,env) {
     ]);
     return json({archived:true,files_retained:true});
   }
-  const designActivate=path.match(/^\\/api\\/admin\\/designs\\/([0-9a-f-]+)\\/activate$/i);
+  const designActivate=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/activate$/i);
   if(designActivate&&method==="POST") {
     if(!await hasPermission(env,user,"designs.write"))return json({error:"forbidden"},403);
     const target=await env.DB.prepare("SELECT id,approved FROM badge_designs WHERE id=?").bind(designActivate[1]).first();
