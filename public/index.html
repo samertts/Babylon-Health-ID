@@ -97,12 +97,94 @@ button[aria-busy="true"]{cursor:progress;opacity:.8}
  .table-wrap tbody td:empty::after{content:"—";color:var(--muted)}
  .table-wrap tbody td button{max-width:100%;margin:2px 0;white-space:normal}
 }
+
+/* 2026 public portal redesign */
+:root{--navy:#071f3d;--blue:#0d4f88;--blue2:#1768b4;--gold:#d8b34f;--ink:#12263e;--muted:#60748b;--bg:#edf3f9;--line:#d9e4ef}
+body{background:linear-gradient(180deg,#071f3d 0 390px,#edf3f9 390px 100%);font-family:Tahoma,Arial,sans-serif;color:var(--ink)}
+header{position:relative;padding:16px 0 22px;background:linear-gradient(118deg,#06172e,#0a315c 58%,#12558a);border:0;box-shadow:0 12px 30px #06172e30}
+header:after{content:"";position:absolute;bottom:0;right:0;left:0;height:3px;background:linear-gradient(90deg,#bd2633,#e3c16a,#bd2633)}
+header .brand{width:min(1180px,94%);flex-direction:row-reverse;justify-content:flex-start}
+header .brand>div:last-child{text-align:right}
+header .logo{width:66px;height:66px;border:2px solid #e6ca7b;box-shadow:0 5px 20px #0003}
+header h1{font-size:clamp(1.35rem,3vw,2rem);letter-spacing:-.3px}
+header p{color:#c5d8eb;font-size:12px}
+.quick-nav{width:min(1180px,94%);margin:12px auto 0;justify-content:flex-start}
+.quick-nav a{border-color:#ffffff35;background:#ffffff10;padding:7px 14px}
+main.wrap{width:min(1180px,94%);padding:26px 0 46px}
+.portal-hero{display:grid;grid-template-columns:1.1fr .9fr;align-items:center;gap:24px;padding:30px clamp(20px,4vw,48px);margin:0 0 22px;border:1px solid #ffffff20;border-radius:24px;background:radial-gradient(circle at 15% 20%,#1b5d95 0,transparent 42%),linear-gradient(130deg,#08294e,#0b3b6b);color:white;box-shadow:0 18px 42px #041a3430;overflow:hidden}
+.portal-hero h2{font-size:clamp(1.55rem,3vw,2.35rem);line-height:1.45;color:#fff;border:0;margin:0 0 8px;padding:0}
+.portal-hero p{color:#d3e3f2;margin:0;max-width:610px}
+.hero-kicker{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border:1px solid #ffffff35;border-radius:99px;color:#f0d58c;font-size:12px;margin-bottom:12px}
+.hero-points{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
+.hero-points span{display:flex;align-items:center;gap:7px;padding:9px 12px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff22;font-size:12px;color:#f2f7fc}
+.hero-art{display:flex;justify-content:center;align-items:center;min-height:170px;position:relative}
+.hero-shield{width:min(190px,52%);aspect-ratio:1;border-radius:32px;border:1px solid #ffffff3d;background:linear-gradient(145deg,#ffffff20,#ffffff08);display:grid;place-items:center;box-shadow:inset 0 1px #ffffff50,0 18px 35px #0002;transform:rotate(-7deg)}
+.hero-shield svg{width:94px;height:94px;opacity:.95}
+.hero-mini-card{position:absolute;bottom:0;right:4%;padding:12px 16px;border-radius:13px;background:#f9fbff;color:#123a62;box-shadow:0 10px 25px #0003;font-size:12px;font-weight:bold;transform:rotate(5deg)}
+.portal-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 18px}
+.portal-shortcut{display:flex;gap:12px;align-items:center;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:0 5px 16px #0b31590b}
+.portal-shortcut strong{display:block;color:#123d67;font-size:14px}.portal-shortcut small{display:block;color:var(--muted);font-size:11px}
+.shortcut-icon{width:40px;height:40px;flex:0 0 40px;border-radius:12px;display:grid;place-items:center;background:#eaf3fc;color:#145b9a;font-size:20px}
+.public-layout{grid-template-columns:minmax(0,1.25fr) minmax(285px,.75fr);gap:16px}
+.card{border:1px solid #dce6f0;border-radius:20px;box-shadow:0 12px 30px #092e570c;padding:clamp(18px,2.3vw,27px)}
+.card h2{display:flex;align-items:center;gap:10px;color:#0b355e;font-size:1.2rem;border:0;padding:0 0 14px;margin:0 0 12px}
+.card h2:before{content:"";width:4px;height:25px;border-radius:5px;background:linear-gradient(#d9b65d,#a9852f)}
+#verifyPanel{border-top:0;background:linear-gradient(180deg,#fff,#fbfdff)}
+#verifyPanel>p{color:#526a82;font-size:13px}
+#verifyPanel .notice{border:1px solid #f0dfb5;border-right:4px solid var(--gold);background:#fff9ed;color:#765a20;font-size:12px}
+#idCamera{margin:16px 0;padding:14px;border:1px solid #d9e5f0;border-radius:17px;background:#f5f9fd}
+.camera-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;color:#163d64;font-weight:bold}
+.camera-live{position:relative;overflow:hidden;border-radius:14px;background:#071827;min-height:180px}
+#idVideo{display:block;width:100%;max-height:440px;aspect-ratio:4/3;object-fit:cover;background:#071827}
+.camera-frame{position:absolute;inset:12% 8%;border:2px solid #65d69b;border-radius:12px;box-shadow:0 0 0 999px #07182735;pointer-events:none}
+.camera-hint{position:absolute;bottom:9px;right:50%;transform:translateX(50%);white-space:nowrap;background:#071827c9;color:#fff;padding:4px 10px;border-radius:20px;font-size:11px}
+.camera-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+#takeId{background:#0c5ca4}
+#ocrProgress{min-height:22px;margin:10px 0;color:#315b7e;font-weight:bold}
+#ocrText{background:#f8fbfe;min-height:100px;direction:rtl}
+#fullName,#nationalId{font-size:16px}
+#verify{width:100%;margin:16px 0 0;background:linear-gradient(110deg,#0b477d,#126db5);padding:12px}
+.public-side{gap:14px}
+.public-side .card{background:#fff}
+#badgeStatusPanel{border-top:3px solid #d7b45a}
+#loginBox{border-top:3px solid #2e75ad}
+#badgeStatusPanel button,#loginBox #login{width:100%}
+input,textarea,select{border:1px solid #ccd9e6;background:#fbfdff;border-radius:11px}
+input:focus,textarea:focus,select:focus{background:white;box-shadow:0 0 0 4px #1768b41b}
+button,.btn{border-radius:11px;background:linear-gradient(115deg,#0b3158,#125c98);box-shadow:0 4px 10px #0b31591c}
+button.secondary{background:#edf4fa;color:#17466f;border:1px solid #d3e1ee;box-shadow:none}
+#message:not(:empty){border-radius:12px}
+footer{background:#08294d;color:#d4e3f1;border:0;margin-top:0}
+@media(max-width:760px){
+ body{background:linear-gradient(180deg,#071f3d 0 330px,#edf3f9 330px 100%)}
+ header{padding:13px 0 16px}
+ header .brand{width:calc(100% - 28px)}
+ header .logo{width:54px;height:54px}
+ .quick-nav{width:calc(100% - 28px)}
+ main.wrap{width:calc(100% - 22px);padding:17px 0 30px}
+ .portal-hero{grid-template-columns:1fr;padding:22px 20px;gap:8px;border-radius:19px}
+ .portal-hero h2{font-size:1.55rem}
+ .hero-art{display:none}
+ .hero-points{gap:6px;margin-top:16px}
+ .hero-points span{font-size:11px;padding:7px 9px}
+ .portal-shortcuts{grid-template-columns:1fr;gap:8px}
+ .portal-shortcut{padding:11px 13px}
+ .public-layout{grid-template-columns:1fr;gap:12px}
+ .public-primary,.public-side{gap:12px}
+ .card{padding:17px;border-radius:17px}
+ .camera-live{min-height:160px}
+ #idVideo{max-height:340px}
+}
+@media(min-width:761px) and (max-width:980px){.portal-hero{padding:24px}.public-layout{grid-template-columns:minmax(0,1.1fr) minmax(270px,.9fr)}}
+@media(prefers-reduced-motion:reduce){.portal-hero,.card{animation:none!important;transition:none!important}}
 </style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
 <main id="main-content" class="wrap"><div id="message" role="status"></div><div id="networkStatus" class="network-status" hidden role="status" aria-live="polite"></div>
+<section class="portal-hero" aria-labelledby="portalWelcome"><div><div class="hero-kicker">● منظومة رقمية موحدة – دائرة صحة بابل</div><h2 id="portalWelcome">هويتك الوظيفية،<br>بخطوات رقمية آمنة</h2><p>بوابة الموظفين لإصدار الباج التعريفي والتحقق من الهوية ومتابعة صلاحية الباج، ضمن بيئة مؤسسية موحدة.</p><div class="hero-points"><span>✓ تحقق من سجل الموظفين</span><span>⌁ قراءة البطاقة محلياً</span><span>▣ باج قابل للطباعة</span></div></div><div class="hero-art" aria-hidden="true"><div class="hero-shield"><svg viewBox="0 0 100 100" fill="none" stroke="white" stroke-width="4"><path d="M50 8 82 20v25c0 22-13 37-32 48C31 82 18 67 18 45V20L50 8Z"/><path d="m34 49 11 11 23-25"/></svg></div><div class="hero-mini-card">دائرة صحة بابل<br><small>الهوية الوظيفية الرقمية</small></div></div></section>
+<div class="portal-shortcuts" aria-label="مزايا المنصة"><div class="portal-shortcut"><span class="shortcut-icon">▣</span><div><strong>إصدار باج جديد</strong><small>تحقق ثم قدّم طلبك إلكترونياً</small></div></div><div class="portal-shortcut"><span class="shortcut-icon">⌕</span><div><strong>التحقق من الباج</strong><small>اعرف حالة وصلاحية الباج</small></div></div><div class="portal-shortcut"><span class="shortcut-icon">♙</span><div><strong>إدارة الموظفين</strong><small>خدمات الإدارة والمخولين</small></div></div></div>
 <div class="public-layout"><div class="public-primary"><section id="verifyPanel" class="card"><h2>نافذة الموظفين</h2><p>التقط صورة البطاقة الوطنية مباشرة بالكاميرا. تتم محاولة قراءة النص محلياً في المتصفح، ثم تُطابق البيانات مع سجل الموظفين.</p><div class="notice">لا تحفظ المنصة صورة البطاقة الوطنية. OCR لا يثبت أصالة البطاقة أو هوية حامل الهاتف؛ الاعتماد الإداري يبقى إلزامياً.</div>
-<div class="actions"><button id="captureId">فتح كاميرا البطاقة الوطنية</button><button class="secondary" id="takeId">التقاط البطاقة وقراءة النص</button></div><div id="idCamera" hidden><video id="idVideo" playsinline autoplay></video><canvas id="idCanvas" hidden></canvas><p id="ocrProgress" class="muted"></p><label>النص المستخرج (راجع البيانات بنفسك)</label><textarea id="ocrText" rows="4"></textarea></div>
+<div class="actions"><button id="captureId" type="button">تشغيل الكاميرا الخلفية</button><button class="secondary" id="takeId" type="button" disabled>التقاط البطاقة وقراءة النص</button></div><div id="idCamera" hidden><div class="camera-heading"><span>ماسح البطاقة الوطنية</span><span id="cameraStatus" class="muted" role="status">بانتظار تشغيل الكاميرا</span></div><div class="camera-live"><video id="idVideo" playsinline autoplay muted></video><div class="camera-frame" aria-hidden="true"></div><span class="camera-hint">ضع البطاقة كاملة داخل الإطار</span></div><canvas id="idCanvas" hidden></canvas><div class="camera-actions"><button id="takeIdInline" type="button">التقاط وقراءة البطاقة</button><button id="closeIdCamera" class="secondary" type="button">إغلاق الكاميرا</button></div><p id="ocrProgress" class="muted" role="status" aria-live="polite">سيبدأ التعرف التلقائي عند تشغيل الكاميرا. ثبّت البطاقة داخل الإطار.</p><p id="ocrLiveStatus" class="muted" role="status" aria-live="polite">التعرف التلقائي: بانتظار تشغيل الكاميرا</p><p class="muted">يُحمّل محرك القراءة ونموذج اللغة عند أول استخدام؛ وبعد نجاح التحميل يمكن إعادة استخدامهما دون اتصال إذا احتفظ المتصفح بالتخزين المؤقت.</p><label for="ocrText">النص المستخرج – راجعه قبل المتابعة</label><textarea id="ocrText" rows="4" readonly></textarea></div>
 <label>الاسم الكامل كما في سجل الموظفين</label><input id="fullName" autocomplete="name"><label>الرقم الوطني</label><input id="nationalId" inputmode="numeric" autocomplete="off"><button id="verify">تحقق من سجل الموظفين</button>
 </div><aside class="public-side">
 <section id="badgeStatusPanel" class="card"><div class="panel-kicker">خدمة عامة</div><h2>التحقق من صلاحية الباج</h2><p class="muted">تحقق من حالة الباج دون عرض بيانات الموظف.</p><label for="badgeStatusNumber">رقم الباج</label><input id="badgeStatusNumber" inputmode="latin" placeholder="BHID-2027-XXXXXXXXXX" autocomplete="off"><button id="checkBadgeStatus">تحقق من الباج</button><p id="badgeStatusResult" role="status" aria-live="polite"></p></section>
