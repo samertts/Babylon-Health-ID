@@ -36,6 +36,14 @@ A disposable D1 database was created solely for synthetic testing, populated wit
 - Synthetic SQLite CI smoke test remains separate from this D1 benchmark.
 These are sequential D1 SQL timings, not Worker end-to-end latency, concurrent load, or a guarantee for all query shapes. A separate concurrency test is still required.
 
+A second live D1 run on 2026-12-31 created a disposable database, generated exactly 57,000 synthetic rows using SQL (no real employee data), and measured 10 count queries, 10 first-page queries, and 10 mixed concurrent requests:
+- Filtered count SQL duration: 0.4578–0.7471 ms (observed p95 0.7471 ms).
+- 51-row page SQL duration: 0.2945–0.6375 ms (observed p95 0.6375 ms).
+- Ten mixed concurrent requests: observed p95 1.4174 ms.
+- Query plan used the covering `idx_employees_directory_name_id` index.
+- The disposable benchmark database was deleted after measurement.
+These are Cloudflare D1 SQL-engine timings from one region and one synthetic dataset. They do not include Worker network/serialization/auth latency, multiple geographic regions, or sustained high concurrency. They are not an SLA.
+
 ## Backup and restore evidence
 On the disposable benchmark D1 database, a Time Travel bookmark was captured, a sentinel row inserted, the database restored to the bookmark, and the test verified 57,000 synthetic rows remained and the sentinel was absent. This validates D1 Time Travel restore mechanics on the isolated Preview D1 database: a pre-test bookmark was captured, a sentinel table/row was created, the database was restored, and the sentinel table was absent while all 16 migration ledger entries remained. A production D1 SQL export was also completed and its export artifact generated, but no production restore was attempted. KV object backup/restore remains unproven; production KV objects were not read, modified, or restored.
 
