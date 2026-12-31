@@ -39,3 +39,19 @@ id = "0abe74f1ebeb48cc8dc5b6734891a381"
 binding = "DB"
 database_name = "babylon-health-id-preview-v1"
 database_id = "6cbec402-c018-4c2a-992c-e16942cf7a94"
+
+# Privacy-conscious operational observability.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = false
+
+[observability.issues]
+enabled = true
