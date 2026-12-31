@@ -320,6 +320,34 @@ async function evaluatePortraitQuality(image,width,height){
  if(status)status.textContent="فحص الجودة: الدقة "+width+"×"+height+"، الإضاءة والتباين والحدة مقبولة مبدئياً. "+(faceDetected===true?"تم اكتشاف وجه.":"تعذر فحص وجود الوجه آلياً في هذا المتصفح؛ يلزم تأكيدك البصري.");
  return {width,height,mean,contrast,blurVariance,faceDetected,requiresManualConfirmation:faceDetected!==true};
 }
+function whitenUniformBackground(canvas){
+ const ctx=canvas.getContext("2d",{willReadFrequently:true});
+ if(!ctx)return {applied:false,reason:"canvas_unavailable"};
+ const width=canvas.width,height=canvas.height,image=ctx.getImageData(0,0,width,height),data=image.data;
+ const corners=[[0,0],[width-1,0],[0,height-1],[width-1,height-1]].map(([x,y])=>{
+  const i=(y*width+x)*4;return [data[i],data[i+1],data[i+2]];
+ });
+ const distance=(i,color)=>Math.sqrt((data[i]-color[0])**2+(data[i+1]-color[1])**2+(data[i+2]-color[2])**2);
+ const mask=new Uint8Array(width*height),queue=new Int32Array(width*height);let head=0,tail=0;
+ const add=(x,y)=>{
+  if(x<0||y<0||x>=width||y>=height)return;
+  const p=y*width+x;if(mask[p])return;
+  const i=p*4;
+  if(Math.min(...corners.map(color=>distance(i,color)))>48)return;
+  mask[p]=1;queue[tail++]=p;
+ };
+ for(let x=0;x<width;x++){add(x,0);add(x,height-1);}
+ for(let y=1;y<height-1;y++){add(0,y);add(width-1,y);}
+ while(head<tail){
+  const p=queue[head++],x=p%width,y=(p/width)|0;
+  add(x-1,y);add(x+1,y);add(x,y-1);add(x,y+1);
+ }
+ const ratio=tail/(width*height);
+ if(ratio<0.08||ratio>0.78)return {applied:false,reason:"background_not_uniform",ratio};
+ for(let p=0;p<width*height;p++)if(mask[p]){const i=p*4;data[i]=255;data[i+1]=255;data[i+2]=255;data[i+3]=255;}
+ ctx.putImageData(image,0,0);
+ return {applied:true,ratio};
+}
 async function drawPortraitPreview(source){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
  let image=source,bitmap=null;
@@ -338,9 +366,10 @@ async function drawPortraitPreview(source){
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(image,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+  const background=whitenUniformBackground(canvas);
   canvas.hidden=false;portraitApproved=false;
   $("#approvePortrait").disabled=false;$("#rejectPortrait").disabled=false;
-  $("#portraitApprovalStatus").textContent="راجع القص والوجه والإضاءة ثم اضغط اعتماد الصورة للمتابعة.";
+  $("#portraitApprovalStatus").textContent=background.applied?"تم القص ومحاولة جعل الخلفية بيضاء. راجع الحواف والملامح بعناية ثم اعتمد الصورة.":"تم القص إلى 4:5. لم تكن الخلفية متجانسة بما يكفي لإزالتها تلقائياً؛ ارفع صورة بخلفية فاتحة أو التقط صورة جديدة.";
   $("#portraitApprovalStatus").className="notice";
   return true;
  }finally{if(bitmap&&typeof bitmap.close==="function")bitmap.close();}
@@ -774,6 +803,7 @@ async function sanitizePortrait(file) {
   const output=document.createElement("canvas");output.width=targetWidth;output.height=targetHeight;
   const ctx=output.getContext("2d",{alpha:false});if(!ctx)throw Error("تعذر إنشاء صورة الباج.");
   ctx.fillStyle="#fff";ctx.fillRect(0,0,targetWidth,targetHeight);ctx.drawImage(bitmap,sx,sy,sw,sh,0,0,targetWidth,targetHeight);
+  whitenUniformBackground(output);
   blob=await new Promise((resolve,reject)=>output.toBlob(b=>b?resolve(b):reject(new Error("تعذر حفظ الصورة المعدلة")),"image/jpeg",quality));
  }finally{bitmap.close();}
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
