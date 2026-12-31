@@ -40,7 +40,7 @@ const swEnd = serviceWorker.indexOf("const SHELL", swStart);
 assert.ok(swStart >= 0 && swEnd > swStart, "OCR cache allowlist must exist");
 const swContext = {};
 vm.runInNewContext(
-  serviceWorker.slice(swStart, swEnd) + "\\nglobalThis.__isOcrAsset = isOcrAsset;",
+  serviceWorker.slice(swStart, swEnd) + ";globalThis.__isOcrAsset = isOcrAsset;",
   swContext
 );
 assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js")), true);
