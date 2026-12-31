@@ -56,6 +56,8 @@ function refreshOfficialLogo(){
 }
 refreshOfficialLogo();
 async function api(path,options={}) {
+ const requestMethod=String(options.method||"GET").toUpperCase();
+ if(requestMethod!=="GET"&&navigator.onLine===false)throw new Error("offline_writes_disabled");
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort("request_timeout"),20000);
  try {
@@ -74,6 +76,19 @@ async function api(path,options={}) {
  } finally { clearTimeout(timeout); }
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
+function updateConnectivityNotice(){
+ const notice=$("#offlineNotice");
+ if(!notice)return;
+ const offline=navigator.onLine===false;
+ notice.hidden=!offline;
+ notice.textContent=offline
+  ?"أنت حالياً دون اتصال. يمكن فتح الواجهة وموارد OCR التي سبق تنزيلها فقط؛ لا تُحفظ الطلبات أو تعديلات الموظفين محلياً ولا تتم مزامنتها تلقائياً."
+  :"";
+}
+window.addEventListener("online",updateConnectivityNotice);
+window.addEventListener("offline",updateConnectivityNotice);
+updateConnectivityNotice();
+
 function initializePanelPages(panelSelector){
  const panel=$(panelSelector);
  if(!panel||panel.dataset.pagesReady==="1")return;
