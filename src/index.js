@@ -1275,7 +1275,7 @@ async function route(req,env) {
     if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
   }
-  const deleteUser=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/delete$/i);
+  const deleteUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/delete$/i);
   if(deleteUser&&method==="POST") {
     if(!await hasPermission(env,user,"users.manage"))return json({error:"forbidden"},403);
     if(deleteUser[1]===user.id)return json({error:"cannot_delete_current_admin"},409);
