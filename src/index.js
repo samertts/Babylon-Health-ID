@@ -1554,6 +1554,7 @@ async function route(req,env) {
       "};"
     ].join("");
     const sizedHtml=html
+      .replace("معاينة بالحجم القياسي CR80 (نحو 54 × 86 مم)","معاينة بالحجم المحدد ("+badgeWidthText+" × "+badgeHeightText+" مم)")
       .replaceAll("53.98mm",badgeWidthText+"mm")
       .replaceAll("85.60mm",badgeHeightText+"mm")
       .replaceAll("54 × 86 مم",badgeWidthText+" × "+badgeHeightText+" مم")
