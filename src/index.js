@@ -1555,7 +1555,7 @@ async function route(req,env) {
       const result=await env.DB.batch([
         env.DB.prepare("UPDATE employee_identity_change_requests SET status='rejected',reviewed_by=?,review_reason=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
           .bind(user.id,reviewReason,identityChangeDecision[1]),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_rejected','employee',?,?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='rejected' AND reviewed_by=?)")
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_rejected','employee',?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='rejected' AND reviewed_by=?)")
           .bind(crypto.randomUUID(),user.id,requestRow.employee_id,JSON.stringify({request_id:identityChangeDecision[1],review_reason:reviewReason}),identityChangeDecision[1],user.id)
       ]);
       if(!result[0]?.meta?.changes)return json({error:"identity_change_request_already_reviewed"},409);
