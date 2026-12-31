@@ -150,7 +150,7 @@ function loadAdminPageData(panelSelector,pageId){
  const tasks={
   statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
   requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
-  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},
+  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},\n  registryQualitySection:()=>{if(isSystemAdmin)loadRegistryQuality();},\n  rolesManagementSection:()=>{if(isSystemAdmin)loadDynamicRoles();},
   auditSection:()=>{if(isSystemAdmin||grants.has("audit.read"))loadAudit();},
   designsSection:()=>{if(isSystemAdmin||grants.has("designs.read")||grants.has("designs.write"))loadDesigns();},
   employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}},
@@ -1382,6 +1382,65 @@ function renderRegistrationCoverage(){
 }
 $("#refreshRegistrationCoverage")?.addEventListener("click",loadRegistrationCoverage);
 $("#registrationCoverageSearch")?.addEventListener("input",renderRegistrationCoverage);
+
+let registryQualityCache=[];
+const registryIssueLabels={missing_phone:"رقم الهاتف مفقود",missing_job_title:"العنوان الوظيفي مفقود",missing_org_unit:"المؤسسة غير مرتبطة",duplicate_employee_number:"رقم وظيفي مكرر",duplicate_national_id:"هوية وطنية مكررة",duplicate_normalized_name:"اسم متشابه/مكرر"};
+async function loadRegistryQuality(){
+ const body=$("#registryQualityRows"),summary=$("#registryQualitySummary");if(!body||!summary)return;
+ body.innerHTML='<tr><td colspan="5">جارٍ تدقيق السجل…</td></tr>';
+ try{
+  const data=await api("/api/admin/registry-quality");registryQualityCache=data.employees||[];
+  summary.innerHTML=Object.entries(data.counts||{}).map(([key,value])=>'<div class="card"><div class="muted">'+esc(({employees:"السجلات المفحوصة",with_issues:"سجلات تحتاج مراجعة",missing_phone:"هاتف مفقود",missing_job_title:"عنوان وظيفي مفقود",missing_org_unit:"مؤسسة غير مرتبطة",duplicate_employee_number:"أرقام وظيفية مكررة",duplicate_national_id:"هويات مكررة",duplicate_normalized_name:"أسماء متشابهة"}[key]||key))+'</div><strong>'+Number(value).toLocaleString("ar-IQ")+'</strong></div>').join("");
+  renderRegistryQuality();
+ }catch(error){body.innerHTML='<tr><td colspan="5" class="error">'+esc(error.message||"تعذر تدقيق السجل")+'</td></tr>';}
+}
+function renderRegistryQuality(){
+ const body=$("#registryQualityRows");if(!body)return;
+ const q=($("#registryQualitySearch")?.value||"").trim().toLocaleLowerCase("ar");
+ const rows=registryQualityCache.filter(x=>[x.employee_number,x.full_name,x.org_unit].some(v=>String(v||"").toLocaleLowerCase("ar").includes(q)));
+ body.innerHTML=rows.map(x=>'<tr><td>'+esc(x.employee_number)+'</td><td>'+esc(x.full_name)+'</td><td>'+esc(x.org_unit||"غير مرتبط")+'</td><td>'+esc((x.issues||[]).map(k=>registryIssueLabels[k]||k).join("، ")||"لا توجد ملاحظات")+'</td><td>'+(x.active?"فعال":"موقوف")+'</td></tr>').join("")||'<tr><td colspan="5">لا توجد نتائج.</td></tr>';
+}
+$("#refreshRegistryQuality")?.addEventListener("click",loadRegistryQuality);
+$("#registryQualitySearch")?.addEventListener("input",renderRegistryQuality);
+
+let dynamicRoles=[],dynamicRoleCatalog=[];
+async function loadDynamicRoles(){
+ const feedback=$("#dynamicRoleFeedback");try{
+  const [data,users]=await Promise.all([api("/api/admin/roles"),api("/api/admin/users")]);
+  dynamicRoles=data.roles||[];dynamicRoleCatalog=data.catalog||[];
+  const select=$("#dynamicRoleSelect"),old=select.value;
+  select.innerHTML='<option value="">اختر الدور</option>'+dynamicRoles.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+' ('+esc(r.code)+')</option>').join("");
+  if(dynamicRoles.some(r=>r.id===old))select.value=old;
+  const accounts=users.users||[];
+  $("#roleAssignmentAccount").innerHTML='<option value="">اختر حساباً</option>'+accounts.filter(x=>x.role!=="system_admin").map(x=>'<option value="'+esc(x.id)+'">'+esc(x.display_name)+' – '+esc(x.username)+'</option>').join("");
+  renderDynamicRolePermissions(data.permissions||[]);
+ }catch(error){if(feedback)feedback.textContent="تعذر تحميل الأدوار: "+error.message;}
+}
+let dynamicRoleGrants=[];
+function renderDynamicRolePermissions(grants){
+ const id=$("#dynamicRoleSelect")?.value;
+ dynamicRoleGrants=(grants||[]).filter(x=>x.role_id===id).map(x=>x.permission_key);
+ const root=$("#dynamicRolePermissions");if(!root)return;
+ root.innerHTML=dynamicRoleCatalog.map(p=>'<label class="card" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-role-permission="'+esc(p.key)+'" '+(dynamicRoleGrants.includes(p.key)?"checked":"")+' style="width:auto;min-height:auto">'+esc(p.label)+'</label>').join("");
+}
+$("#dynamicRoleSelect")?.addEventListener("change",()=>{api("/api/admin/roles").then(d=>renderDynamicRolePermissions(d.permissions||[])).catch(e=>{$("#dynamicRoleFeedback").textContent=e.message;});});
+$("#createDynamicRole")?.addEventListener("click",async()=>{
+ const feedback=$("#dynamicRoleFeedback");try{
+  const data=await api("/api/admin/roles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:$("#newRoleCode").value.trim(),name:$("#newRoleName").value.trim(),description:$("#newRoleDescription").value.trim()})});
+  feedback.textContent="تم إنشاء الدور. أضف صلاحياته ثم احفظ.";await loadDynamicRoles();$("#dynamicRoleSelect").value=data.id;renderDynamicRolePermissions([]);
+ }catch(e){feedback.textContent="تعذر إنشاء الدور: "+e.message;}
+});
+$("#saveDynamicRolePermissions")?.addEventListener("click",async()=>{
+ const id=$("#dynamicRoleSelect").value;if(!id)return;
+ const permissions=[...$("#dynamicRolePermissions").querySelectorAll("[data-role-permission]:checked")].map(x=>x.dataset.rolePermission);
+ try{await api("/api/admin/roles/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});$("#dynamicRoleFeedback").textContent="تم حفظ مصفوفة الصلاحيات.";$("#dynamicRoleFeedback").className="ok";await loadDynamicRoles();}
+ catch(e){$("#dynamicRoleFeedback").textContent="تعذر حفظ الصلاحيات: "+e.message;$("#dynamicRoleFeedback").className="error";}
+});
+$("#assignDynamicRole")?.addEventListener("click",async()=>{
+ const userId=$("#roleAssignmentAccount").value,roleId=$("#dynamicRoleSelect").value;if(!userId||!roleId)return;
+ try{await api("/api/admin/users/"+encodeURIComponent(userId)+"/role",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({role_id:roleId})});$("#dynamicRoleFeedback").textContent="تم تعيين الدور للحساب.";$("#dynamicRoleFeedback").className="ok";}
+ catch(e){$("#dynamicRoleFeedback").textContent="تعذر تعيين الدور: "+e.message;$("#dynamicRoleFeedback").className="error";}
+});
 
 async function loadStats(){try{
  const d=await api("/api/admin/stats");
