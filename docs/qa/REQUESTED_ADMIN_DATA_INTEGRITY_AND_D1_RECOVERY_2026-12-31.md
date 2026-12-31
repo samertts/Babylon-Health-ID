@@ -17,7 +17,7 @@ The employees table already has a unique national-ID HMAC constraint. Migration 
 ## Deletion and retention semantics
 - Employee hard deletion remains system-admin-only and restricted to inactive records without badge or organizational-movement history. The employee row is deleted first; dependent push subscriptions/logs cascade only if that guarded delete succeeds.
 - Issued badges are revoked by setting the terminal replaced/revoked condition and retaining the badge request, QR verification result, replacement chain, and audit log. No hard-delete action is offered for issued badges.
-- User accounts are deactivated and their sessions revoked. Hard deletion is intentionally not exposed because audit rows, grants, and historical actor references must remain intact. The trash-style account action is therefore a disable/deactivate action, not physical erasure.
+- User accounts are first deactivated and their sessions revoked. A separate permanent-delete action is available only for inactive HR accounts with no audit actor history and no grants issued by that account. Accounts with historical references remain archived to preserve accountability.
 - Designs can be archived and only permanently deleted when unused; official-logo replacement cleans up the previous object after the new reference commits.
 
 ## Preview binding reconciliation
