@@ -721,7 +721,7 @@ async function route(req,env) {
     // notification inbox. Existing pending requests or active badges must not block
     // identity verification; request creation still prevents duplicate submissions.
     const [pendingRequest,activeBadge]=await Promise.all([
-      env.DB.prepare("SELECT id,status,created_at FROM badge_requests WHERE employee_id=? AND status='pending' ORDER BY created_at DESC LIMIT 1").bind(employee.id).first(),
+      env.DB.prepare("SELECT id,status,submitted_at FROM badge_requests WHERE employee_id=? AND status='pending' ORDER BY submitted_at DESC LIMIT 1").bind(employee.id).first(),
       env.DB.prepare("SELECT id,badge_number,status,valid_until FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id,baghdadToday()).first()
     ]);
     if(activeBadge) return json({error:"active_badge_already_exists"},409);
