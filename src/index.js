@@ -1041,6 +1041,7 @@ async function route(req,env) {
     if(!role)return json({error:"role_not_found"},404);
     if(role.code==="badge_operator")return json({error:"badge_operator_permissions_are_fixed"},403);
     try{await env.DB.batch([
+      env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id IN (SELECT user_id FROM user_role_assignments WHERE role_id=?)").bind(role.id),
       env.DB.prepare("DELETE FROM role_permissions WHERE role_id=?").bind(role.id),
       ...permissions.map(key=>env.DB.prepare("INSERT INTO role_permissions(role_id,permission_key,granted_by) VALUES(?,?,?)").bind(role.id,key,user.id)),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"role_permissions_replaced","role",role.id,JSON.stringify({permission_count:permissions.length}))
@@ -1097,6 +1098,7 @@ async function route(req,env) {
     if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
     try {
       const statements=[
+        env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
         env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
         ...permissions.map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(target.id,key,user.id)),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_permissions_replaced","user",target.id,JSON.stringify({permission_count:permissions.length}))
