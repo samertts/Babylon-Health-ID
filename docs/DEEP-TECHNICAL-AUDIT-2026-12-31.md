@@ -125,9 +125,9 @@ Stable v1.0 should remain blocked until:
 
 ### CI status interpretation
 
-- Consolidated RC PR #92 current head afbd2b2d683e2809bfebefb55a5f7ff43df00a59: Worker validation, Workers Build, CodeQL, CodeQL JavaScript analysis, and Gitleaks all completed successfully.
+- Consolidated RC PR #92 head 25ec2ff21bc829e97e62aed540780530ca128444: Worker validation, Workers Build, CodeQL, CodeQL JavaScript analysis, and Gitleaks all completed successfully.
 - The exact head passed 162 Python regression tests, OCR contract, Baghdad-date runtime, image-metadata sanitization runtime checks, D1 migration/schema validation, and Wrangler Production/Preview dry-runs.
-- The gated RC Preview workflow passed validation and security on an earlier source-identical commit, then stopped before deployment because CLOUDFLARE_API_TOKEN is empty. The latest push workflow was queued at the time of this report update.
+- The gated RC Preview workflow passed validation and security on this exact head. Its deploy-preview job failed at the explicit credential preflight because CLOUDFLARE_API_TOKEN is empty; the log confirms no Preview deployment or migration was attempted.
 - Never infer a current green state from an earlier successful commit.
 
 
@@ -139,7 +139,7 @@ Stable v1.0 should remain blocked until:
 - R2 is not enabled on the Cloudflare account; the R2 bucket-list API returned the explicit platform response that R2 must first be enabled in the Dashboard. No independent object backup target is therefore available in the inspected account.
 - Attempts to run D1 PRAGMA integrity_check and the table-valued integrity-check function were rejected by the available D1 query interface. Schema metadata and aggregate counts were read successfully, but physical SQLite integrity and full foreign-key integrity are not certified.
 - The Preview Worker runtime could not be reached through the available browser/web path, so /api/health and /api/setup/status were not executed against the deployed Preview hostname. The D1 candidate's schema and ledger were checked directly through Cloudflare's D1 read-only interface.
-- The RC branch's current automated Worker validation passed 162 Python tests plus OCR, Baghdad-date and image-sanitization Node contract tests; D1 migration/schema validation and both Wrangler dry-runs passed. CodeQL, CodeQL JavaScript analysis, Workers Build, and Gitleaks passed on head afbd2b2d683e2809bfebefb55a5f7ff43df00a59.
+- The RC branch's current automated Worker validation passed 162 Python tests plus OCR, Baghdad-date and image-sanitization Node contract tests; D1 migration/schema validation and both Wrangler dry-runs passed. CodeQL, CodeQL JavaScript analysis, Workers Build, and Gitleaks passed on head 25ec2ff21bc829e97e62aed540780530ca128444.
 
 - RC candidate adds migration 0014 to align badge expiry triggers with Baghdad local date and four SQLite boundary tests. This migration has not been applied to Preview or Production; Production remains unchanged.
 
