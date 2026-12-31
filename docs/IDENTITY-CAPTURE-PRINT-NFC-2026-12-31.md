@@ -18,6 +18,7 @@ The protected print preview now offers allowlisted sizes:
 - Nominal: 54 × 86 mm
 - 60 × 90 mm
 - 70 × 100 mm
+- Custom: width 45–100 mm and height 60–140 mm, validated server-side; invalid values fall back to CR80.
 
 The chosen dimensions are validated against a fixed preset list and applied to both front and back. The print page exposes the selected size and preserves the existing two-sided preview, 10 mm punch-safe area, and QR placement.
 
