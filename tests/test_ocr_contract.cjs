@@ -43,7 +43,9 @@ vm.runInNewContext(
   serviceWorker.slice(swStart, swEnd) + ";globalThis.__isOcrAsset = isOcrAsset;",
   swContext
 );
-assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js")), false);
 assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js-core@5.0.0/tesseract-core.wasm.js")), true);
 assert.equal(swContext.__isOcrAsset(new URL("https://tessdata.projectnaptha.com/4.0.0/ara.traineddata.gz")), true);
 assert.equal(swContext.__isOcrAsset(new URL("https://example.com/ara.traineddata.gz")), false);
