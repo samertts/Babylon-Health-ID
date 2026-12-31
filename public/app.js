@@ -80,6 +80,8 @@ function initializePanelPages(panelSelector){
  const nav=panel.querySelector(".dashboard-nav");
  if(!nav)return;
  const links=[...nav.querySelectorAll("a[href^='#']")];
+ const navIcons={employeesSection:"♙",importSection:"⇧",directorySection:"▤",statsSection:"▥",usersSection:"♙",auditSection:"◷",hrAccountsSection:"♧",orgSection:"⌂",brandingSection:"✦",designsSection:"▧",requestsSection:"▣"};
+ for(const link of nav.querySelectorAll("a[href^='#']")){const id=link.getAttribute("href").slice(1),glyph=navIcons[id];if(glyph&&!link.querySelector(".nav-icon")){const icon=document.createElement("span");icon.className="nav-icon";icon.setAttribute("aria-hidden","true");icon.textContent=glyph;link.prepend(icon);}}
  const entries=links.map(link=>({link,target:panel.querySelector(link.getAttribute("href"))})).filter(item=>item.target);
  if(!entries.length)return;
  const navTools=document.createElement("div");
@@ -701,17 +703,33 @@ async function loadUnits(){try{
 $("#orgKind")?.addEventListener("change",refreshOrgParentOptions);
 $("#orgSearch")?.addEventListener("input",renderOrgRows);
 
-async function loadEmployees(){try{
- const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];
- const canWrite=window.canWriteEmployees===true,canRead=window.canReadEmployees!==false,canMove=canWrite&&window.canReadOrg===true;
- $("#employeeRows").innerHTML=window.employeeCache.map(x=>{
+function filteredEmployeeRows(){
+ const rows=window.employeeCache||[],query=($("#employeeSearch")?.value||"").trim().toLocaleLowerCase();
+ const status=$("#employeeStatusFilter")?.value||"all",unit=$("#employeeUnitFilter")?.value||"all";
+ return rows.filter(x=>{
+  const matchesText=[x.employee_number,x.full_name,x.job_title,x.org_unit].some(v=>String(v||"").toLocaleLowerCase().includes(query));
+  const matchesStatus=status==="all"||(status==="active"&&!!x.active)||(status==="inactive"&&!x.active);
+  return matchesText&&matchesStatus&&(unit==="all"||String(x.org_unit_id||"")===unit);
+ });
+}
+function renderEmployeeDirectory(){
+ const rows=filteredEmployeeRows(),all=window.employeeCache||[];
+ $("#employeeTotal").textContent=String(all.length);
+ $("#employeeActive").textContent=String(all.filter(x=>!!x.active).length);
+ $("#employeeInactive").textContent=String(all.filter(x=>!x.active).length);
+ $("#employeeVisible").textContent=String(rows.length);
+ $("#employeeRows").innerHTML=rows.length?rows.map(x=>{
   const actions=[];
-  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
-  if(canRead)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
-  return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(actions.join(" ")||"—")+"</td></tr>";
- }).join("");
+  if(window.canWriteEmployees===true)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");
+  if(window.canWriteEmployees===true&&window.canReadOrg===true)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
+  if(window.canReadEmployees!==false)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
+  const values=[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف",actions.join(" ")||"—"];
+  const labels=["الرقم الوظيفي","الاسم","العنوان الوظيفي","الوحدة","الحالة","الإجراء"];
+  return "<tr>"+values.map((v,i)=>"<td data-label='"+labels[i]+"'>"+(i===5?v:esc(v))+"</td>").join("")+"</tr>";
+ }).join(""):"<tr><td colspan='6'>لا توجد سجلات مطابقة للفلاتر الحالية.</td></tr>";
+ $("#employeeFilterStatus").textContent="يعرض "+rows.length+" من أصل "+all.length+" سجل.";
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{
-  const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);if(!e)return;
+  const e=all.find(x=>x.id===b.dataset.editEmp);if(!e)return;
   $("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;
   $("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empUnit").disabled=true;$("#empNational").value="";
   $("#empPhone").value=e.phone_number||"";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;
@@ -719,16 +737,46 @@ async function loadEmployees(){try{
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
   if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
-  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
+  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empToggle)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
   catch(e){msg(e.message);}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
-  const e=window.employeeCache.find(x=>x.id===b.dataset.empMove);if(!e)return;
+  const e=all.find(x=>x.id===b.dataset.empMove);if(!e)return;
   $("#moveEmployeeId").value=e.id;$("#moveEmployeeUnit").value=e.org_unit_id||"";$("#moveEmployeeReason").value="";
   $("#employeeMovePanel").hidden=false;$("#employeeHistoryPanel").hidden=true;
  });
  $("#employeeRows").querySelectorAll("[data-emp-history]").forEach(b=>b.onclick=()=>loadEmployeeHistory(b.dataset.empHistory));
+}
+async function loadEmployees(){try{
+ const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];
+ const unitFilter=$("#employeeUnitFilter"),previous=unitFilter.value;
+ const units=[...new Map(window.employeeCache.filter(x=>x.org_unit_id).map(x=>[x.org_unit_id,x.org_unit])).entries()];
+ unitFilter.innerHTML="<option value='all'>كل الوحدات</option>"+units.map(([id,name])=>"<option value='"+esc(id)+"'>"+esc(name||"وحدة غير مسماة")+"</option>").join("");
+ if(units.some(([id])=>id===previous))unitFilter.value=previous;
+ renderEmployeeDirectory();
  }catch(e){msg("تعذر تحميل سجل الموظفين: "+e.message);}}
+$("#employeeSearch")?.addEventListener("input",renderEmployeeDirectory);
+$("#employeeStatusFilter")?.addEventListener("change",renderEmployeeDirectory);
+$("#employeeUnitFilter")?.addEventListener("change",renderEmployeeDirectory);
+$("#clearEmployeeFilters")?.addEventListener("click",()=>{
+ $("#employeeSearch").value="";$("#employeeStatusFilter").value="all";$("#employeeUnitFilter").value="all";renderEmployeeDirectory();
+});
+$("#exportEmployeeCsv")?.addEventListener("click",()=>{
+ const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات لتصديرها.");return;}
+ const columns=[["employee_number","الرقم الوظيفي"],["full_name","الاسم الكامل"],["job_title","العنوان الوظيفي"],["org_unit","الوحدة"],["active","الحالة"]];
+ const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+ const csv="\\uFEFF"+[columns.map(x=>quote(x[1])).join(","),...rows.map(row=>columns.map(([key])=>quote(key==="active"?(row.active?"فعال":"موقوف"):row[key])).join(","))].join("\\r\\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),link=document.createElement("a");
+ link.href=url;link.download="Babylon-Employee-Directory.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ msg("تم تجهيز CSV للسجلات المطابقة للفلاتر. يحتوي الملف بيانات وظيفية فقط دون الرقم الوطني أو الهاتف.",true);
+});
+$("#printEmployeeDirectory")?.addEventListener("click",()=>{
+ const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات للطباعة.");return;}
+ const table="<table dir='rtl'><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>العنوان الوظيفي</th><th>الوحدة</th><th>الحالة</th></tr></thead><tbody>"+rows.map(x=>"<tr>"+[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف"].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+ const win=window.open("","_blank","noopener,noreferrer,width=1000,height=760");if(!win){msg("حظر المتصفح نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");return;}
+ win.document.write("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>سجل الموظفين</title><style>body{font:14px Tahoma,Arial;padding:24px;color:#172b42}h1{font-size:20px}p{color:#526579}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b8c5d2;padding:8px;text-align:right}th{background:#edf2f7}</style><h1>دائرة صحة بابل – سجل الموظفين</h1><p>عدد السجلات: "+rows.length+" · تاريخ الطباعة: "+new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Baghdad"})+"</p>"+table+"<script>window.onload=()=>window.print()<"+"/script></html>");
+ win.document.close();
+});
 async function loadEmployeeHistory(id){
  try{
   const d=await api("/api/hr/employees/"+encodeURIComponent(id)+"/history");
