@@ -52,6 +52,8 @@ class BadgeRevocationTests(unittest.TestCase):
         end = source.index("const replacementMatch=", start)
         route = source[start:end]
         self.assertIn('hasPermission(env,user,"badges.revoke")', route)
+        self.assertIn('hasPermission(env,user,"requests.read")', route)
+        self.assertIn('hasScopedPermission(env,user,"requests.read",current.org_unit_id)', route)
         self.assertIn('hasScopedPermission(env,user,"badges.revoke",current.org_unit_id)', route)
         self.assertIn("reason.length<5||reason.length>500", route)
         self.assertIn("UPDATE badge_requests SET revoked_at=CURRENT_TIMESTAMP,revoked_by=?,revocation_reason=?", route)
