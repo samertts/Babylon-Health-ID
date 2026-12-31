@@ -40,12 +40,12 @@ assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
   "employee directory must show server-calculated staff summary metrics");
 assert.match(app, /Babylon-Employee-Directory-Page-/,
   "employee directory must export filtered work data as CSV");
-assert.match(app, /text\[0\]==="\\\\t"\|\|text\[0\]==="\\\\r"/,
+assert.match(app, /text\[0\]==="\\t"\|\|text\[0\]==="\\r"/,
   "CSV export must neutralize tab and carriage-return formula prefixes");
 assert.match(app, /const csv="\\\\uFEFF"/,
-  "CSV export must include a real UTF-8 BOM escape");
+assert.match(app, /const csv="\\uFEFF"/,
 assert.match(app, /join\("\\\\r\\\\n"\)/,
-  "CSV export must use CRLF line endings");
+assert.match(app, /join\("\\r\\n"\)\)/,
 assert.match(app, /win\.opener=null/,
   "employee print window must sever its opener before writing staff data");
 assert.match(app, /printEmployeeDirectory/,
