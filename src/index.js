@@ -290,7 +290,8 @@ const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badg
 const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
-  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
+  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason","workplace_org_unit_id"],
+  verification_tokens:["purpose"],
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
@@ -1222,14 +1223,16 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
+    const reason=String(data.reason||"").trim();
+    if(!data.active&&(reason.length<3||reason.length>500))return json({error:"employee_deactivation_reason_required"},400);
     const current=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeStatus[1]).first();
     if(!current||!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
       ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],data.active?1:0)
+        "SELECT ?,?,?, 'employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],JSON.stringify(data.active?{}:{reason}),employeeStatus[1],data.active?1:0)
     ]);
     if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
@@ -1745,6 +1748,29 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
     return json({designs:rows.results});
+  }
+  const designArchive=path.match(/^\\/api\\/admin\\/designs\\/([0-9a-f-]+)\\/archive$/i);
+  if(designArchive&&method==="POST") {
+    if(!await hasPermission(env,user,"designs.write"))return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id FROM badge_designs WHERE id=?").bind(designArchive[1]).first();
+    if(!target)return json({error:"design_not_found"},404);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE badge_designs SET active=0 WHERE id=?").bind(target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'badge_design_archived','badge_design',?,?)").bind(crypto.randomUUID(),user.id,target.id,JSON.stringify({files_retained_for_historical_badges:true}))
+    ]);
+    return json({archived:true,files_retained:true});
+  }
+  const designActivate=path.match(/^\\/api\\/admin\\/designs\\/([0-9a-f-]+)\\/activate$/i);
+  if(designActivate&&method==="POST") {
+    if(!await hasPermission(env,user,"designs.write"))return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id,approved FROM badge_designs WHERE id=?").bind(designActivate[1]).first();
+    if(!target||!target.approved)return json({error:"approved_design_required"},409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE badge_designs SET active=0 WHERE active=1"),
+      env.DB.prepare("UPDATE badge_designs SET active=1 WHERE id=? AND approved=1").bind(target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'badge_design_activated','badge_design',?,'{}')").bind(crypto.randomUUID(),user.id,target.id)
+    ]);
+    return json({activated:true});
   }
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
   if(designApprove&&method==="POST") {
