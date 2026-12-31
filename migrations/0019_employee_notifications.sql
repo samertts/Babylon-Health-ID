@@ -36,6 +36,6 @@ SELECT
   CASE WHEN status='printed' THEN 'badge.ready_for_pickup:'||id
        WHEN status='approved' THEN 'badge.approved:'||id
        ELSE 'badge.rejected:'||id END,
-  COALESCE(reviewed_at,created_at,CURRENT_TIMESTAMP)
+  COALESCE(reviewed_at,submitted_at,CURRENT_TIMESTAMP)
 FROM badge_requests
 WHERE status IN ('approved','printed','rejected');
