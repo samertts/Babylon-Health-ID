@@ -531,8 +531,9 @@ $("#installApp").onclick=async()=>{
  try{
   await Reflect.apply(promptEvent.prompt,promptEvent,[]);
   const choice=await promptEvent.userChoice;
-  if(choice?.outcome==="accepted")button.hidden=true;
-  else button.hidden=false;
+  // The browser consumes this prompt event even when the visitor dismisses it.
+  button.hidden=true;
+  if(choice?.outcome!=="accepted")msg("لم يتم التثبيت. يمكنك المحاولة لاحقاً عند ظهور خيار التثبيت مجدداً أو استخدام قائمة المتصفح.");
  }catch(error){msg("تعذر فتح نافذة التثبيت: "+(error.message||"خطأ غير معروف"));}
 };
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
