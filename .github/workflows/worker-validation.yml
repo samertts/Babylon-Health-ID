@@ -26,6 +26,9 @@ jobs:
           node --check public/sw.js
           node tests/test_ocr_contract.cjs
           node tests/test_data_quality_runtime.cjs
+          python -m unittest tests/test_badge_design_upload_contract.py -v
+          node --check public/app.js
+          node --check src/index.js
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js

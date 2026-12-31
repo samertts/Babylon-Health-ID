@@ -49,12 +49,18 @@ function checkOrigin(req) {
   return !!origin && origin===new URL(req.url).origin;
 }
 async function validImage(file, allowed, maxBytes) {
-  if(!(file instanceof File) || file.size<1 || file.size>maxBytes || !allowed.includes(file.type)) return false;
-  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
-  const jpeg=bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
-  const png=bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47&&bytes[4]===0x0d&&bytes[5]===0x0a&&bytes[6]===0x1a&&bytes[7]===0x0a;
-  const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
-  return (file.type==="image/jpeg"&&jpeg)||(file.type==="image/png"&&png)||(file.type==="image/webp"&&webp);
+  if (!file || typeof file.size !== "number" || file.size < 1 || file.size > maxBytes || typeof file.slice !== "function") return false;
+  let bytes;
+  try { bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer()); } catch { return false; }
+  const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const png = bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+  const webp = bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4)) === "RIFF" && String.fromCharCode(...bytes.slice(8,12)) === "WEBP";
+  const signature = bytes.length >= 6 ? String.fromCharCode(...bytes.slice(0,6)) : "";
+  const gif = signature === "GIF87a" || signature === "GIF89a";
+  const avifBrand = bytes.length >= 12 ? String.fromCharCode(...bytes.slice(8,12)) : "";
+  const avif = bytes.length >= 12 && String.fromCharCode(...bytes.slice(4,8)) === "ftyp" && ["avif","avis"].includes(avifBrand);
+  const detected = jpeg ? "image/jpeg" : png ? "image/png" : webp ? "image/webp" : gif ? "image/gif" : avif ? "image/avif" : "";
+  return !!detected && allowed.includes(detected);
 }
 
 async function putPrivateFile(env,key,file) {
@@ -1640,10 +1646,15 @@ async function route(req,env) {
   if(path==="/api/admin/designs"&&method==="POST") {
     if(!await hasPermission(env,user,"designs.write")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const form=await boundedFormData(req,11*1024*1024);
+    const form=await boundedFormData(req,21*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
-    if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
+    if (name.length < 2 || name.length > 120) return json({ error: "design_name_must_be_2_to_120_characters" }, 400);
+    const allowedDesignTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+    const maxDesignImageBytes = 10 * 1024 * 1024;
+    if (!await validImage(front, allowedDesignTypes, maxDesignImageBytes) || !await validImage(back, allowedDesignTypes, maxDesignImageBytes)) {
+      return json({ error: "design_front_and_back_must_be_valid_image_under_10mb_png_jpeg_webp_gif_avif" }, 400);
+    }
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
     await putPrivateFile(env,frontKey,front);
     try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }

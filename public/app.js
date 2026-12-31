@@ -1109,7 +1109,42 @@ async function loadOrgImports(){
 }
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
-$("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
+const DESIGN_IMAGE_TYPES=new Set(["image/jpeg","image/png","image/webp","image/gif","image/avif"]);
+const DESIGN_IMAGE_MAX_BYTES=10*1024*1024;
+const designObjectUrls={front:null,back:null};
+function designFileError(file){if(!file)return "اختر ملف الصورة أولاً.";if(!DESIGN_IMAGE_TYPES.has(file.type))return "صيغة الملف غير مدعومة. المقبول: PNG وJPEG وWebP وGIF وAVIF.";if(file.size<1||file.size>DESIGN_IMAGE_MAX_BYTES)return "حجم كل وجه يجب ألا يتجاوز 10 ميغابايت.";return "";}
+function setDesignFile(side,file){
+ const suffix=side==="front"?"Front":"Back",input=$("#design"+suffix),info=$("#design"+suffix+"Info"),preview=$("#design"+suffix+"Preview"),status=$("#designUploadStatus"),error=designFileError(file);
+ if(error){input.value="";preview.hidden=true;if(designObjectUrls[side])URL.revokeObjectURL(designObjectUrls[side]);designObjectUrls[side]=null;info.textContent="لم يتم اختيار ملف";status.textContent=error;status.setAttribute("role","alert");return false;}
+ const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;
+ if(designObjectUrls[side])URL.revokeObjectURL(designObjectUrls[side]);
+ designObjectUrls[side]=URL.createObjectURL(file);preview.src=designObjectUrls[side];preview.hidden=false;info.textContent=file.name+" — "+(file.size/1024/1024).toFixed(2)+" MB";status.textContent="تم اختيار "+(side==="front"?"الوجه الأمامي":"الوجه الخلفي")+" بنجاح.";status.removeAttribute("role");return true;
+}
+function setupDesignDropzone(side){
+ const suffix=side==="front"?"Front":"Back",input=$("#design"+suffix),zone=$("#design"+suffix+"Drop");if(!input||!zone)return;
+ zone.addEventListener("click",()=>input.click());
+ zone.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();input.click();}});
+ input.addEventListener("change",()=>{if(input.files?.[0])setDesignFile(side,input.files[0]);});
+ ["dragenter","dragover"].forEach(name=>zone.addEventListener(name,event=>{event.preventDefault();event.stopPropagation();zone.classList.add("is-dragover");if(event.dataTransfer)event.dataTransfer.dropEffect="copy";}));
+ ["dragleave","dragend"].forEach(name=>zone.addEventListener(name,event=>{event.preventDefault();event.stopPropagation();zone.classList.remove("is-dragover");}));
+ zone.addEventListener("drop",event=>{event.preventDefault();event.stopPropagation();zone.classList.remove("is-dragover");const files=Array.from(event.dataTransfer?.files||[]);if(files.length!==1){$("#designUploadStatus").textContent="أفلت صورة واحدة فقط في مساحة كل وجه.";return;}setDesignFile(side,files[0]);});
+}
+setupDesignDropzone("front");setupDesignDropzone("back");
+$("#uploadDesign").onclick=async()=>{
+ const btn=$("#uploadDesign"),status=$("#designUploadStatus");
+ try{
+  const front=$("#designFront").files[0],back=$("#designBack").files[0],name=$("#designName").value.trim();
+  if(name.length<2||name.length>120)throw Error("اسم التصميم يجب أن يكون بين حرفين و120 حرفاً.");
+  for(const file of [front,back]){const error=designFileError(file);if(error)throw Error(error);}
+  btn.disabled=true;btn.textContent="جارٍ رفع التصميم…";status.textContent="جارٍ التحقق من الوجهين ورفعهما.";
+  const data=new FormData();data.append("name",name);data.append("front",front,front.name);data.append("back",back,back.name);
+  await api("/api/admin/designs",{method:"POST",body:data});
+  msg("تم رفع التصميم بانتظار اعتماده.",true);status.textContent="اكتمل الرفع بنجاح. التصميم بانتظار الاعتماد.";$("#designName").value="";
+  for(const side of ["front","back"]){const suffix=side==="front"?"Front":"Back",input=$("#design"+suffix),preview=$("#design"+suffix+"Preview"),info=$("#design"+suffix+"Info");input.value="";preview.hidden=true;preview.removeAttribute("src");info.textContent="لم يتم اختيار ملف";if(designObjectUrls[side])URL.revokeObjectURL(designObjectUrls[side]);designObjectUrls[side]=null;}
+  loadDesigns();
+ }catch(error){const message=error.message==="design_front_and_back_must_be_valid_image_under_10mb_png_jpeg_webp_gif_avif"?"تعذر قبول أحد الوجهين. تحقق من سلامة الصورة وصيغتها وألا يتجاوز حجمها 10 MB.":error.message;status.textContent=message;status.setAttribute("role","alert");msg(message);}
+ finally{btn.disabled=false;btn.textContent="رفع التصميم للمراجعة";}
+};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
