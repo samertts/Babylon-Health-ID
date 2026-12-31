@@ -25,4 +25,32 @@ assert.match(html, /\.dashboard-nav-search:focus|\.dashboard-nav-search\{/,
 assert.match(html, /@media\(max-width:640px\)\{\.dashboard-nav-tools\{grid-template-columns:1fr\}/,
   "navigation tools must stack on small screens");
 
+
+assert.match(app, /navIcons=\{/,
+  "admin and HR sections must receive consistent semantic navigation icons");
+assert.match(app, /function filteredEmployeeRows\(/,
+  "employee directory filters must run against the loaded employee dataset");
+assert.match(app, /employeeStatusFilter/,
+  "employee directory must filter active and inactive employees");
+assert.match(app, /employeeUnitFilter/,
+  "employee directory must filter by organizational unit");
+assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
+  "employee directory must show staff summary metrics");
+assert.match(app, /Babylon-Employee-Directory\.csv/,
+  "employee directory must export filtered work data as CSV");
+assert.match(app, /printEmployeeDirectory/,
+  "employee directory must support printing filtered results");
+assert.match(app, /without the national ID|دون الرقم الوطني/,
+  "employee export must explicitly exclude national ID and phone data");
+assert.match(html, /id="employeeStatusFilter"/,
+  "employee status filter must be present in the interface");
+assert.match(html, /id="employeeUnitFilter"/,
+  "employee organizational filter must be present in the interface");
+assert.match(html, /id="exportEmployeeCsv"/,
+  "CSV export control must be present in the interface");
+assert.match(html, /id="printEmployeeDirectory"/,
+  "print control must be present in the interface");
+assert.match(html, /\.employee-metrics\{grid-template-columns:repeat\(2/,
+  "employee summary metrics must adapt to narrow screens");
+
 console.log("PWA resilience and admin navigation contract tests passed.");
