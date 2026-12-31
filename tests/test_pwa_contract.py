@@ -43,6 +43,21 @@ class PwaPrivacyContractTests(unittest.TestCase):
         self.assertIn('<canvas id="portraitPreview"', html)
         self.assertIn('accept="image/jpeg,image/png,image/webp"', html)
 
+    def test_public_identity_is_limited_to_hashemiyah_sector(self):
+        for path in (
+            "public/index.html", "public/app.js", "public/sw.js",
+            "public/push.js", "public/offline.html", "public/manifest.webmanifest",
+            "src/index.js",
+        ):
+            content = Path(path).read_text(encoding="utf-8")
+            self.assertNotIn("وزارة الصحة", content, path)
+            self.assertNotIn("دائرة صحة بابل", content, path)
+            self.assertNotIn("منصة الهويات الوظيفية", content, path)
+        self.assertIn(
+            "قطاع الهاشمية للرعاية الصحية الأولية",
+            Path("public/index.html").read_text(encoding="utf-8"),
+        )
+
     def test_api_ids_are_escaped_before_html_insertion(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
         for attribute in (
