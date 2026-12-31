@@ -1189,6 +1189,24 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  const employeeDelete=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)$/i);
+  if(employeeDelete&&method==="DELETE") {
+    if(user.role!=="system_admin")return json({error:"system_admin_required_for_permanent_employee_delete"},403);
+    const target=await env.DB.prepare("SELECT id,active FROM employees WHERE id=?").bind(employeeDelete[1]).first();
+    if(!target)return json({error:"employee_not_found"},404);
+    if(target.active)return json({error:"employee_must_be_inactive_before_delete"},409);
+    const badge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? LIMIT 1").bind(target.id).first();
+    if(badge)return json({error:"employee_has_badge_history_archive_instead"},409);
+    const history=await env.DB.prepare("SELECT id FROM employee_unit_history WHERE employee_id=? LIMIT 1").bind(target.id).first();
+    if(history)return json({error:"employee_has_unit_history_archive_instead"},409);
+    const results=await env.DB.batch([
+      env.DB.prepare("DELETE FROM badge_push_subscriptions WHERE employee_id=?").bind(target.id),
+      env.DB.prepare("DELETE FROM employees WHERE id=? AND active=0 AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE employee_id=?) AND NOT EXISTS (SELECT 1 FROM employee_unit_history WHERE employee_id=?)").bind(target.id,target.id,target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_permanently_deleted','employee',?,? WHERE NOT EXISTS (SELECT 1 FROM employees WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,JSON.stringify({permanent:true,reason:"unreferenced_inactive_record"}),target.id)
+    ]);
+    if(!results[1]?.meta?.changes)return json({error:"employee_delete_conflict"},409);
+    return json({deleted:true});
+  }
   const employeeEdit=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)$/i);
   if(employeeEdit&&method==="PUT") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
@@ -1747,7 +1765,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/designs"&&method==="GET") {
     if(!await hasPermission(env,user,"designs.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,name,approved,active,created_at FROM badge_designs ORDER BY created_at DESC").all();
+    const rows=await env.DB.prepare("SELECT d.id,d.name,d.approved,d.active,d.created_at,(SELECT COUNT(*) FROM badge_requests r WHERE r.design_id=d.id) AS used_count FROM badge_designs d ORDER BY d.created_at DESC").all();
     return json({designs:rows.results});
   }
   const designArchive=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/archive$/i);
@@ -1772,6 +1790,23 @@ async function route(req,env) {
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,'badge_design_activated','badge_design',?,'{}')").bind(crypto.randomUUID(),user.id,target.id)
     ]);
     return json({activated:true});
+  }
+  const designDelete=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/delete$/i);
+  if(designDelete&&method==="POST") {
+    if(!await hasPermission(env,user,"designs.write"))return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id,front_key,back_key,active FROM badge_designs WHERE id=?").bind(designDelete[1]).first();
+    if(!target)return json({error:"design_not_found"},404);
+    if(target.active)return json({error:"design_must_be_archived_before_delete"},409);
+    const used=await env.DB.prepare("SELECT id FROM badge_requests WHERE design_id=? LIMIT 1").bind(target.id).first();
+    if(used)return json({error:"design_has_historical_badge_references_archive_only"},409);
+    const result=await env.DB.batch([
+      env.DB.prepare("DELETE FROM badge_designs WHERE id=? AND active=0 AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE design_id=?)").bind(target.id,target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'badge_design_permanently_deleted','badge_design',?,'{}' WHERE NOT EXISTS (SELECT 1 FROM badge_designs WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,target.id)
+    ]);
+    if(!result[0]?.meta?.changes)return json({error:"design_delete_conflict"},409);
+    await deletePrivateFile(env,target.front_key);
+    await deletePrivateFile(env,target.back_key);
+    return json({deleted:true});
   }
   const designApprove=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/approve$/i);
   if(designApprove&&method==="POST") {
