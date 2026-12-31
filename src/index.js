@@ -444,7 +444,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history","auth_mfa_challenges","user_mfa_recovery_codes","employee_notifications"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history","auth_mfa_challenges","user_mfa_recovery_codes","employee_notifications","employee_identity_change_requests","employee_registry_reviews","user_permissions","user_permission_scopes","roles","role_permissions","user_role_assignments"];
 const REQUIRED_DATABASE_COLUMNS={
   users:["mfa_secret_ciphertext","mfa_secret_iv","mfa_enabled"],
   employees:["phone_number","source_type","source_import_id","source_row_number"],
@@ -454,9 +454,16 @@ const REQUIRED_DATABASE_COLUMNS={
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"],
-  employee_notifications:["id","employee_id","event_type","title","body","related_request_id","dedupe_key","created_at","read_at"]
+  employee_notifications:["id","employee_id","event_type","title","body","related_request_id","dedupe_key","created_at","read_at"],
+  employee_identity_change_requests:["id","employee_id","org_unit_id","requested_by","current_employee_number","current_national_id_hash","proposed_employee_number","proposed_national_id_hash","reason","verification_method","evidence_reference","status","reviewed_by","review_reason","reviewed_at","created_at","updated_at"],
+  employee_registry_reviews:["id","employee_id","issue_code","severity","details_json","status","reviewed_by","reviewed_at","created_at"],
+  user_permissions:["user_id","permission_key","granted_by"],
+  user_permission_scopes:["id","user_id","permission_key","org_unit_id","granted_by","created_at"],
+  roles:["id","code","name","description","system_managed","active"],
+  role_permissions:["role_id","permission_key","granted_by"],
+  user_role_assignments:["user_id","role_id","assigned_by","assigned_at"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread","idx_employee_identity_change_status_created","idx_employee_identity_change_employee_status","idx_user_role_assignments_role","idx_employee_registry_reviews_status","idx_user_permission_scopes_user_permission","idx_user_permission_scopes_org_unit"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -467,6 +474,11 @@ async function databaseReadiness(env) {
     const tables=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+placeholders+")").bind(...REQUIRED_DATABASE_TABLES).all();
     const names=new Set((tables.results||[]).map(row=>row.name));
     if(!REQUIRED_DATABASE_TABLES.every(name=>names.has(name))) return {database,schemaReady:false};
+
+    // Dynamic RBAC scopes must not retain the legacy composite foreign key to
+    // user_permissions; role grants are stored in role_permissions instead.
+    const scopeForeignKeys=await env.DB.prepare("PRAGMA foreign_key_list(user_permission_scopes)").all();
+    if((scopeForeignKeys.results||[]).some(row=>row.table==="user_permissions")) return {database,schemaReady:false};
 
     for(const [table,requiredColumns] of Object.entries(REQUIRED_DATABASE_COLUMNS)) {
       const info=await env.DB.prepare("PRAGMA table_info("+table+")").all();
