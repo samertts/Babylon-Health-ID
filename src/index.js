@@ -864,7 +864,7 @@ async function route(req,env) {
       const existingNumbers=new Set(),existingNational=new Set(),existingNames=new Set();
       const existingNumberOwners=new Map(),existingNationalOwners=new Map();
       const groups=[
-        ["lower(employee_number)",employeeInputs.map(x=>x.noKey).filter(Boolean)],
+        ["lower(replace(replace(replace(replace(trim(employee_number),' ',''),char(9),''),char(10),''),char(13),''))",employeeInputs.map(x=>x.noKey).filter(Boolean)],
         ["national_id_hash",employeeInputs.map(x=>x.nationalHash).filter(Boolean)],
         ["normalized_name",employeeInputs.map(x=>x.nameKey).filter(Boolean)]
       ].filter(x=>x[1].length);
