@@ -14,14 +14,23 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn('user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key)', self.worker)
         self.assertIn('hr_permission_outside_allowed_set', self.worker)
 
-    def test_scope_grants_are_admin_only_and_limited_to_supported_permissions(self):
+    def test_scope_grants_are_admin_only_and_limited_to_catalogued_permissions(self):
         start = self.worker.index('const userScopes=path.match')
         end = self.worker.index('const userUpdate=path.match', start)
         route = self.worker[start:end]
         self.assertIn('user.role!=="system_admin"', route)
-        self.assertIn('["employees.read","employees.write","org.read"].includes(key)', route)
+        self.assertIn('key==="users.manage"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key)||!unitId', route)
+        self.assertIn('hasPermission(env,target,key)', route)
+        self.assertIn('scope_requires_existing_permission_and_active_unit', route)
         self.assertIn('user_permission_scopes', route)
         self.assertIn('user_scopes_replaced', route)
+
+    def test_dynamic_role_grants_never_delegate_platform_administration(self):
+        start = self.worker.index('async function hasPermission')
+        end = self.worker.index('async function requirePermission', start)
+        policy = self.worker[start:end]
+        self.assertLess(policy.index('if(key==="users.manage")return false;'), policy.index('const roleGrant='))
+        self.assertIn('role_permissions', policy)
 
     def test_employee_operations_are_scoped_server_side(self):
         for marker in (
