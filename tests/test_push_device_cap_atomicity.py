@@ -70,6 +70,9 @@ class AtomicPushDeviceCapTests(unittest.TestCase):
         )
 
     def test_inactive_or_expired_verification_cannot_register(self):
+        self.db.execute("UPDATE employees SET active=0 WHERE id='employee-1'")
+        self.assertEqual(self.register("token-inactive"), 0)
+        self.db.execute("UPDATE employees SET active=1 WHERE id='employee-1'")
         self.db.execute(
             "UPDATE verification_tokens SET expires_at=999 WHERE token_hash='verification-1'"
         )
