@@ -502,19 +502,27 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"employee_verify",60)) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const name=normalizeName(data.full_name), national=normalizeNationalId(data.national_id);
-    if(name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
+    const purpose=String(data.purpose||"badge_request"),phone=normalizePhone(data.phone_number);
+    if(!["badge_request","portrait_update"].includes(purpose)||name.length<5||national.length<8||national.length>20) return json({error:"invalid_identity_fields"},400);
+    if(purpose==="portrait_update"&&!validPhone(phone)) return json({error:"valid_phone_required_for_portrait_update"},400);
     if(!await rateLimitIdentityFailure(env,national,name)) return json({error:"too_many_attempts"},429);
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
-    const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
+    const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id,phone_number FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
+    if(purpose==="portrait_update") {
+      if(normalizePhone(employee.phone_number)!==phone) return json({error:"phone_does_not_match_employee_record"},403);
+      const activeBadge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id).first();
+      if(!activeBadge) return json({error:"active_badge_required_for_portrait_update"},409);
+    }
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     const verifyFailureKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at) VALUES(?,?,?)").bind(tokenHash,employee.id,expires),
+      env.DB.prepare("INSERT INTO verification_tokens(token_hash,employee_id,expires_at,purpose) VALUES(?,?,?,?)").bind(tokenHash,employee.id,expires,purpose),
       env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(verifyFailureKey),
       env.DB.prepare("DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL").bind(Math.floor(Date.now()/1000))
     ]);
-    return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
+    const orgUnits=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
+    return json({verified:true,purpose,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title,org_unit_id:employee.org_unit_id},org_units:purpose==="badge_request"?(orgUnits.results||[]):[]});
   }
 
 
@@ -559,7 +567,10 @@ async function route(req,env) {
     const form=await boundedFormData(req,6*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const token=String(form.get("verification_token")||""), photo=form.get("portrait"), phone=normalizePhone(form.get("phone_number"));
-    if(!token||!(photo instanceof File)||!validPhone(phone)) return json({error:"verification_portrait_and_valid_phone_required"},400);
+    const workplaceOrgUnitId=String(form.get("workplace_org_unit_id")||"");
+    if(!token||!(photo instanceof File)||!validPhone(phone)||!workplaceOrgUnitId) return json({error:"verification_portrait_phone_and_workplace_required"},400);
+    const workplace=await env.DB.prepare("SELECT id FROM org_units WHERE id=? AND active=1").bind(workplaceOrgUnitId).first();
+    if(!workplace) return json({error:"active_workplace_required"},400);
     if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
     if(!activeDesign) return json({error:"approved_design_required"},409);
@@ -567,8 +578,8 @@ async function route(req,env) {
     if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
     const officialLogoObject=await env.BABYLON_HEALTH_FILES.get(officialLogoSetting.value);
     if(!officialLogoObject) return json({error:"official_logo_file_missing"},409);
-    const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
-    if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at,purpose FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
+    if(!v||v.purpose!=="badge_request"||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
     await putPrivateFile(env,key,photo);
     const requestId=crypto.randomUUID();
@@ -578,13 +589,13 @@ async function route(req,env) {
       // A failed/expired token or inactive employee must not leave a partial phone update.
       const results=await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) " +
-          "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' " +
+          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,workplace_org_unit_id) " +
+          "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending',? " +
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=date('now'))"
-        ).bind(requestId,key,tokenHash,now),
+        ).bind(requestId,key,workplaceOrgUnitId,tokenHash,now),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
@@ -1217,7 +1228,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY r.submitted_at DESC LIMIT 500").bind(user.id,user.role).all();
+    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,COALESCE(wo.name,o.name) AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN org_units wo ON wo.id=r.workplace_org_unit_id WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY r.submitted_at DESC LIMIT 500").bind(user.id,user.role).all();
     return json({requests:rows.results});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
@@ -1405,7 +1416,7 @@ async function route(req,env) {
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,COALESCE(r.workplace_org_unit_id,e.org_unit_id) AS workplace_org_unit_id,COALESCE(wo.name,o.name) AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN org_units wo ON wo.id=r.workplace_org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!await hasScopedPermission(env,user,"requests.print",row.org_unit_id)) return json({error:"approved_request_required"},404);
     if(!row.design_id) return json({error:"approved_design_required"},409);
@@ -1419,7 +1430,7 @@ async function route(req,env) {
     const todayIraq=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
     if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
-    const unitRows=row.org_unit_id?await env.DB.prepare("WITH RECURSIVE path(id,parent_id,kind,name,depth) AS (SELECT id,parent_id,kind,name,0 FROM org_units WHERE id=? UNION ALL SELECT o.id,o.parent_id,o.kind,o.name,p.depth+1 FROM org_units o JOIN path p ON o.id=p.parent_id WHERE p.depth<8) SELECT kind,name,depth FROM path ORDER BY depth DESC").bind(row.org_unit_id).all():{results:[]};
+    const unitRows=row.workplace_org_unit_id?await env.DB.prepare("WITH RECURSIVE path(id,parent_id,kind,name,depth) AS (SELECT id,parent_id,kind,name,0 FROM org_units WHERE id=? UNION ALL SELECT o.id,o.parent_id,o.kind,o.name,p.depth+1 FROM org_units o JOIN path p ON o.id=p.parent_id WHERE p.depth<8) SELECT kind,name,depth FROM path ORDER BY depth DESC").bind(row.workplace_org_unit_id).all():{results:[]};
     const unitLabels={sector:"القطاع",division:"الشعبة",center:"المركز الصحي",unit:"الوحدة"};
     const workplaceText=(unitRows.results||[]).filter(item=>item.kind!=="sector").map(item=>(unitLabels[item.kind]||"الوحدة")+": "+item.name).join(" / ")||"غير محدد";
     const validUntil=String(row.valid_until||"2027-12-31").slice(0,10).split("-").reverse().join("/");
