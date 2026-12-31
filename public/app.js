@@ -82,6 +82,27 @@ function initializePanelPages(panelSelector){
  const links=[...nav.querySelectorAll("a[href^='#']")];
  const entries=links.map(link=>({link,target:panel.querySelector(link.getAttribute("href"))})).filter(item=>item.target);
  if(!entries.length)return;
+ const navTools=document.createElement("div");
+ navTools.className="dashboard-nav-tools";
+ const search=document.createElement("input");
+ search.type="search";
+ search.className="dashboard-nav-search";
+ search.placeholder="ابحث في أقسام لوحة التحكم";
+ search.setAttribute("aria-label","البحث عن قسم في لوحة التحكم");
+ search.autocomplete="off";
+ const breadcrumb=document.createElement("nav");
+ breadcrumb.className="dashboard-breadcrumb";
+ breadcrumb.setAttribute("aria-label","الموقع الحالي في لوحة التحكم");
+ const breadcrumbText=document.createElement("span");
+ breadcrumbText.textContent="لوحة التحكم";
+ const breadcrumbCurrent=document.createElement("strong");
+ breadcrumb.append(breadcrumbText,document.createTextNode(" / "),breadcrumbCurrent);
+ const searchStatus=document.createElement("p");
+ searchStatus.className="dashboard-nav-search-status";
+ searchStatus.setAttribute("role","status");
+ searchStatus.setAttribute("aria-live","polite");
+ nav.parentNode.insertBefore(navTools,nav);
+ navTools.append(search,breadcrumb,searchStatus);
  const pages=[];
  for(let i=0;i<entries.length;i++){
   const heading=entries[i].target,nextTarget=entries[i+1]?.target||null;
@@ -100,6 +121,7 @@ function initializePanelPages(panelSelector){
  const activate=(id,shouldFocus=false)=>{
   const selected=pages.find(page=>page.dataset.pageId===id)||pages[0];
   pages.forEach(page=>{page.hidden=page!==selected;});
+  breadcrumbCurrent.textContent=selected.querySelector("h2,h3,h4")?.textContent?.trim()||selected.dataset.pageId;
   entries.forEach(({link,target})=>{
    const active=target===selected.firstElementChild;
    link.classList.toggle("active",active);
@@ -114,8 +136,26 @@ function initializePanelPages(panelSelector){
   selected.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   loadAdminPageData(panelSelector,selected.dataset.pageId);
  };
+ const filterLinks=()=>{
+  const query=search.value.trim().toLocaleLowerCase();
+  let visible=0;
+  entries.forEach(({link})=>{
+   const match=!query||link.textContent.toLocaleLowerCase().includes(query);
+   link.hidden=!match;
+   if(match)visible++;
+  });
+  searchStatus.textContent=query?(visible?("الأقسام المطابقة: "+visible):"لا توجد أقسام مطابقة."):"";
+ };
+ search.addEventListener("input",filterLinks);
+ search.addEventListener("keydown",event=>{
+  if(event.key!=="Enter")return;
+  const first=entries.find(({link})=>!link.hidden);
+  if(first){event.preventDefault();first.link.click();}
+ });
  links.forEach(link=>link.addEventListener("click",event=>{
   event.preventDefault();
+  search.value="";
+  filterLinks();
   const id=link.getAttribute("href").slice(1);
   history.pushState(null,"","#"+id);
   activate(id,true);
