@@ -858,7 +858,7 @@ async function route(req,env) {
   if(path==="/api/hr/employees"&&method==="POST") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
-    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
+    const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number), reason=String(data.reason||"").trim();
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20||!validPhone(phone)) return json({error:"invalid_employee_fields_or_phone"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
@@ -1430,8 +1430,19 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.read"))return json({error:"forbidden"},403);
     const employee=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
     if(!employee||!await hasScopedPermission(env,user,"employees.read",employee.org_unit_id))return json({error:"employee_not_found"},404);
-    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='employees.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? AND (?='system_admin' OR h.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY h.valid_from DESC").bind(user.id,employeeHistory[1],user.role).all();
-    return json({history:rows.results});
+    const [moves,audits]=await Promise.all([
+      env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='employees.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? AND (?='system_admin' OR h.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY h.valid_from DESC LIMIT 200").bind(user.id,employeeHistory[1],user.role).all(),
+      env.DB.prepare("SELECT a.id,a.action,a.entity_type,a.details_json,a.created_at,u.display_name AS changed_by FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id WHERE (a.entity_type='employee' AND a.entity_id=?) OR (a.entity_type='badge_request' AND a.entity_id IN (SELECT id FROM badge_requests WHERE employee_id=?)) ORDER BY a.created_at DESC LIMIT 200").bind(employeeHistory[1],employeeHistory[1]).all()
+    ]);
+    const actionLabels={employee_created:"إضافة الموظف",employee_updated:"تعديل بيانات الموظف",employee_deactivated:"إيقاف الخدمة",employee_reactivated:"إعادة تفعيل الخدمة",employee_unit_moved:"نقل تنظيمي",badge_request_submitted:"تقديم طلب باج",badge_request_approved:"اعتماد الباج",badge_request_rejected:"رفض طلب الباج",badge_condition_active:"إعادة تفعيل الباج",badge_condition_damaged:"تسجيل باج تالف",badge_condition_lost:"تسجيل باج مفقود",badge_replacement_requested:"طلب استبدال الباج",badge_printed:"طباعة الباج"};
+    const history=(moves.results||[]).map(row=>({id:row.id,event_type:"تعيين/نقل الوحدة",occurred_at:row.valid_from,details:row.org_unit||"غير مرتبط",reason:row.reason||"",changed_by:row.changed_by||"—"}));
+    for(const row of audits.results||[]){
+      if(["employee_created","employee_unit_moved"].includes(row.action))continue;
+      let details={};try{details=JSON.parse(row.details_json||"{}");}catch{}
+      history.push({id:row.id,event_type:actionLabels[row.action]||row.action,occurred_at:row.created_at,details:details.employee_number||details.from_org_unit_id||details.to_org_unit_id||"—",reason:details.reason||details.note||"",changed_by:row.changed_by||"—"});
+    }
+    history.sort((a,b)=>String(b.occurred_at||"").localeCompare(String(a.occurred_at||"")));
+    return json({history:history.slice(0,300),source:"employee_unit_history+audit_logs"});
   }
 
   if(path==="/api/hr/employees/bulk"&&method==="POST") {
@@ -1474,7 +1485,7 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
     const fullName=String(data.full_name||"").trim(), employeeNo=String(data.employee_number||"").trim(), national=normalizeNationalId(data.national_id), phone=normalizePhone(data.phone_number);
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
-    if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields_or_phone"},400);
+    if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))||reason.length<3||reason.length>500) return json({error:"invalid_employee_fields_phone_or_change_reason"},400);
     try {
       const current=await env.DB.prepare("SELECT id,org_unit_id,employee_number,national_id_hash FROM employees WHERE id=?").bind(employeeEdit[1]).first();
       if(!current)return json({error:"employee_not_found"},404);
@@ -1485,7 +1496,7 @@ async function route(req,env) {
       // verified, reasoned request and explicit system-administrator approval.
       if(employeeNo!==current.employee_number||(nationalHash&&nationalHash!==current.national_id_hash))
         return json({error:"identity_change_requires_verified_approval"},409);
-      const details=JSON.stringify({employee_number:employeeNo});
+      const details=JSON.stringify({employee_number:employeeNo,reason});
       const results=await env.DB.batch([
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
           .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1]),
@@ -1506,18 +1517,20 @@ async function route(req,env) {
   if(employeeStatus&&method==="POST") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
-    if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const current=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+    const reason=String(data?.reason||"").trim();
+    if(typeof data?.active!=="boolean"||reason.length<3||reason.length>500) return json({error:"active_state_and_reason_required"},400);
+    const current=await env.DB.prepare("SELECT org_unit_id,active FROM employees WHERE id=?").bind(employeeStatus[1]).first();
     if(!current||!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
+    if(Number(current.active)===(data.active?1:0))return json({error:"employee_already_in_requested_state"},409);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND active=?").bind(data.active?1:0,employeeStatus[1],data.active?0:1),
       ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],data.active?1:0)
+        "SELECT ?,?,?, 'employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
+        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],JSON.stringify({reason}),employeeStatus[1],data.active?1:0)
     ]);
-    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
-    return json({updated:true,active:data.active});
+    if(!results[0]?.meta?.changes) return json({error:"employee_state_changed_concurrently"},409);
+    return json({updated:true,active:data.active,audit_recorded:true});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
