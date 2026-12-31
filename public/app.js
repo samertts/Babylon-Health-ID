@@ -1082,7 +1082,7 @@ async function loadRequests(){try{
   if(x.status==="pending") {
    actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
   } else if(issued) {
-   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"إعادة طباعة":"طباعة الباج")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
+   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
    if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
    if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
   }
