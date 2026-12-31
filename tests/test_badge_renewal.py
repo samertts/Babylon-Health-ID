@@ -35,7 +35,7 @@ class BadgeRenewalTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn("previous.valid_until<? ORDER BY previous.submitted_at DESC LIMIT 1", source)
         self.assertIn("previous.badge_condition='active' AND previous.revoked_at IS NULL", source)
-        self.assertIn("issued.badge_condition IN ('damaged','lost')", source)
+        self.assertIn("issued.badge_condition IN ('damaged','lost') AND issued.valid_until>=?", source)
 
     def test_renewal_uses_new_issue_year_and_one_year_validity(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
