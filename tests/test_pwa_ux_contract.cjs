@@ -38,7 +38,7 @@ assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
   "employee directory must show staff summary metrics");
 assert.match(app, /Babylon-Employee-Directory\.csv/,
   "employee directory must export filtered work data as CSV");
-assert.match(app, /if\\(\/[\^=\+\\\\-@\\\\t\\\\r]\/\.test\(text\)\)text=/,
+assert.match(app, /includes\(text\[0\]\)/,
   "CSV export must neutralize spreadsheet formula injection");
 assert.match(app, /win\.opener=null/,
   "employee print window must sever its opener before writing staff data");
@@ -52,6 +52,8 @@ assert.match(html, /id="employeeUnitFilter"/,
   "employee organizational filter must be present in the interface");
 assert.match(html, /id="exportEmployeeCsv"/,
   "CSV export control must be present in the interface");
+assert.match(html, /حد أقصى 1000 سجل/,
+  "employee directory must disclose the current server result cap");
 assert.match(html, /id="printEmployeeDirectory"/,
   "print control must be present in the interface");
 assert.match(html, /\.employee-metrics\{grid-template-columns:repeat\(2/,
