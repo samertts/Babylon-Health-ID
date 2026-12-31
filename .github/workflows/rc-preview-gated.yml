@@ -33,6 +33,7 @@ jobs:
           node --input-type=module --check < public/push.js
           node --check public/sw.js
           node tests/test_ocr_contract.cjs
+          node tests/test_baghdad_date_runtime.cjs
           node tests/test_data_quality_runtime.cjs
       - name: Validate required routes and UI contracts
         run: |
