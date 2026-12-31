@@ -23,7 +23,7 @@ function isOcrAsset(url) {
   if (url.hostname === "tessdata.projectnaptha.com") {
     return /(?:ara|eng)\.traineddata(?:\.gz)?$/i.test(url.pathname);
   }
-  return /\/npm\/tesseract(?:\.js-core)?@5(?:\.|\/)/i.test(url.pathname) || /\/tesseract\.js@5\//i.test(url.pathname);
+  return /\\/npm\\/tesseract\\.js@5\\.1\\.1\\//i.test(url.pathname) || /\\/npm\\/tesseract\\.js-core@5\\.0\\.0\\//i.test(url.pathname) || /\\/tesseract\\.js@5\\.1\\.1\\//i.test(url.pathname);
 }
 const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
 
