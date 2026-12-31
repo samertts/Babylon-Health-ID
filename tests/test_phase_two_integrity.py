@@ -297,6 +297,26 @@ class PrivateFileAccessContractTests(unittest.TestCase):
 
 
 class FcmTokenKeyRotationTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        for migration in sorted(MIGRATIONS.glob("*.sql")):
+            self.db.executescript(migration.read_text(encoding="utf-8"))
+        self.db.execute(
+            "INSERT INTO users(id,username,display_name,password_hash,password_salt,role) "
+            "VALUES('admin','admin','Admin','hash','salt','system_admin')"
+        )
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) VALUES('sector',NULL,'sector','Sector A')"
+        )
+        self.db.execute(
+            "INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,phone_number) "
+            "VALUES('employee-1','100','Synthetic Employee','syntheticemployee','test-hmac','sector','07800000000')"
+        )
+
+    def tearDown(self):
+        self.db.close()
+
     def test_existing_push_subscriptions_are_marked_as_legacy_v1(self):
         columns = {
             row["name"]: row
