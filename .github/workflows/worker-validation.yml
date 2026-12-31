@@ -82,7 +82,7 @@ jobs:
 
           print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
-      - name: Run schema integrity tests
+      - name: Run schema, authorization and 57k employee scale tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run
