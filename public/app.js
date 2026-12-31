@@ -189,6 +189,12 @@ window.addEventListener("popstate",()=>{
 });
 
 let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null;
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="visible"&&verifiedToken&&"Notification" in window&&Notification.permission==="granted"){
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  pushModulePromise.then(()=>window.BadgePush?.refresh(verifiedToken)).catch(()=>{});
+ }
+});
 async function refreshAuth(){
  try{
   const setup=await api("/api/setup/status");
@@ -516,6 +522,10 @@ $("#verify").onclick=async()=>{try{
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
  const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
  verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ if("Notification" in window&&Notification.permission==="granted"){
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  pushModulePromise.then(()=>window.BadgePush?.refresh(verifiedToken)).catch(()=>{});
+ }
  $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
  }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
 
