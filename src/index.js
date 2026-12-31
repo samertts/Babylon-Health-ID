@@ -1566,7 +1566,7 @@ async function route(req,env) {
         .bind(proposedNumber,proposedNational,requestRow.employee_id,requestRow.current_employee_number,requestRow.current_national_id_hash,identityChangeDecision[1]),
       env.DB.prepare("UPDATE employee_identity_change_requests SET status='approved',reviewed_by=?,review_reason=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' AND EXISTS(SELECT 1 FROM employees WHERE id=? AND employee_number=? AND national_id_hash IS ?)")
         .bind(user.id,reviewReason,identityChangeDecision[1],requestRow.employee_id,proposedNumber,proposedNational),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_approved','employee',?,?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='approved' AND reviewed_by=?)")
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_approved','employee',?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='approved' AND reviewed_by=?)")
         .bind(crypto.randomUUID(),user.id,requestRow.employee_id,JSON.stringify({request_id:identityChangeDecision[1],review_reason:reviewReason,employee_number_changed:!!requestRow.proposed_employee_number,national_id_changed:!!requestRow.proposed_national_id_hash}),identityChangeDecision[1],user.id)
     ]);
     if(!result[1]?.meta?.changes)return json({error:"employee_identity_changed_concurrently_or_request_already_reviewed"},409);
