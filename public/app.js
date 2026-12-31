@@ -1012,6 +1012,7 @@ async function loadStats(){try{
  }catch(e){$("#statsCards").textContent="تعذر تحميل الإحصائيات: "+e.message;}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
 let managedUsers=[],permissionCatalog=[];
+let managedScopes=[],scopeUnits=[];
 async function loadPermissionManagement(){
  const results=await Promise.all([api("/api/admin/users"),api("/api/admin/permissions/catalog")]);
  managedUsers=results[0].users||[];permissionCatalog=results[1].permissions||[];
@@ -1023,11 +1024,40 @@ async function loadPermissionManagement(){
 function renderPermissionEditor(){
  const account=managedUsers.find(x=>x.id===$("#managedAccount").value);
  const target=$("#permissionChoices");
- if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;return;}
+ if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;$("#scopeEditor").hidden=true;managedScopes=[];return;}
+ managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
  $("#disableManagedAccount").disabled=!account.active;
- target.innerHTML=permissionCatalog.map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+ target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+ $("#scopeEditor").hidden=account.role!=="hr_manager";
+ if(account.role==="hr_manager")loadScopeEditor(account.id);
 }
+async function loadScopeEditor(id){
+ const root=$("#scopeRows"),unitSelect=$("#scopeOrgUnit");
+ try{
+  const results=await Promise.all([api("/api/admin/users/"+encodeURIComponent(id)+"/scopes"),api("/api/org-units")]);
+  if($("#managedAccount").value!==id)return;
+  managedScopes=results[0].scopes||[];scopeUnits=results[1].org_units||[];
+  unitSelect.innerHTML="<option value=''>اختر وحدة تنظيمية</option>"+scopeUnits.map(u=>"<option value='"+esc(u.id)+"'>"+esc(u.name)+" ("+esc(u.kind)+")</option>").join("");
+  renderScopeRows();
+ }catch(error){root.textContent="تعذر تحميل نطاقات الوصول: "+error.message;}
+}
+function renderScopeRows(){
+ const root=$("#scopeRows");
+ const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل"};
+ root.innerHTML=managedScopes.map((s,index)=>"<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(s.org_unit||s.org_unit_id)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>").join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
+ root.querySelectorAll("[data-remove-scope]").forEach(button=>button.onclick=()=>{managedScopes.splice(Number(button.dataset.removeScope),1);renderScopeRows();});
+}
+$("#addScopeGrant").onclick=()=>{
+ const id=$("#managedAccount").value,key=$("#scopePermission").value,unitId=$("#scopeOrgUnit").value;
+ if(!id||!unitId){$("#permissionFeedback").textContent="اختر حساباً ووحدة تنظيمية أولاً.";return;}
+ const permissionBox=$("#permissionChoices [data-permission='"+key+"']");
+ if(!permissionBox?.checked){$("#permissionFeedback").textContent="فعّل الصلاحية المقابلة أولاً ثم أضف نطاقها.";return;}
+ if(managedScopes.some(s=>s.permission_key===key&&s.org_unit_id===unitId))return;
+ const unit=scopeUnits.find(x=>x.id===unitId);
+ managedScopes.push({permission_key:key,org_unit_id:unitId,org_unit:unit?.name||unitId});
+ renderScopeRows();
+};
 $("#managedAccount").addEventListener("change",renderPermissionEditor);
 $("#saveAccountPermissions").addEventListener("click",async()=>{
  const id=$("#managedAccount").value;
@@ -1038,6 +1068,8 @@ $("#saveAccountPermissions").addEventListener("click",async()=>{
   const display_name=$("#managedDisplayName").value.trim();
   await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
   await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
+  const scopes=managedScopes.filter(s=>permissions.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
+  await api("/api/admin/users/"+encodeURIComponent(id)+"/scopes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({scopes})});
   feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
   feedback.className="ok";
   await loadPermissionManagement();
