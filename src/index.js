@@ -177,6 +177,10 @@ async function hasOrgScope(env,user,orgUnitId){
  WHERE scope.user_id=? AND scope.org_unit_id IN (SELECT id FROM ancestors) LIMIT 1`).bind(orgUnitId,user.id).first();
  return !!row;
 }
+function baghdadToday() {
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  return parts.find(part=>part.type==="year").value+"-"+parts.find(part=>part.type==="month").value+"-"+parts.find(part=>part.type==="day").value;
+}
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
 
@@ -491,8 +495,7 @@ async function route(req,env) {
     if(!/^BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})$/.test(number)) return json({valid:false,status:"invalid_number"},400);
     const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE badge_number=?").bind(number).first();
     if(!badge) return json({valid:false,status:"not_found"});
-    const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
-    const today=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
+    const today=baghdadToday();
     const valid=badge.status==="printed"&&badge.badge_condition==="active"&&badge.valid_until>=today;
     const status=valid?"active":badge.badge_condition==="lost"?"lost":badge.badge_condition==="damaged"?"damaged":badge.badge_condition==="replaced"?"replaced":badge.valid_until<today?"expired":badge.status!=="printed"?"not_issued":"inactive";
     return json({valid,status,valid_until:badge.valid_until});
@@ -512,7 +515,7 @@ async function route(req,env) {
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
     if(purpose==="portrait_update") {
       if(normalizePhone(employee.phone_number)!==phone) return json({error:"phone_does_not_match_employee_record"},403);
-      const activeBadge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id).first();
+      const activeBadge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id,baghdadToday()).first();
       if(!activeBadge) return json({error:"active_badge_required_for_portrait_update"},409);
     }
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
@@ -541,7 +544,7 @@ async function route(req,env) {
     const tokenHash=await digest(token);
     const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(tokenHash).first();
     if(!existing) {
-      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
+      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id,baghdadToday()).first();
       if(count.n>=5) return json({error:"device_limit_reached"},429);
     }
     const encrypted=await encryptPushIdentifier(env,token);
@@ -595,8 +598,8 @@ async function route(req,env) {
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=date('now'))"
-        ).bind(requestId,key,workplaceOrgUnitId,tokenHash,now),
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=?)"
+        ).bind(requestId,key,workplaceOrgUnitId,tokenHash,now,baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
@@ -611,9 +614,9 @@ async function route(req,env) {
       if(!results[0]?.meta?.changes || !results[1]?.meta?.changes || !results[2]?.meta?.changes) {
         const pending=await env.DB.prepare(
           "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
-        ).bind(v.employee_id).first();
+        ).bind(v.employee_id,baghdadToday()).first();
         const activeBadge=await env.DB.prepare(
-          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') LIMIT 1"
+          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1"
         ).bind(v.employee_id).first();
         await deletePrivateFile(env,key);
         return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
@@ -634,13 +637,13 @@ async function route(req,env) {
     const tokenHash=await digest(token),now=Math.floor(Date.now()/1000);
     const verified=await env.DB.prepare("SELECT employee_id,expires_at,used_at,purpose FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!verified||verified.purpose!=="portrait_update"||verified.used_at||verified.expires_at<now) return json({error:"verification_expired"},401);
-    const badge=await env.DB.prepare("SELECT id,portrait_key FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') ORDER BY reviewed_at DESC LIMIT 1").bind(verified.employee_id).first();
+    const badge=await env.DB.prepare("SELECT id,portrait_key FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(verified.employee_id).first();
     if(!badge) return json({error:"active_badge_required_for_portrait_update"},409);
     const newKey="portraits/"+verified.employee_id+"/"+crypto.randomUUID();
     await putPrivateFile(env,newKey,photo);
     try {
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE badge_requests SET portrait_key=? WHERE id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now')").bind(newKey,badge.id),
+        env.DB.prepare("UPDATE badge_requests SET portrait_key=? WHERE id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=?").bind(newKey,badge.id,baghdadToday()),
         env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND purpose='portrait_update' AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,NULL,'employee_badge_portrait_updated','badge_request',?,?)").bind(crypto.randomUUID(),badge.id,JSON.stringify({employee_id:verified.employee_id,source:"employee_self_service"}))
       ]);
@@ -1318,7 +1321,7 @@ async function route(req,env) {
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
     if(!await hasScopedPermission(env,user,"requests.review",original.org_unit_id)) return json({error:"badge_not_found"},404);
-    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<new Date().toISOString().slice(0,10))
+    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
       "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
@@ -1335,8 +1338,8 @@ async function route(req,env) {
           "AND original.badge_condition IN ('damaged','lost') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending') " +
-          "AND original.valid_until>=date('now') AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
-        ).bind(newRequestId,reason,original.id),
+          "AND original.valid_until>=? AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
+        ).bind(newRequestId,reason,original.id,baghdadToday()),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'badge_replacement_requested','badge_request',?,? " +
@@ -1446,8 +1449,7 @@ async function route(req,env) {
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
-    const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
-    const today=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
+    const today=baghdadToday();
     if(existing.valid_until<today) return json({error:"badge_expired"},409);
     try {
       const results=await env.DB.batch([
@@ -1481,8 +1483,7 @@ async function route(req,env) {
     if(!officialLogoObject) return json({error:"official_logo_file_missing"},409);
     if(!row.badge_number) return json({error:"badge_number_not_assigned"},409);
     if(row.badge_condition!=="active") return json({error:"badge_not_active"},409);
-    const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
-    const todayIraq=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
+    const todayIraq=baghdadToday();
     if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409);
     const esc=s=>String(s||"").replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
     const unitRows=row.workplace_org_unit_id?await env.DB.prepare("WITH RECURSIVE path(id,parent_id,kind,name,depth) AS (SELECT id,parent_id,kind,name,0 FROM org_units WHERE id=? UNION ALL SELECT o.id,o.parent_id,o.kind,o.name,p.depth+1 FROM org_units o JOIN path p ON o.id=p.parent_id WHERE p.depth<8) SELECT kind,name,depth FROM path ORDER BY depth DESC").bind(row.workplace_org_unit_id).all():{results:[]};
