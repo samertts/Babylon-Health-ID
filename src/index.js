@@ -269,14 +269,13 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
- // HR accounts are intentionally limited to staff registry and read-only organization lookup.
- if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
- // Account administration is a platform-wide privilege. It must never be
- // delegated to an HR manager or another non-superuser account.
- if(key==="users.manage")return false;
- if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
- const row=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
- return !!row;
+ if(key==="users.manage"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
+ // Dynamic role grants are authoritative additions; legacy per-user grants remain
+ // supported for compatibility. Organizational scope is enforced separately.
+ const roleGrant=await env.DB.prepare("SELECT 1 AS allowed FROM user_role_assignments a JOIN roles r ON r.id=a.role_id AND r.active=1 JOIN role_permissions p ON p.role_id=r.id WHERE a.user_id=? AND p.permission_key=? LIMIT 1").bind(user.id,key).first();
+ if(roleGrant)return true;
+ const legacyGrant=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
+ return !!legacyGrant;
 }
 async function requirePermission(env,user,key){
  return await hasPermission(env,user,key);
@@ -939,6 +938,58 @@ async function route(req,env) {
     return json({enabled:true});
   }
 
+  if(path==="/api/admin/roles"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const roles=await env.DB.prepare("SELECT r.id,r.code,r.name,r.description,r.active,COUNT(DISTINCT a.user_id) AS assigned_users FROM roles r LEFT JOIN user_role_assignments a ON a.role_id=r.id GROUP BY r.id ORDER BY r.name").all();
+    const grants=await env.DB.prepare("SELECT role_id,permission_key FROM role_permissions ORDER BY permission_key").all();
+    return json({roles:roles.results||[],permissions:grants.results||[],catalog:Object.entries(PERMISSION_CATALOG).filter(([key])=>key!=="users.manage").map(([key,label])=>({key,label}))});
+  }
+  if(path==="/api/admin/roles"&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const data=await bodyJson(req),code=String(data?.code||"").trim().toLowerCase(),name=String(data?.name||"").trim(),description=String(data?.description||"").trim();
+    if(!/^[a-z][a-z0-9_]{2,47}$/.test(code)||!name||name.length>120||description.length>500)return json({error:"invalid_role"},400);
+    if(code==="system_admin")return json({error:"system_admin_role_is_reserved"},403);
+    const id=crypto.randomUUID();
+    try{await env.DB.batch([
+      env.DB.prepare("INSERT INTO roles(id,code,name,description) VALUES(?,?,?,?)").bind(id,code,name,description),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"role_created","role",id,JSON.stringify({code}))
+    ]);}catch{return json({error:"role_code_already_exists_or_database_error"},409);}
+    return json({created:true,id},201);
+  }
+  const rolePermissions=path.match(/^\\/api\\/admin\\/roles\\/([0-9a-f-]+)\\/permissions$/i);
+  if(rolePermissions&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(!Array.isArray(data?.permissions)||data.permissions.length>Object.keys(PERMISSION_CATALOG).length)return json({error:"invalid_permissions"},400);
+    const permissions=[...new Set(data.permissions)];
+    if(permissions.some(key=>typeof key!=="string"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key)))return json({error:"unknown_permission"},400);
+    if(permissions.includes("users.manage"))return json({error:"users_manage_reserved_for_system_admin"},403);
+    const role=await env.DB.prepare("SELECT id,code,system_managed FROM roles WHERE id=? AND active=1").bind(rolePermissions[1]).first();
+    if(!role)return json({error:"role_not_found"},404);
+    try{await env.DB.batch([
+      env.DB.prepare("DELETE FROM role_permissions WHERE role_id=?").bind(role.id),
+      ...permissions.map(key=>env.DB.prepare("INSERT INTO role_permissions(role_id,permission_key,granted_by) VALUES(?,?,?)").bind(role.id,key,user.id)),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"role_permissions_replaced","role",role.id,JSON.stringify({permission_count:permissions.length}))
+    ]);}catch{return json({error:"role_permission_update_failed"},503);}
+    return json({updated:true,permissions});
+  }
+  const userRole=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/role$/i);
+  if(userRole&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    if(userRole[1]===user.id)return json({error:"system_admin_assignment_is_immutable"},409);
+    const data=await bodyJson(req),roleId=String(data?.role_id||"");
+    const [target,role]=await Promise.all([
+      env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userRole[1]).first(),
+      env.DB.prepare("SELECT id,code FROM roles WHERE id=? AND active=1").bind(roleId).first()
+    ]);
+    if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
+    if(!role)return json({error:"role_not_found"},404);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id,assigned_by=excluded.assigned_by,assigned_at=CURRENT_TIMESTAMP").bind(target.id,role.id,user.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:role.code}))
+    ]);
+    return json({assigned:true,role_code:role.code});
+  }
   if(path==="/api/admin/permissions/catalog"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     return json({permissions:Object.entries(PERMISSION_CATALOG).map(([key,label])=>({key,label}))});
