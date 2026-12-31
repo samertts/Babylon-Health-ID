@@ -58,6 +58,13 @@ footer{border-top:1px solid var(--line);background:#fff}
  #staff>.actions button{margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+.public-service-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.public-service-nav a{display:grid;grid-template-columns:30px 1fr;column-gap:9px;align-items:center;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;transition:border-color .15s,transform .15s}
+.public-service-nav a:hover{border-color:#8eacc8;transform:translateY(-1px)}
+.public-service-nav a span{grid-row:1 / span 2;color:#477da8;font-weight:800;font-size:12px}
+.public-service-nav a strong{color:var(--navy);font-size:14px}
+.public-service-nav a small{color:var(--muted);font-size:11px}
+@media(max-width:600px){.public-service-nav{grid-template-columns:1fr;gap:7px}.public-service-nav a{padding:9px 11px}}
 .assistant-float{position:fixed;z-index:60;left:20px;bottom:20px}
 .assistant-launcher{width:54px;height:54px;border-radius:50%;padding:0;font-size:25px;box-shadow:0 8px 24px rgba(9,46,87,.28)}
 .assistant-popover{position:absolute;left:0;bottom:66px;width:min(370px,calc(100vw - 28px));max-height:min(70vh,620px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 14px 42px rgba(9,46,87,.2)}
@@ -120,6 +127,7 @@ footer{margin-top:8px}
 <script src="/app.js" defer></script></head>
 <body><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
 <main class="wrap"><div id="message" role="status"></div>
+<nav class="public-service-nav" aria-label="الخدمات الرئيسية"><a href="#verifyPanel"><span>01</span><strong>طلب باج جديد</strong><small>التحقق من بيانات الموظف</small></a><a href="#badgeStatusPanel"><span>02</span><strong>التحقق من الباج</strong><small>فحص حالة البطاقة</small></a><a href="#loginBox"><span>03</span><strong>دخول الإدارة</strong><small>لوحة الموظفين والإدارة</small></a></nav>
 <div class="public-layout"><div class="public-primary"><section id="verifyPanel" class="card"><h2>نافذة الموظفين</h2><p>التقط صورة البطاقة الوطنية مباشرة بالكاميرا. تتم محاولة قراءة النص محلياً في المتصفح، ثم تُطابق البيانات مع سجل الموظفين.</p><div class="notice">لا تحفظ المنصة صورة البطاقة الوطنية. OCR لا يثبت أصالة البطاقة أو هوية حامل الهاتف؛ الاعتماد الإداري يبقى إلزامياً.</div>
 <div class="actions"><button id="captureId">فتح كاميرا البطاقة الوطنية</button><button class="secondary" id="takeId">التقاط البطاقة وقراءة النص</button></div><div id="idCamera" hidden><video id="idVideo" playsinline autoplay></video><canvas id="idCanvas" hidden></canvas><p id="ocrProgress" class="muted"></p><label>النص المستخرج (راجع البيانات بنفسك)</label><textarea id="ocrText" rows="4"></textarea></div>
 <label>الاسم الكامل كما في سجل الموظفين</label><input id="fullName" autocomplete="name"><label>الرقم الوطني</label><input id="nationalId" inputmode="numeric" autocomplete="off"><button id="verify">تحقق من سجل الموظفين</button>
