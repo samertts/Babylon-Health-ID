@@ -84,11 +84,13 @@ self.addEventListener("fetch", (event) => {
   if (SHELL.includes(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        const update = fetch(request).then((response) => {
+        const update = fetch(request).then(async (response) => {
           if (response.ok) {
-            return caches.open(CACHE_NAME)
-              .then((cache) => cache.put(request, response.clone()))
-              .then(() => response);
+            // A cache quota/storage failure must not discard a valid network response.
+            try {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(request, response.clone());
+            } catch {}
           }
           return response;
         }).catch(() => cached || Response.error());
