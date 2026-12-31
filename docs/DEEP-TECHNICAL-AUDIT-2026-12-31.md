@@ -20,7 +20,8 @@ Confirmed blockers and high-priority gaps:
 7. FCM delivery is awaited inside the user-facing request/review path. External Google latency can therefore increase badge workflow response times.
 8. Push-token encryption has no key-version/rotation mechanism. Replacing the encryption secret without a controlled re-encryption procedure makes existing stored tokens undecryptable.
 9. The private file store is bound to Workers KV, whose Free plan has a 1 GB account/namespace storage limit and eventually-consistent reads; this is a scaling and lifecycle risk for employee portraits and badge artwork.
-10. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
+10. D1 Free has a 500 MB per-database ceiling, 5 GB total account storage, and daily row-read/write quotas; D1 processes each database serially, so production capacity must be load-tested rather than inferred from a small dataset.
+11. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
 
 ## 2. Changes implemented in this audit branch
 
@@ -55,6 +56,7 @@ Production schema inspection found the expected application tables and integrity
 | High | Production migration ledger differs from repository migrations | A fresh replay may not reproduce the exact production schema history | Freeze applied migrations; record a schema fingerprint; add a documented baseline/reconciliation migration for new environments; never delete or rename applied migration files | Open |
 | High | HR delegated access has not been exercised with real scoped accounts | Scope mistakes can cause overexposure or unusable HR accounts | Create synthetic HR accounts in Preview, assign a test subtree, test every read/write endpoint, and run cross-sector denial tests | Open |
 | High | Private employee images and badge files use Workers KV | Free KV storage is limited to 1 GB and is eventually consistent; file growth or cross-region updates may exceed limits or show stale content | Keep KV for small settings/cache only; plan a private R2 migration with per-object authorization, content hashes, metadata, versioned copy, dual-read verification, and rollback | Open |
+| High | D1 Free capacity and throughput may not meet Directorate-wide load | Free D1 has 500 MB per database, 5 GB total account storage, daily row-read/write quotas, and per-database serialized query execution | Benchmark realistic employee, audit, import, and request workloads; optimize indexes/batching; define upgrade or sharding plan before Directorate-wide rollout | Open |
 | Medium | Analytics consent withdrawal is not yet deployed | Users need a persistent way to change a previous consent choice | PR #89 now adds a persistent privacy control, collection disable, denied consent persistence, and sanitized page views; complete CI and browser network validation before merge | In review |
 | Medium | FCM device cap is checked before insert | Concurrent registrations can race past the five-device limit | Move the limit check into one conditional SQL write/transaction and test concurrent registrations | Open |
 | Medium | Push revocation and device state are not fully discoverable after reload | Employees may not know which device is registered | Add a verified device-status endpoint and show registered/disabled state after employee verification | Open |
@@ -100,3 +102,4 @@ Stable v1.0 should remain blocked until:
 
 - Cloudflare Workers KV Free currently lists 1 GB storage per account/namespace, 100,000 reads/day, and 1,000 writes/day; KV is eventually consistent and may expose stale values across locations. See https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/concepts/how-kv-works/.
 - Cloudflare R2 Standard currently includes a monthly free tier of 10 GB-month storage, 1 million Class A operations, 10 million Class B operations, and free egress. It is the more suitable object store for private portraits and badge artwork, subject to the included quotas and any overage charges. See https://developers.cloudflare.com/r2/pricing/.
+- Cloudflare D1 Free currently lists a 500 MB maximum per database, 5 GB account storage, 5 million rows read/day, and 100,000 rows written/day. Each database serializes query execution, so throughput is constrained by query duration and queueing. See https://developers.cloudflare.com/d1/platform/limits/ and https://developers.cloudflare.com/d1/platform/pricing/.
