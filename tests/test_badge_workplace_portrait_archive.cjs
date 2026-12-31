@@ -35,8 +35,7 @@ assert.match(source, /system_admin_required_for_permanent_employee_delete/);
 assert.match(source, /design_has_historical_badge_references_archive_only/);
 assert.match(source, /design_must_be_archived_before_delete/);
 assert.match(source, /used_count/);
-assert.match(source, /"replaced"\\.includes/);
-assert.match(source, /badge_condition.*replaced/);
+assert.ok(source.includes('"replaced"].includes(data?.condition)'));
 
 assert.match(html, /id="verificationPurpose"/);
 assert.match(html, /id="verificationPhone"/);
