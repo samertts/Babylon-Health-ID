@@ -125,9 +125,9 @@ Stable v1.0 should remain blocked until:
 
 ### CI status interpretation
 
-- PR #89 current head c4a7700afcf739aa50fbe1dda29ff5b738b4f571: Worker validation and Security analysis passed.
-- PR #90 latest observed head 1c3bffdf33faed1ccc4a7b332a62b2575739c7cf: Worker validation passed; Security analysis was still running at the last check.
-- RC PR #92 head 055068bd4ee293dc2e5f51946f33841e20927c47: Worker validation passed, including JavaScript syntax, OCR runtime contract, D1 migration replay, 151 Python tests, and Wrangler Production/Preview dry-runs. Gitleaks passed; CodeQL was still running at the last check.
+- Consolidated RC PR #92 current head afbd2b2d683e2809bfebefb55a5f7ff43df00a59: Worker validation, Workers Build, CodeQL, CodeQL JavaScript analysis, and Gitleaks all completed successfully.
+- The exact head passed 162 Python regression tests, OCR contract, Baghdad-date runtime, image-metadata sanitization runtime checks, D1 migration/schema validation, and Wrangler Production/Preview dry-runs.
+- The gated RC Preview workflow passed validation and security on an earlier source-identical commit, then stopped before deployment because CLOUDFLARE_API_TOKEN is empty. The latest push workflow was queued at the time of this report update.
 - Never infer a current green state from an earlier successful commit.
 
 
@@ -139,7 +139,7 @@ Stable v1.0 should remain blocked until:
 - R2 is not enabled on the Cloudflare account; the R2 bucket-list API returned the explicit platform response that R2 must first be enabled in the Dashboard. No independent object backup target is therefore available in the inspected account.
 - Attempts to run D1 PRAGMA integrity_check and the table-valued integrity-check function were rejected by the available D1 query interface. Schema metadata and aggregate counts were read successfully, but physical SQLite integrity and full foreign-key integrity are not certified.
 - The Preview Worker runtime could not be reached through the available browser/web path, so /api/health and /api/setup/status were not executed against the deployed Preview hostname. The D1 candidate's schema and ledger were checked directly through Cloudflare's D1 read-only interface.
-- The RC branch's current automated Worker validation passed 151 Python tests plus the OCR Node contract test and both Wrangler dry-runs. Gitleaks passed. CodeQL was still running when this report was updated.
+- The RC branch's current automated Worker validation passed 162 Python tests plus OCR, Baghdad-date and image-sanitization Node contract tests; D1 migration/schema validation and both Wrangler dry-runs passed. CodeQL, CodeQL JavaScript analysis, Workers Build, and Gitleaks passed on head afbd2b2d683e2809bfebefb55a5f7ff43df00a59.
 
 - RC candidate adds migration 0014 to align badge expiry triggers with Baghdad local date and four SQLite boundary tests. This migration has not been applied to Preview or Production; Production remains unchanged.
 
@@ -154,3 +154,5 @@ Stable v1.0 should remain blocked until:
 - Production Worker Observability is disabled; invocation logs are enabled at 10% sampling, traces are disabled, and Logpush has no configured destination. This is insufficient evidence for incident diagnosis at scale. Preview Observability is enabled with full log sampling and 10% trace sampling.
 - Password hashing uses PBKDF2-HMAC-SHA256 at 100,000 iterations because the Worker WebCrypto implementation enforces that ceiling. Keep strong password policy and rate limits; consider WebAuthn/MFA or a reviewed password-hashing service if the platform changes. Do not increase iterations blindly and cause Worker CPU exhaustion.
 - KV is eventually consistent and its Free limits are 1 GB storage, 100,000 reads/day, and 1,000 writes/day. D1 Free limits include 500 MB per database, 5 GB per account, 5 million rows read/day, 100,000 rows written/day, and 1,000 queries per Worker invocation; each D1 database processes queries serially. Capacity/load tests are required before scaling beyond a small pilot.
+
+- Read-only pragma_foreign_key_check returned zero violations in both Production and the intended Preview D1 database. The separate pragma_integrity_check interface was rejected, so full physical SQLite integrity remains uncertified.
