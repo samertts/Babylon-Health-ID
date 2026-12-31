@@ -17,7 +17,9 @@ vm.runInNewContext(
 const ocr = context.__ocr;
 assert.equal(ocr.normalizeOcrDigits("١٢٣٤٥٦٧٨٩٠"), "1234567890");
 assert.equal(ocr.normalizeOcrDigits("۱۲۳۴۵۶۷۸۹۰"), "1234567890");
-assert.equal(ocr.extractOcrName("وزارة الداخلية\nسامر احمد علي حسن\nتاريخ الميلاد"), "سامر احمد علي حسن");
+assert.equal(ocr.extractOcrName("الاسم الكامل\nسامر احمد علي حسن\nتاريخ الميلاد"), "سامر احمد علي حسن");
+assert.equal(ocr.extractOcrName("محافظة بابل\nحي السلام\nتاريخ الميلاد"), "");
+assert.equal(ocr.extractOcrName("اسم الأم: زهراء احمد"), "");
 assert.deepEqual(
   Array.from(ocr.extractOcrNumberCandidates("الرقم الوطني: 123456789012")),
   ["123456789012"]
