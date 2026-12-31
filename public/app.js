@@ -504,7 +504,7 @@ $("#disablePush").onclick=async()=>{
   button.disabled=true;status.textContent="جارٍ إيقاف إشعارات هذا الهاتف…";
   if(!pushModulePromise)pushModulePromise=import("/push.js");
   await pushModulePromise;
-  await window.BadgePush.disable();
+  await window.BadgePush.disable(verifiedToken);
   button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
   enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
   status.textContent="تم إيقاف إشعارات هذا الجهاز.";
@@ -1352,6 +1352,10 @@ function registerPwaServiceWorker(){
  }
 }
 registerPwaServiceWorker();
+// Restore foreground FCM handling after reload only for devices that already granted notification permission.
+if ("Notification" in window && Notification.permission === "granted") {
+ pushModulePromise=import("/push.js").catch(()=>null);
+}
 refreshAuth();
 
 
