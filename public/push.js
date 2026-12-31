@@ -1,4 +1,4 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
 import {
   getMessaging, getToken, deleteToken, isSupported, onMessage
 } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging.js";
@@ -31,9 +31,22 @@ import {
     return registrationPromise;
   }
 
+  function getFirebaseApp(config) {
+    const existing = getApps().find((candidate) => candidate.name === "[DEFAULT]");
+    if (existing) return existing;
+    try {
+      return initializeApp(config.firebase);
+    } catch (error) {
+      // Analytics and Messaging may initialize concurrently; reuse the winner's default app.
+      const raced = getApps().find((candidate) => candidate.name === "[DEFAULT]");
+      if (raced) return raced;
+      throw error;
+    }
+  }
+
   async function getMessagingInstance(config) {
     if (!config.firebase || !config.vapidKey) throw new Error("إعدادات Firebase للمتصفح غير مكتملة.");
-    if (!app) app = initializeApp(config.firebase);
+    if (!app) app = getFirebaseApp(config);
     if (!messaging) {
       messaging = getMessaging(app);
       onMessage(messaging, (payload) => {
