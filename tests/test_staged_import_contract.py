@@ -17,6 +17,9 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn('hasPermission(env,user,"org.write")', route)
         self.assertIn("INSERT INTO import_batches", route)
         self.assertIn("INSERT INTO import_batch_rows", route)
+        self.assertIn("employee_already_registered_skipped", route)
+        self.assertIn("skip_existing:skipExisting", route)
+        self.assertIn("identity_conflict_existing_number_or_national_id", route)
 
     def test_finalize_requires_complete_staging_and_audits(self):
         start = self.worker.index("const importFinalize=path.match")
@@ -39,6 +42,8 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn("import_approved", approve_route)
         self.assertIn("const statements=[", approve_route)
         self.assertIn("env.DB.batch(statements)", approve_route)
+        self.assertIn("skip_existing", approve_route)
+        self.assertIn("skipped:Number(skipped?.total||0)", approve_route)
 
     def test_employee_and_org_unit_clients_use_staged_chunk_uploads(self):
         self.assertIn("/api/hr/imports/preview", self.client)

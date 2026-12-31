@@ -15,7 +15,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v4";
+const CACHE_NAME = "babylon-health-id-shell-v5";
 const OCR_CACHE_NAME = "babylon-health-id-ocr-v1";
 const OCR_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com", "tessdata.projectnaptha.com"]);
 function isOcrAsset(url) {
@@ -84,10 +84,16 @@ self.addEventListener("fetch", (event) => {
   if (SHELL.includes(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        const update = fetch(request).then((response) => {
-          if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+        const update = fetch(request).then(async (response) => {
+          if (response.ok) {
+            // A cache quota/storage failure must not discard a valid network response.
+            try {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(request, response.clone());
+            } catch {}
+          }
           return response;
-        });
+        }).catch(() => cached || Response.error());
         return cached || update;
       })
     );

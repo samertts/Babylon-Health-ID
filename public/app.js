@@ -80,8 +80,31 @@ function initializePanelPages(panelSelector){
  const nav=panel.querySelector(".dashboard-nav");
  if(!nav)return;
  const links=[...nav.querySelectorAll("a[href^='#']")];
+ const navIcons={employeesSection:"♙",importSection:"⇧",directorySection:"▤",statsSection:"▥",usersSection:"♙",auditSection:"◷",hrAccountsSection:"♧",orgSection:"⌂",brandingSection:"✦",designsSection:"▧",requestsSection:"▣"};
+ for(const link of nav.querySelectorAll("a[href^='#']")){const id=link.getAttribute("href").slice(1),glyph=navIcons[id];if(glyph&&!link.querySelector(".nav-icon")){const icon=document.createElement("span");icon.className="nav-icon";icon.setAttribute("aria-hidden","true");icon.textContent=glyph;link.prepend(icon);}}
  const entries=links.map(link=>({link,target:panel.querySelector(link.getAttribute("href"))})).filter(item=>item.target);
  if(!entries.length)return;
+ const navTools=document.createElement("div");
+ navTools.className="dashboard-nav-tools";
+ const search=document.createElement("input");
+ search.type="search";
+ search.className="dashboard-nav-search";
+ search.placeholder="ابحث في أقسام لوحة التحكم";
+ search.setAttribute("aria-label","البحث عن قسم في لوحة التحكم");
+ search.autocomplete="off";
+ const breadcrumb=document.createElement("nav");
+ breadcrumb.className="dashboard-breadcrumb";
+ breadcrumb.setAttribute("aria-label","الموقع الحالي في لوحة التحكم");
+ const breadcrumbText=document.createElement("span");
+ breadcrumbText.textContent="لوحة التحكم";
+ const breadcrumbCurrent=document.createElement("strong");
+ breadcrumb.append(breadcrumbText,document.createTextNode(" / "),breadcrumbCurrent);
+ const searchStatus=document.createElement("p");
+ searchStatus.className="dashboard-nav-search-status";
+ searchStatus.setAttribute("role","status");
+ searchStatus.setAttribute("aria-live","polite");
+ nav.parentNode.insertBefore(navTools,nav);
+ navTools.append(search,breadcrumb,searchStatus);
  const pages=[];
  for(let i=0;i<entries.length;i++){
   const heading=entries[i].target,nextTarget=entries[i+1]?.target||null;
@@ -100,6 +123,7 @@ function initializePanelPages(panelSelector){
  const activate=(id,shouldFocus=false)=>{
   const selected=pages.find(page=>page.dataset.pageId===id)||pages[0];
   pages.forEach(page=>{page.hidden=page!==selected;});
+  breadcrumbCurrent.textContent=selected.querySelector("h2,h3,h4")?.textContent?.trim()||selected.dataset.pageId;
   entries.forEach(({link,target})=>{
    const active=target===selected.firstElementChild;
    link.classList.toggle("active",active);
@@ -114,8 +138,26 @@ function initializePanelPages(panelSelector){
   selected.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   loadAdminPageData(panelSelector,selected.dataset.pageId);
  };
+ const filterLinks=()=>{
+  const query=search.value.trim().toLocaleLowerCase();
+  let visible=0;
+  entries.forEach(({link})=>{
+   const match=!query||link.textContent.toLocaleLowerCase().includes(query);
+   link.hidden=!match;
+   if(match)visible++;
+  });
+  searchStatus.textContent=query?(visible?("الأقسام المطابقة: "+visible):"لا توجد أقسام مطابقة."):"";
+ };
+ search.addEventListener("input",filterLinks);
+ search.addEventListener("keydown",event=>{
+  if(event.key!=="Enter")return;
+  const first=entries.find(({link})=>!link.hidden);
+  if(first){event.preventDefault();first.link.click();}
+ });
  links.forEach(link=>link.addEventListener("click",event=>{
   event.preventDefault();
+  search.value="";
+  filterLinks();
   const id=link.getAttribute("href").slice(1);
   history.pushState(null,"","#"+id);
   activate(id,true);
@@ -205,7 +247,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
+ try{const d=await api("/api/auth/me");window.currentUser=d.user||null;if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
    $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
@@ -475,14 +517,43 @@ $("#takeId").onclick=captureNationalCard;
 $("#takeIdInline").onclick=captureNationalCard;
 $("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
 
+let verifiedPurpose="badge_request";
+function workplaceOptionLabel(unit,all){
+ const byId=new Map(all.map(item=>[item.id,item])),parts=[unit.name];let parent=byId.get(unit.parent_id),depth=0;
+ while(parent&&depth++<8){parts.unshift(parent.name);parent=byId.get(parent.parent_id);}
+ return parts.join(" / ");
+}
+$("#verificationPurpose").addEventListener("change",()=>{
+ const update=$("#verificationPurpose").value==="portrait_update";
+ $("#portraitUpdatePhonePanel").hidden=!update;
+ $("#verificationPhone").required=update;
+});
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
+ const purpose=$("#verificationPurpose").value,phone_number=$("#verificationPhone").value.trim();
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
- const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
- verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
- $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
- }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
+ if(purpose==="portrait_update"&&!phone_number)throw Error("أدخل رقم الهاتف المسجل لدى الدائرة.");
+ const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id,purpose,...(purpose==="portrait_update"?{phone_number}:{})})});
+ verifiedToken=d.verification_token;verifiedPurpose=d.purpose||purpose;window.badgeVerificationToken=verifiedToken;
+ $("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ if(verifiedPurpose==="badge_request"){
+  const units=d.org_units||[],workplace=$("#requestWorkplace");
+  workplace.innerHTML="<option value=''>اختر القطاع / الشعبة / المركز الصحي / الوحدة</option>"+units.map(unit=>"<option value='"+esc(unit.id)+"'>"+esc(workplaceOptionLabel(unit,units))+" ("+esc(orgKindLabel(unit.kind))+")</option>").join("");
+  if(d.employee.org_unit_id&&units.some(unit=>unit.id===d.employee.org_unit_id))workplace.value=d.employee.org_unit_id;
+  $("#workplacePanel").hidden=false;$("#requestPushPanel").hidden=false;$("#requestPanelTitle").textContent="تقديم طلب الباج";
+  $("#requestPhone").required=true;$("#submitRequest").textContent="إرسال الطلب إلى الإدارة";
+  msg("تمت مطابقة بياناتك. اختر مكان العمل الفعلي ثم أكمل صورة الباج.",true);
+ }else{
+  $("#workplacePanel").hidden=true;$("#requestPushPanel").hidden=true;$("#requestPanelTitle").textContent="تحديث صورة الباج القائم";
+  $("#requestPhone").required=false;$("#submitRequest").textContent="حفظ الصورة الجديدة على الباج";
+  msg("تم التحقق من الاسم والرقم الوطني ورقم الهاتف المسجل. التقط الصورة الجديدة.",true);
+ }
+ $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;
+ }catch(e){
+  const errors={phone_does_not_match_employee_record:"رقم الهاتف لا يطابق الرقم المسجل لدى الدائرة.",active_badge_required_for_portrait_update:"لا يوجد باج فعال يمكن تحديث صورته."};
+  msg(errors[e.message]||e.message);
+ }};
 
 $("#enablePush").onclick=async()=>{
  const button=$("#enablePush"),status=$("#pushStatus");
@@ -557,7 +628,29 @@ async function sanitizePortrait(file) {
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
-$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد إلا بعد تسجيله تالفاً أو مفقوداً واتباع إجراء الاستبدال.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي قبل إصدار باج آخر."};msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{
+ if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");
+ btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وحفظها…";
+ const cleanPhoto=await sanitizePortrait(window.portraitFile),form=new FormData();
+ form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);
+ if(verifiedPurpose==="portrait_update"){
+  await api("/api/employee/portrait-update",{method:"POST",body:form});
+  msg("تم تحديث صورة الباج القائم. لن يتغير رقم الباج أو حالة اعتماده.",true);
+ }else{
+  const phone=$("#requestPhone").value.trim(),workplace=$("#requestWorkplace").value;
+  if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");
+  if(!workplace)throw Error("اختر مكان العمل قبل إرسال الطلب.");
+  form.append("phone_number",phone);form.append("workplace_org_unit_id",workplace);
+  await api("/api/employee/request",{method:"POST",body:form});
+  msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);
+ }
+ verifiedToken=null;verifiedPurpose="badge_request";window.badgeVerificationToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";
+ $("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;
+ }catch(e){
+  const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل.",active_badge_already_exists:"لديك باج فعال حالياً. استخدم خيار تحديث الصورة أو إجراء الاستبدال عند الحاجة.",phone_does_not_match_employee_record:"رقم الهاتف لا يطابق الرقم المسجل لدى الدائرة."};
+  msg(errors[e.message]||e.message);
+ }finally{btn.disabled=false;btn.textContent=verifiedPurpose==="portrait_update"?"حفظ الصورة الجديدة على الباج":"إرسال الطلب إلى الإدارة";}
+};
 $("#bootstrapAdmin").onclick=async()=>{
  const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
  const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
@@ -632,15 +725,39 @@ function refreshOrgParentOptions(){
  $("#parentUnit").innerHTML="<option value=\"\">بدون</option>"+choices.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");
  if(kind==="sector")$("#parentUnit").value="";
 }
+function renderOrgTree(targetId,units){
+ const root=$(targetId);if(!root)return;
+ const byParent=new Map();
+ for(const unit of units){const key=unit.parent_id||"__root";if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(unit);}
+ const render=(parent,depth,seen)=> (byParent.get(parent)||[]).sort((x,y)=>x.name.localeCompare(y.name,"ar")).map(unit=>{
+  if(seen.has(unit.id))return "";
+  const next=new Set(seen);next.add(unit.id);
+  const children=render(unit.id,depth+1,next);
+  return "<li><span class='org-tree-node'><b>"+esc(orgKindLabel(unit.kind))+"</b> — "+esc(unit.name)+"</span>"+(children?"<ul>"+children+"</ul>":"")+"</li>";
+ }).join("");
+ const markup=render("__root",0,new Set());
+ root.innerHTML=markup?"<ul>"+markup+"</ul>":"<p class='muted'>لا توجد وحدات ضمن النطاق المتاح.</p>";
+}
+function renderOrgDraftPreview(){
+ const current=window.orgUnitCache||[],draft=current.map(x=>({...x}));
+ const id=$("#orgEditId")?.value||"",name=$("#orgName")?.value.trim()||"",kind=$("#orgKind")?.value||"sector",parent=$("#parentUnit")?.value||null;
+ if(name.length>=2){
+  if(id){const item=draft.find(x=>x.id===id);if(item){item.name=name;item.parent_id=kind==="sector"?null:parent;}}
+  else draft.push({id:"__draft__",name,kind,parent_id:kind==="sector"?null:parent});
+ }
+ renderOrgTree("#orgTreeCurrent",current);
+ renderOrgTree("#orgTreeDraft",draft);
+}
 function renderOrgRows(){
  const units=window.orgUnitCache||[],byId=Object.fromEntries(units.map(x=>[x.id,x]));
  const q=($("#orgSearch")?.value||"").trim().toLocaleLowerCase();
  const rows=units.filter(x=>[x.name,x.kind,byId[x.parent_id]?.name].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
+ renderOrgDraftPreview();
  $("#orgRows").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(orgKindLabel(x.kind))+"</td><td>"+esc(byId[x.parent_id]?.name||"—")+"</td><td>فعال</td><td><button data-org-edit='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-org-disable='"+esc(x.id)+"'>إيقاف</button></td></tr>").join(""):"<tr><td colspan='5'>لا توجد وحدات مطابقة.</td></tr>";
  $("#orgRows").querySelectorAll("[data-org-edit]").forEach(b=>b.onclick=()=>{
   const x=units.find(y=>y.id===b.dataset.orgEdit);if(!x)return;
   $("#orgEditId").value=x.id;$("#orgName").value=x.name;$("#orgKind").value=x.kind;$("#orgKind").disabled=true;
-  refreshOrgParentOptions();$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;
+  refreshOrgParentOptions();$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;renderOrgDraftPreview();
  });
  $("#orgRows").querySelectorAll("[data-org-disable]").forEach(b=>b.onclick=async()=>{
   if(!await adminDialog({title:"إيقاف الوحدة",message:"يجب معالجة الوحدات التابعة والموظفين أولاً."}))return;
@@ -658,37 +775,115 @@ async function loadUnits(){try{
  ["#empUnit","#moveEmployeeUnit"].forEach(sel=>{const node=$(sel);if(node)node.innerHTML=opts;});
  refreshOrgParentOptions();renderOrgRows();
  }catch(e){msg("تعذر تحميل الهيكل التنظيمي: "+e.message)}}
-$("#orgKind")?.addEventListener("change",refreshOrgParentOptions);
+$("#orgKind")?.addEventListener("change",()=>{refreshOrgParentOptions();renderOrgDraftPreview();});
+$("#orgName")?.addEventListener("input",renderOrgDraftPreview);
+$("#parentUnit")?.addEventListener("change",renderOrgDraftPreview);
 $("#orgSearch")?.addEventListener("input",renderOrgRows);
+$("#cancelOrgEdit")?.addEventListener("click",()=>{$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;refreshOrgParentOptions();renderOrgDraftPreview();});
 
-async function loadEmployees(){try{
- const d=await api("/api/hr/employees");window.employeeCache=d.employees||[];
- const canWrite=window.canWriteEmployees===true,canRead=window.canReadEmployees!==false,canMove=canWrite&&window.canReadOrg===true;
- $("#employeeRows").innerHTML=window.employeeCache.map(x=>{
+let employeeCursorStack=[null],employeePageIndex=0,employeeNextCursor=null,employeeTotal=0,employeeCounts={active:0,inactive:0},employeePageLoading=false;
+function filteredEmployeeRows(){return window.employeeCache||[];}
+function renderEmployeeDirectory(){
+ const rows=filteredEmployeeRows();
+ $("#employeeTotal").textContent=String(employeeTotal);
+ $("#employeeActive").textContent=String(employeeCounts.active);
+ $("#employeeInactive").textContent=String(employeeCounts.inactive);
+ $("#employeeVisible").textContent=String(rows.length);
+ $("#employeeRows").innerHTML=rows.length?rows.map(x=>{
   const actions=[];
-  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
-  if(canRead)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
-  return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(actions.join(" ")||"—")+"</td></tr>";
- }).join("");
+  if(window.canWriteEmployees===true)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف / أرشفة":"إعادة تفعيل")+"</button>"+(!x.active&&window.currentUser?.role==="system_admin"?" <button class='secondary' data-emp-delete='"+esc(x.id)+"' aria-label='حذف نهائي للموظف'>🗑 حذف نهائي</button>":""));
+  if(window.canWriteEmployees===true&&window.canReadOrg===true)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
+  if(window.canReadEmployees!==false)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
+  const values=[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف",actions.join(" ")||"—"];
+  const labels=["الرقم الوظيفي","الاسم","العنوان الوظيفي","الوحدة","الحالة","الإجراء"];
+  return "<tr>"+values.map((v,i)=>"<td data-label='"+labels[i]+"'>"+(i===5?v:esc(v))+"</td>").join("")+"</tr>";
+ }).join(""):"<tr><td colspan='6'>لا توجد سجلات مطابقة للفلاتر الحالية.</td></tr>";
+ const first=employeeTotal===0?0:employeePageIndex*Number($("#employeePageSize").value||50)+1;
+ const last=first+rows.length-1;
+ $("#employeeFilterStatus").textContent="عرض "+first+"–"+Math.max(first,last)+" من "+employeeTotal+" موظفاً. الصفحة "+(employeePageIndex+1)+".";
+ $("#employeePrevPage").disabled=employeePageIndex===0||employeePageLoading;
+ $("#employeeNextPage").disabled=!employeeNextCursor||employeePageLoading;
+ $("#employeePageSize").disabled=employeePageLoading;
  $("#employeeRows").querySelectorAll("[data-edit-emp]").forEach(b=>b.onclick=()=>{
-  const e=window.employeeCache.find(x=>x.id===b.dataset.editEmp);if(!e)return;
+  const e=rows.find(x=>x.id===b.dataset.editEmp);if(!e)return;
   $("#employeeEditId").value=e.id;$("#empNo").value=e.employee_number;$("#empName").value=e.full_name;
   $("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empUnit").disabled=true;$("#empNational").value="";
   $("#empPhone").value=e.phone_number||"";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
-  if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
-  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
-  catch(e){msg(e.message);}
+  const activating=b.dataset.active==="1";
+  const reason=activating?null:await adminDialog({title:"أرشفة / إيقاف الموظف",message:"اكتب سبب الإيقاف: نقل خارج الدائرة، تقاعد، وفاة، استقالة، أو سبب إداري آخر. سيبقى السجل محفوظاً للتدقيق.",mode:"text"});
+  if(!activating&&!reason)return;
+  if(activating&&!await adminDialog({title:"إعادة تفعيل الموظف",message:"هل تريد إعادة تفعيل هذا الموظف؟"}))return;
+  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empToggle)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:activating,...(!activating?{reason:reason.trim()}:{})})});msg(activating?"تمت إعادة تفعيل الموظف.":"تم إيقاف الموظف وحفظ سبب الإجراء.",true);await loadEmployees();await loadAudit();}
+  catch(e){msg(e.message==="employee_deactivation_reason_required"?"سبب الإيقاف إلزامي.":e.message);}
+ });
+ $("#employeeRows").querySelectorAll("[data-emp-delete]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"حذف نهائي لموظف",message:"لن يسمح الحذف إذا كان للموظف أي طلب أو باج سابق أو سجل نقل تنظيمي. لا يمكن التراجع عن حذف السجل الأساسي. هل تريد المتابعة؟"}))return;
+  b.disabled=true;
+  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empDelete),{method:"DELETE"});msg("تم حذف سجل الموظف غير المرتبط بتاريخ باج أو نقل.",true);await loadEmployees();await loadAudit();}
+  catch(e){
+   const errors={employee_has_badge_history_archive_instead:"للموظف تاريخ باج؛ يجب إبقاء سجله مؤرشفاً وعدم حذفه.",employee_has_unit_history_archive_instead:"للموظف تاريخ نقل تنظيمي؛ يجب إبقاء سجله مؤرشفاً.",employee_must_be_inactive_before_delete:"أوقف الموظف أولاً مع تسجيل السبب.",system_admin_required_for_permanent_employee_delete:"الحذف النهائي متاح لمسؤول النظام فقط."};
+   msg(errors[e.message]||e.message);
+  }finally{b.disabled=false;}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
-  const e=window.employeeCache.find(x=>x.id===b.dataset.empMove);if(!e)return;
+  const e=rows.find(x=>x.id===b.dataset.empMove);if(!e)return;
   $("#moveEmployeeId").value=e.id;$("#moveEmployeeUnit").value=e.org_unit_id||"";$("#moveEmployeeReason").value="";
   $("#employeeMovePanel").hidden=false;$("#employeeHistoryPanel").hidden=true;
  });
  $("#employeeRows").querySelectorAll("[data-emp-history]").forEach(b=>b.onclick=()=>loadEmployeeHistory(b.dataset.empHistory));
- }catch(e){msg("تعذر تحميل سجل الموظفين: "+e.message);}}
+}
+async function loadEmployees(reset=true){
+ if(employeePageLoading)return;
+ if(reset){employeeCursorStack=[null];employeePageIndex=0;}
+ employeePageLoading=true;$("#employeeFilterStatus").textContent="جارٍ تحميل سجلات الموظفين…";
+ $("#employeePrevPage").disabled=true;$("#employeeNextPage").disabled=true;
+ try{
+  const params=new URLSearchParams({limit:$("#employeePageSize").value||"50",q:$("#employeeSearch").value.trim(),status:$("#employeeStatusFilter").value||"all",unit_id:$("#employeeUnitFilter").value==="all"?"":$("#employeeUnitFilter").value});
+  const cursor=employeeCursorStack[employeePageIndex];if(cursor)params.set("cursor",cursor);
+  const d=await api("/api/hr/employees?"+params.toString());
+  window.employeeCache=d.employees||[];employeeTotal=Number(d.total||0);employeeCounts={active:Number(d.active||0),inactive:Number(d.inactive||0)};employeeNextCursor=d.next_cursor||null;
+  const unitFilter=$("#employeeUnitFilter"),previous=unitFilter.value;
+  if(window.canReadOrg===true){
+   const org=await api("/api/org-units");
+   const units=org.org_units||[];
+   unitFilter.innerHTML="<option value='all'>كل الوحدات</option>"+units.map(x=>"<option value='"+esc(x.id)+"'>"+esc(x.name)+"</option>").join("");
+  }else{
+   const units=[...new Map(window.employeeCache.filter(x=>x.org_unit_id).map(x=>[x.org_unit_id,x.org_unit])).entries()];
+   unitFilter.innerHTML="<option value='all'>كل الوحدات المتاحة</option>"+units.map(([id,name])=>"<option value='"+esc(id)+"'>"+esc(name||"وحدة غير مسماة")+"</option>").join("");
+  }
+  if([...unitFilter.options].some(x=>x.value===previous))unitFilter.value=previous;
+  renderEmployeeDirectory();
+ }catch(e){msg("تعذر تحميل سجل الموظفين: "+e.message);$("#employeeFilterStatus").textContent="تعذر تحميل البيانات. أعد المحاولة.";}
+ finally{employeePageLoading=false;$("#employeePrevPage").disabled=employeePageIndex===0;$("#employeeNextPage").disabled=!employeeNextCursor;}
+}
+$("#employeePrevPage")?.addEventListener("click",async()=>{if(employeePageIndex>0){employeePageIndex--;await loadEmployees(false);}});
+$("#employeeNextPage")?.addEventListener("click",async()=>{if(employeeNextCursor){employeeCursorStack[employeePageIndex+1]=employeeNextCursor;employeePageIndex++;await loadEmployees(false);}});
+$("#employeePageSize")?.addEventListener("change",()=>loadEmployees(true));
+let employeeSearchTimer=null;
+$("#employeeSearch")?.addEventListener("input",()=>{clearTimeout(employeeSearchTimer);employeeSearchTimer=setTimeout(()=>loadEmployees(true),300);});
+$("#employeeStatusFilter")?.addEventListener("change",()=>loadEmployees(true));
+$("#employeeUnitFilter")?.addEventListener("change",()=>loadEmployees(true));
+$("#clearEmployeeFilters")?.addEventListener("click",()=>{
+ $("#employeeSearch").value="";$("#employeeStatusFilter").value="all";$("#employeeUnitFilter").value="all";loadEmployees(true);
+});
+$("#exportEmployeeCsv")?.addEventListener("click",()=>{
+ const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات لتصديرها.");return;}
+ const columns=[["employee_number","الرقم الوظيفي"],["full_name","الاسم الكامل"],["job_title","العنوان الوظيفي"],["org_unit","الوحدة"],["active","الحالة"]];
+ const quote=value=>{let text=String(value??"");if(["=","+","-","@"].includes(text[0])||text[0]==="\t"||text[0]==="\r")text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
+ const csv="\uFEFF"+[columns.map(x=>quote(x[1])).join(","),...rows.map(row=>columns.map(([key])=>quote(key==="active"?(row.active?"فعال":"موقوف"):row[key])).join(","))].join("\r\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),link=document.createElement("a");
+ link.href=url;link.download="Babylon-Employee-Directory-Page-"+(employeePageIndex+1)+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ msg("تم تصدير الصفحة الحالية فقط ("+rows.length+" سجل)، دون الرقم الوطني أو الهاتف.",true);
+});
+$("#printEmployeeDirectory")?.addEventListener("click",()=>{
+ const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات للطباعة.");return;}
+ const table="<table dir='rtl'><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>العنوان الوظيفي</th><th>الوحدة</th><th>الحالة</th></tr></thead><tbody>"+rows.map(x=>"<tr>"+[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف"].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+ const win=window.open("","_blank","width=1000,height=760");if(!win){msg("حظر المتصفح نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");return;}
+ win.opener=null;win.document.write("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>سجل الموظفين</title><style>body{font:14px Tahoma,Arial;padding:24px;color:#172b42}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b8c5d2;padding:8px;text-align:right}th{background:#edf2f7}</style><h1>دائرة صحة بابل – سجل الموظفين</h1><p>الصفحة "+(employeePageIndex+1)+" · "+rows.length+" سجل</p>"+table+"<script>window.onload=()=>window.print()<"+"/script></html>");win.document.close();
+});
 async function loadEmployeeHistory(id){
  try{
   const d=await api("/api/hr/employees/"+encodeURIComponent(id)+"/history");
@@ -848,7 +1043,11 @@ async function continueEmployeeImportUpload(){
  });
  renderExcelPreview();
  activeEmployeeImportReady=true;
- $("#excelSummary").textContent="دفعة "+id+" | السجلات: "+detail.batch.total_rows+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
+ const detailRows=detail.rows||[];
+ const skippedExisting=detailRows.filter(row=>(row.warnings||[]).includes("employee_already_registered_skipped")).length;
+ const blockingRows=detailRows.filter(row=>(row.errors||[]).length>0).length;
+ const newRows=Math.max(0,detailRows.length-skippedExisting-blockingRows);
+ $("#excelSummary").textContent="دفعة "+id+" | إجمالي الصفوف: "+detail.batch.total_rows+" | موظفون جدد صالحون: "+newRows+" | موجودون مسبقاً وسيتم تجاوزهم: "+skippedExisting+" | صفوف تحتاج تصحيحاً: "+blockingRows+" | التحذيرات: "+detail.batch.warning_count;
  $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
  const btn=$("#confirmExcelImport");
  btn.textContent=activeEmployeeImportCanApprove?"اعتماد الدفعة وإضافة الموظفين":"توجد أخطاء؛ ألغِ الدفعة وصحح الملف";
@@ -898,7 +1097,7 @@ $("#confirmExcelImport").onclick=async()=>{
  btn.disabled=true;
  try{
   const approved=await api("/api/hr/imports/"+encodeURIComponent(activeEmployeeImportId)+"/approve",{method:"POST"});
-  msg("تم اعتماد الدفعة وإضافة "+(approved.imported||activeEmployeeImportRows.length)+" موظفاً. رقم الدفعة: "+activeEmployeeImportId,true);
+  msg("تم اعتماد الدفعة: أضيف "+(approved.imported||0)+" موظفاً جديداً، وتم تجاوز "+(approved.skipped||0)+" موظفاً موجوداً مسبقاً. رقم الدفعة: "+activeEmployeeImportId,true);
   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportStarted=false;activeEmployeeImportFileName="";activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   btn.textContent="إرسال للمعاينة الآمنة";btn.disabled=true;
@@ -1110,7 +1309,33 @@ async function loadOrgImports(){
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
-async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadDesigns(){try{
+ const d=await api("/api/admin/designs");
+ $("#designRows").innerHTML=d.designs.map(x=>{
+  const action=x.active?"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة التصميم</button>":(x.approved?"<button data-activate-design='"+esc(x.id)+"'>إعادة تفعيل</button>":"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة نهائية من الاستخدام</button>");
+  const deletion=!x.active&&Number(x.used_count||0)===0?" <button class='secondary' data-delete-design='"+esc(x.id)+"'>حذف نهائي</button>":(!x.active&&Number(x.used_count||0)>0?" <span class='muted'>مرتبط بباجات تاريخية</span>":"");
+  return "<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"مؤرشف / غير فعال")+"</td><td>"+(!x.approved&&x.active?"<button data-design='"+esc(x.id)+"'>اعتماد</button> ":"")+action+deletion+"</td></tr>";
+ }).join("");
+ $("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));
+ $("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));
+ $("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});
+ $("#designRows").querySelectorAll("[data-archive-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"أرشفة التصميم",message:"سيُمنع استخدام التصميم في إصدار باجات جديدة، مع الاحتفاظ بملفاته حتى تبقى الباجات التاريخية قابلة للمعاينة وإعادة الطباعة."}))return;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.archiveDesign)+"/archive",{method:"POST"});msg("تمت أرشفة التصميم مع الاحتفاظ بملفاته التاريخية.",true);await loadDesigns();await loadAudit();}catch(e){msg(e.message);}
+ });
+ $("#designRows").querySelectorAll("[data-delete-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"حذف تصميم نهائياً",message:"لن يسمح الحذف إذا كان التصميم مرتبطاً بأي باج تاريخي. ستُحذف ملفات الوجهين نهائياً. هل تريد المتابعة؟"}))return;
+  b.disabled=true;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.deleteDesign)+"/delete",{method:"POST"});msg("تم حذف التصميم غير المستخدم وملفاته.",true);await loadDesigns();await loadAudit();}
+  catch(e){msg(e.message==="design_has_historical_badge_references_archive_only"?"التصميم مرتبط بباجات تاريخية؛ يمكن أرشفته فقط.":e.message);}
+  finally{b.disabled=false;}
+ });
+ $("#designRows").querySelectorAll("[data-activate-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"تفعيل التصميم",message:"سيصبح هذا التصميم هو التصميم النشط للطلبات الجديدة، وسيتم إيقاف التصميم النشط الحالي."}))return;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.activateDesign)+"/activate",{method:"POST"});msg("تم تفعيل التصميم.",true);await loadDesigns();await loadAudit();}catch(e){msg(e.message);}
+ });
+ }catch(e){msg(e.message)}}
+
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
@@ -1125,7 +1350,7 @@ async function loadRequests(){try{
    actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
   } else if(issued) {
    actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
-   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
+   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> <button class='secondary' data-revoke-badge='"+esc(x.id)+"' aria-label='إبطال الباج'>🗑 إبطال الباج</button> ";
    if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
@@ -1143,8 +1368,14 @@ async function loadRequests(){try{
    msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
   }catch(e){const errors={employee_has_pending_request:"لدى الموظف طلب باج قيد المراجعة بالفعل.",replacement_request_already_exists:"يوجد طلب استبدال قيد المراجعة أو معتمد لهذا الباج."};msg(errors[e.message]||e.message);}
  });
+ $("#requestRows").querySelectorAll("[data-revoke-badge]").forEach(b=>b.onclick=async()=>{
+  const note=await adminDialog({title:"إبطال الباج",message:"سيتم إبطال الباج ومنع اعتباره صالحاً عند مسح QR. سيبقى السجل محفوظاً للتدقيق ولا يُحذف التاريخ. اكتب سبب الإبطال.",mode:"text"});
+  if(!note)return;
+  try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.revokeBadge)+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:"replaced",note:note.trim()})});msg("تم إبطال الباج مع الاحتفاظ بسجل التدقيق.",true);await loadRequests();await loadAudit();}
+  catch(e){msg(e.message);}
+ });
  $("#requestRows").querySelectorAll("[data-condition]").forEach(b=>b.onclick=async()=>{
-  const choice=await adminDialog({title:"تحديث حالة الباج",message:"اختر الحالة الجديدة.",mode:"choice",options:[{value:"active",label:"سليم"},{value:"damaged",label:"تالف"},{value:"lost",label:"مفقود"}]});
+  const choice=await adminDialog({title:"تحديث حالة الباج",message:"اختر الحالة الجديدة.",mode:"choice",options:[{value:"active",label:"سليم"},{value:"damaged",label:"تالف"},{value:"lost",label:"مفقود"},{value:"replaced",label:"إبطال الباج"}]});
   if(!choice)return;
   const note=await adminDialog({title:"سبب تحديث الحالة",message:"يجب تسجيل سبب واضح للعملية.",mode:"text"});if(!note)return;
   try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.condition)+"/condition",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({condition:choice,note:note.trim()})});msg("تم تحديث موقف الباج وتسجيل العملية.",true);loadRequests();}catch(e){msg(e.message);}
@@ -1223,10 +1454,10 @@ async function loadPermissionManagement(){
 function renderPermissionEditor(){
  const account=managedUsers.find(x=>x.id===$("#managedAccount").value);
  const target=$("#permissionChoices");
- if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;$("#scopeEditor").hidden=true;managedScopes=[];return;}
+ if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;$("#deleteManagedAccount").disabled=true;$("#scopeEditor").hidden=true;managedScopes=[];return;}
  managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
- $("#disableManagedAccount").disabled=!account.active;
+ $("#disableManagedAccount").disabled=!account.active;$("#deleteManagedAccount").disabled=account.active||account.role!=="hr_manager";
  target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
  $("#scopeEditor").hidden=account.role!=="hr_manager";
  if(account.role==="hr_manager")loadScopeEditor(account.id);
@@ -1292,7 +1523,26 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
   await loadPermissionManagement();await loadHrUsers();
  }catch(error){$("#permissionFeedback").textContent=error.message;$("#permissionFeedback").className="error";}
 });
-async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
+$("#deleteManagedAccount").addEventListener("click",async()=>{
+ const id=$("#managedAccount").value;
+ const account=managedUsers.find(x=>x.id===id);
+ if(!account||account.active||account.role!=="hr_manager")return;
+ if(!await adminDialog({title:"حذف نهائي لحساب الموارد البشرية",message:"سيُحذف الحساب المعطّل نهائياً فقط إذا لم تكن له سجلات تدقيق كمنفذ أو صلاحيات منحها. الحسابات ذات التاريخ الإداري تبقى محفوظة ويجب أرشفتها. هل تريد المتابعة؟"}))return;
+ const button=$("#deleteManagedAccount");button.disabled=true;
+ try{
+  await api("/api/admin/users/"+encodeURIComponent(id)+"/delete",{method:"POST"});
+  $("#permissionFeedback").textContent="تم حذف الحساب غير المرتبط بتاريخ تدقيق أو منح صلاحيات.";
+  $("#permissionFeedback").className="ok";
+  $("#managedAccount").value="";
+  await loadPermissionManagement();await loadHrUsers();await loadAudit();
+ }catch(error){
+  const labels={user_must_be_disabled_before_delete:"أوقف الحساب أولاً قبل الحذف.",user_has_audit_or_grant_history_archive_only:"للحساب تاريخ تدقيق أو منح صلاحيات؛ لا يمكن حذفه حفاظاً على السجل الإداري.",cannot_delete_current_admin:"لا يمكن حذف حسابك الحالي."};
+  $("#permissionFeedback").textContent=labels[error.message]||error.message;
+  $("#permissionFeedback").className="error";
+ }finally{button.disabled=false;}
+});
+
+async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"' aria-label='حذف أو إيقاف المستخدم'>🗑 إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 

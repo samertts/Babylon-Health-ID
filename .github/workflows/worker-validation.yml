@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
+    branches: [main, improve/ux-free-tier-optimization-2026-12-31, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
   pull_request:
     branches: [main, release/badge-identity-current-main]
   workflow_dispatch:
@@ -26,6 +26,10 @@ jobs:
           node --check public/sw.js
           node tests/test_ocr_contract.cjs
           node tests/test_data_quality_runtime.cjs
+          node tests/test_pwa_ux_contract.cjs
+          node tests/test_org_scoped_badge_routes.cjs
+          node tests/test_badge_workplace_portrait_archive.cjs
+          node tests/test_new_only_import_and_org_preview.cjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
@@ -75,12 +79,15 @@ jobs:
           replacement_indexes = {row[1] for row in db.execute("PRAGMA index_list(badge_requests)")}
           if "idx_badge_replacement_once" not in replacement_indexes:
               raise SystemExit("Missing unique replacement-request index")
+          employee_indexes = {row[1] for row in db.execute("PRAGMA index_list(employees)")}
+          if "idx_employees_number_casefold_unique" not in employee_indexes:
+              raise SystemExit("Missing case-insensitive unique employee-number index")
 
           print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
-        run: npx --yes wrangler@4.177.0 deploy --dry-run
+        run: npx --yes wrangler@4.177.0 deploy --dry-run --env=""
       - name: Wrangler preview dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run --env preview
