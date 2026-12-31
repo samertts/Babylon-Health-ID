@@ -97,6 +97,41 @@ button[aria-busy="true"]{cursor:progress;opacity:.8}
  .table-wrap tbody td:empty::after{content:"—";color:var(--muted)}
  .table-wrap tbody td button{max-width:100%;margin:2px 0;white-space:normal}
 }
+
+/* Workspace redesign */
+.admin-welcome{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px;margin:12px 0;background:linear-gradient(120deg,#092e57,#174e7d);color:#fff;border-radius:16px}
+.admin-welcome h2{color:#fff;margin:0;font-size:clamp(1.2rem,2.5vw,1.65rem)}
+.admin-welcome .muted{color:#dce8f3;margin:4px 0 0}
+.admin-welcome .panel-kicker{color:#f0cf78}
+.admin-date{font-size:13px;color:#e1edf8;white-space:nowrap}
+.workspace-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 22px}
+.workspace-tile{display:flex;flex-direction:column;gap:5px;min-height:112px;padding:16px;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 16px #092e5709;transition:border-color .15s,transform .15s}
+.workspace-tile:hover{border-color:#8aa9c5;transform:translateY(-2px)}
+.workspace-tile strong{color:var(--navy);font-size:15px}
+.workspace-tile span{font-size:13px;color:var(--muted)}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.assistant-shell{position:fixed;left:20px;bottom:18px;z-index:9999;direction:rtl;pointer-events:none}
+.assistant-launcher{pointer-events:auto;display:grid;place-items:center;width:58px;height:58px;min-height:58px;padding:0;border-radius:50%;font-size:27px;line-height:1;background:#0b3b68;color:#fff;box-shadow:0 8px 28px #092e5740;border:2px solid #fff;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.assistant-launcher:hover{transform:translateY(-2px);box-shadow:0 12px 32px #092e5755}
+.assistant-launcher:focus-visible{outline:3px solid #e3a008;outline-offset:3px}
+.assistant-dialog{pointer-events:auto;position:absolute;left:0;bottom:72px;width:min(410px,calc(100vw - 28px));max-height:min(72vh,650px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 60px #092e5730;padding:16px}
+.assistant-dialog[hidden]{display:none!important}
+.assistant-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.assistant-head h2{font-size:1.1rem;margin:0}
+.assistant-head button{min-height:34px;padding:5px 10px}
+.assistant-messages{display:grid;gap:9px;max-height:260px;overflow:auto;padding:8px 2px}
+.assistant-message{margin:0;padding:10px 12px;border-radius:11px;background:#f1f5f9;line-height:1.7;font-size:14px}
+.assistant-message.user{background:#e8f1fa;border-right:3px solid #477da8}
+.assistant-message a{color:#155b91;font-weight:700}
+.assistant-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.assistant-suggestions button{font-size:12px;min-height:34px;padding:5px 9px;margin:0;background:#edf2f7;color:#173d60}
+.assistant-input-row{display:flex;gap:7px}
+.assistant-input-row input{min-width:0;flex:1}
+.assistant-input-row button{margin:0}
+.assistant-disclaimer{font-size:11px;color:var(--muted);margin:10px 0 0}
+@media(max-width:760px){.workspace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-welcome{align-items:flex-start;flex-direction:column}.assistant-shell{left:10px;bottom:10px}.assistant-launcher{width:54px;height:54px;min-height:54px}.assistant-dialog{bottom:66px}}
+@media(max-width:420px){.workspace-grid{grid-template-columns:1fr}.workspace-tile{min-height:80px}.assistant-dialog{width:calc(100vw - 20px)}}
+
 </style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
@@ -115,7 +150,7 @@ button[aria-busy="true"]{cursor:progress;opacity:.8}
 <section id="employeeMovePanel" class="card" hidden><h4>نقل الموظف إلى وحدة أخرى</h4><input id="moveEmployeeId" type="hidden"><label for="moveEmployeeUnit">الوحدة الجديدة</label><select id="moveEmployeeUnit"><option value="">اختر الوحدة</option></select><label for="moveEmployeeReason">سبب النقل</label><textarea id="moveEmployeeReason" rows="3" maxlength="500" placeholder="اكتب سبب النقل الإداري"></textarea><button id="saveEmployeeMove" type="button">حفظ النقل</button><button id="cancelEmployeeMove" type="button" class="secondary">إلغاء</button></section>
 <section id="employeeHistoryPanel" class="card" hidden><div class="actions"><h4>السجل التاريخي للارتباطات</h4><button id="closeEmployeeHistory" type="button" class="secondary">إغلاق</button></div><div class="table-wrap"><table><thead><tr><th>الوحدة</th><th>من تاريخ</th><th>إلى تاريخ</th><th>سبب الحركة</th><th>المنفذ</th></tr></thead><tbody id="employeeHistoryRows"></tbody></table></div></section>
 <section class="card"><div class="actions"><h4>سجل دفعات الاستيراد</h4><button id="refreshEmployeeImports" type="button" class="secondary">تحديث السجل</button></div><div class="table-wrap"><table><thead><tr><th>الملف</th><th>النوع</th><th>الحالة</th><th>السجلات</th><th>الأخطاء</th><th>التحذيرات</th><th>التاريخ</th><th>الإجراء</th></tr></thead><tbody id="employeeImportHistory"></tbody></table></div></section></div>
-<div id="adminPanel" hidden><nav class="dashboard-nav" aria-label="التنقل في لوحة التحكم"><a href="#statsSection">الإحصائيات</a><a href="#usersSection">الحسابات</a><a href="#auditSection">سجل التدقيق</a><a href="#hrAccountsSection">الموارد البشرية</a><a href="#orgSection">الهيكل التنظيمي</a><a href="#brandingSection">الشعار</a><a href="#designsSection">التصاميم</a><a href="#requestsSection">طلبات الباج</a></nav><h3 id="statsSection" class="dashboard-section">مؤشرات المنصة</h3><div id="statsCards" class="grid" aria-live="polite"><div class="card"><strong>جارٍ تحميل الإحصائيات…</strong></div></div>
+<div id="adminPanel" hidden><div class="admin-welcome"><div><p class="panel-kicker">مساحة العمل الإدارية</p><h2>مركز إدارة الهوية الوظيفية</h2><p class="muted">الوصول إلى المهام والبيانات حسب صلاحيات الحساب.</p></div><span id="adminToday" class="admin-date"></span></div><nav class="dashboard-nav" aria-label="التنقل في لوحة التحكم"><a href="#homeSection">الرئيسية</a><a href="#statsSection">الإحصائيات</a><a href="#usersSection">الحسابات</a><a href="#auditSection">سجل التدقيق</a><a href="#hrAccountsSection">الموارد البشرية</a><a href="#orgSection">الهيكل التنظيمي</a><a href="#brandingSection">الشعار</a><a href="#designsSection">التصاميم</a><a href="#requestsSection">طلبات الباج</a></nav><h3 id="homeSection" class="dashboard-section">الرئيسية ومركز المهام</h3><div class="workspace-grid"><a class="workspace-tile" href="#requestsSection"><strong>طلبات الباج</strong><span>مراجعة الطلبات وإجراءات الاعتماد</span></a><a class="workspace-tile" href="#employeesSection"><strong>سجل الموظفين</strong><span>إدارة بيانات الموظفين والاستيراد</span></a><a class="workspace-tile" href="#designsSection"><strong>التصاميم والطباعة</strong><span>إدارة الوجهين ومعاينة التصميم</span></a><a class="workspace-tile" href="#orgSection"><strong>الهيكل التنظيمي</strong><span>الشعب والمراكز والوحدات</span></a><a class="workspace-tile" href="#usersSection"><strong>الحسابات والصلاحيات</strong><span>إدارة الحسابات والتفويض</span></a><a class="workspace-tile" href="#auditSection"><strong>سجل التدقيق</strong><span>مراجعة العمليات الإدارية</span></a></div><h3 id="statsSection" class="dashboard-section">مؤشرات المنصة</h3><div id="statsCards" class="grid" aria-live="polite"><div class="card"><strong>جارٍ تحميل الإحصائيات…</strong></div></div>
 <section id="deviceDiagnostics" class="card" aria-labelledby="deviceDiagnosticsTitle">
  <h3 id="deviceDiagnosticsTitle">تشخيص أداء جهاز المستخدم</h3>
  <p class="muted">فحص محلي عند الطلب فقط. لا تُرسل هذه المعلومات إلى الخادم ولا تُحفظ بعد إغلاق الصفحة.</p>
@@ -135,4 +170,16 @@ button[aria-busy="true"]{cursor:progress;opacity:.8}
 <h3 id="brandingSection" class="dashboard-section">الشعار الرسمي</h3><label>رفع شعار دائرة صحة بابل</label><input id="logoFile" type="file" accept="image/png,image/jpeg,image/webp"><button id="uploadLogo">حفظ الشعار</button>
 <h3 id="designsSection" class="dashboard-section">التصاميم ومحرك الطباعة</h3><p class="muted">مواصفات الطباعة المعتمدة: 54 × 86 ملم، مساحة علوية خالية 10 ملم لثقب الحمال، ورمز QR خلفي بمساحة 25 × 25 ملم. يجب اعتماد التصميم بعد معاينة الوجهين واختبار قراءة الرمز من نسخة مطبوعة فعلية.</p><label>اسم التصميم</label><input id="designName"><div class="grid"><div><label>الوجه الأمامي</label><input id="designFront" type="file" accept="image/png,image/jpeg,image/webp"></div><div><label>الوجه الخلفي</label><input id="designBack" type="file" accept="image/png,image/jpeg,image/webp"></div></div><button id="uploadDesign">رفع التصميم للمراجعة</button><label for="designSearch">بحث في التصاميم</label><input id="designSearch" type="search" placeholder="ابحث باسم التصميم أو حالته"><div class="table-wrap"><table><thead><tr><th>التصميم</th><th>الوجه الأمامي</th><th>الوجه الخلفي</th><th>الحالة</th><th>التفعيل</th><th>الإجراء</th></tr></thead><tbody id="designRows"></tbody></table></div>
 <h3 id="requestsSection" class="dashboard-section">طلبات الباجات</h3><div class="actions"><button id="reloadRequests" class="secondary">تحديث الطلبات</button></div><label for="requestSearch">بحث في طلبات الباج</label><input id="requestSearch" type="search" placeholder="ابحث بالاسم أو الرقم الوظيفي أو المركز أو الحالة"><div class="table-wrap"><table><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>محل العمل</th><th>حالة الطلب</th><th>موقف الباج</th><th>الإجراء</th></tr></thead><tbody id="requestRows"></tbody></table></div></div></section>
-<div class="notice muted"><strong>تنبيه الخصوصية:</strong> لا تُدخل بيانات وطنية أو صوراً شخصية حقيقية قبل استكمال إعدادات D1 وKV، والاختبارات الأمنية والتشغيلية، والحصول على موافقة دائرة صحة بابل.</div></main><footer>دائرة صحة بابل – قطاع الهاشمية | منصة الهويات الوظيفية</footer></body></html>
+<div class="notice muted"><strong>تنبيه الخصوصية:</strong> لا تُدخل بيانات وطنية أو صوراً شخصية حقيقية قبل استكمال إعدادات D1 وKV، والاختبارات الأمنية والتشغيلية، والحصول على موافقة دائرة صحة بابل.</div>
+<section id="platformAssistant" class="assistant-shell" aria-label="مساعد المنصة">
+ <button id="assistantLauncher" class="assistant-launcher" type="button" aria-label="فتح المساعد الذكي" title="المساعد الذكي" aria-haspopup="dialog" aria-controls="assistantDialog">✦</button>
+ <section id="assistantDialog" class="assistant-dialog" role="dialog" aria-modal="false" aria-labelledby="assistantTitle" hidden>
+  <div class="assistant-head"><div><p class="panel-kicker">مساعدة وإرشاد</p><h2 id="assistantTitle">المساعد الذكي للمنصة</h2></div><button id="assistantClose" class="secondary" type="button" aria-label="إغلاق المساعد">إغلاق</button></div>
+  <p class="muted">يساعدك في الوصول إلى الوظائف وفهم الإجراءات وتشخيص المشكلات الشائعة. لا يغيّر بيانات الموظفين أو الصلاحيات نيابةً عنك.</p>
+  <div id="assistantMessages" class="assistant-messages" role="log" aria-live="polite"><p class="assistant-message">مرحباً. اكتب ما تريد إنجازه، مثل: فتح طلبات الباج، البحث عن موظف، الطباعة، أو مشكلة تسجيل الدخول.</p></div>
+  <div class="assistant-suggestions"><button type="button" data-assistant-prompt="كيف أراجع طلبات الباج؟">مراجعة الطلبات</button><button type="button" data-assistant-prompt="كيف أطبع الباج؟">الطباعة</button><button type="button" data-assistant-prompt="كيف أستورد الموظفين من Excel؟">استيراد Excel</button><button type="button" data-assistant-prompt="كيف أدير الصلاحيات؟">الصلاحيات</button></div>
+  <form id="assistantForm" class="assistant-input-row"><label class="sr-only" for="assistantInput">اكتب سؤالك للمساعد</label><input id="assistantInput" type="text" maxlength="500" placeholder="اكتب سؤالك أو اسم المهمة…" autocomplete="off"><button type="submit">إرسال</button></form>
+  <p class="assistant-disclaimer">الإصدار الحالي مساعد إرشادي محلي؛ لا يرسل بيانات الموظفين إلى خدمات ذكاء اصطناعي خارجية. الإجابات محددة مسبقاً وليست تحليلاً حراً بالذكاء الاصطناعي.</p>
+ </section>
+</section>
+</main><footer>دائرة صحة بابل – قطاع الهاشمية | منصة الهويات الوظيفية</footer></body></html>
