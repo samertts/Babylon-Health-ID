@@ -1184,7 +1184,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY r.submitted_at DESC LIMIT 500").bind(user.id,user.role).all();
     return json({requests:rows.results});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
@@ -1192,8 +1192,9 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"badges.condition")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
-    const current=await env.DB.prepare("SELECT status,badge_condition FROM badge_requests WHERE id=?").bind(conditionMatch[1]).first();
+    const current=await env.DB.prepare("SELECT r.status,r.badge_condition,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(conditionMatch[1]).first();
     if(!current) return json({error:"badge_not_found"},404);
+    if(!await hasScopedPermission(env,user,"badges.condition",current.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
     const results=await env.DB.batch([
@@ -1213,10 +1214,11 @@ async function route(req,env) {
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
     const original=await env.DB.prepare(
-      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active " +
+      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
+    if(!await hasScopedPermission(env,user,"requests.review",original.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<new Date().toISOString().slice(0,10))
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
@@ -1270,10 +1272,11 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
-      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active " +
+      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=? AND r.status='pending'"
     ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
+    if(!await hasScopedPermission(env,user,"requests.review",target.org_unit_id)) return json({error:"request_not_pending"},404);
     if(data.status==="approved"&&!target.employee_active) return json({error:"employee_inactive"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
@@ -1327,8 +1330,8 @@ async function route(req,env) {
   if(photoMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
-    if(!row) return json({error:"not_found"},404);
+    const row=await env.DB.prepare("SELECT r.portrait_key,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(photoMatch[1]).first();
+    if(!row||!await hasScopedPermission(env,user,"requests.read",row.org_unit_id)) return json({error:"not_found"},404);
     const response=await getPrivateFileResponse(env,row.portrait_key);
     if(!response) return json({error:"photo_not_found"},404);
     const headers=new Headers(response.headers);headers.set("Content-Disposition","inline; filename=portrait");
@@ -1338,8 +1341,9 @@ async function route(req,env) {
   const printedMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/printed$","i"));
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until,employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
+    const existing=await env.DB.prepare("SELECT r.status,r.badge_condition,r.valid_until,r.employee_id,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
     if(!existing) return json({error:"request_not_found"},404);
+    if(!await hasScopedPermission(env,user,"requests.print",existing.org_unit_id)) return json({error:"request_not_found"},404);
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -1370,6 +1374,7 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(!await hasScopedPermission(env,user,"requests.print",row.org_unit_id)) return json({error:"approved_request_required"},404);
     if(!row.design_id) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
