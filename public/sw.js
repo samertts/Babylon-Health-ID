@@ -89,9 +89,13 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         const update = fetch(request).then((response) => {
-          if (response.ok) caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
+          if (response.ok) {
+            return caches.open(CACHE_NAME)
+              .then((cache) => cache.put(request, response.clone()))
+              .then(() => response);
+          }
           return response;
-        });
+        }).catch(() => cached || Response.error());
         return cached || update;
       })
     );
