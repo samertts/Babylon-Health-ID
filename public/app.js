@@ -1447,3 +1447,7 @@ function initializeLoginExperience(){
  [username,password].forEach(field=>field.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();submit();}}));
 }
 initializeLoginExperience();
+
+
+// Privacy-first Firebase Analytics: load only after explicit consent.
+import("/analytics.js").catch(() => {});
