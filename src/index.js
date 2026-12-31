@@ -377,7 +377,7 @@ async function route(req,env) {
       appId:env.FIREBASE_APP_ID||"",
       measurementId:env.FIREBASE_MEASUREMENT_ID||""
     };
-    const firebaseRequired=["apiKey","authDomain","projectId","messagingSenderId","appId"];
+    const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"];
     const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
     const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
     const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
