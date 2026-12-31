@@ -275,6 +275,32 @@ function snap(videoId,canvasId){
  c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
  return c;
 }
+async function evaluatePortraitQuality(image,width,height){
+ const status=$("#portraitQualityStatus");
+ if(width<480||height<480||width*height<500000)throw Error("الصورة منخفضة الدقة. استخدم صورة لا يقل ضلعها الأقصر عن 480 بكسل.");
+ const sample=document.createElement("canvas");sample.width=160;sample.height=200;
+ const context=sample.getContext("2d",{willReadFrequently:true});if(!context)throw Error("تعذر فحص جودة الصورة محلياً.");
+ context.drawImage(image,0,0,160,200);
+ const pixels=context.getImageData(0,0,160,200).data;
+ let sum=0,sumSq=0;
+ const gray=new Float32Array(160*200);
+ for(let i=0,p=0;i<pixels.length;i+=4,p++){const value=(pixels[i]*299+pixels[i+1]*587+pixels[i+2]*114)/1000;gray[p]=value;sum+=value;sumSq+=value*value;}
+ const count=gray.length,mean=sum/count,contrast=Math.sqrt(Math.max(0,sumSq/count-mean*mean));
+ let edgeSum=0,edgeSq=0,edgeCount=0;
+ for(let y=1;y<199;y++)for(let x=1;x<159;x++){const i=y*160+x;const lap=gray[i-160]+gray[i+160]+gray[i-1]+gray[i+1]-4*gray[i];edgeSum+=lap;edgeSq+=lap*lap;edgeCount++;}
+ const blurVariance=Math.max(0,edgeSq/edgeCount-(edgeSum/edgeCount)**2);
+ if(mean<38)throw Error("الصورة مظلمة جداً ولا تظهر ملامح الوجه. أعد التصوير بإضاءة أمامية.");
+ if(mean>224)throw Error("الصورة شديدة السطوع. ابتعد عن الضوء المباشر وأعد التصوير.");
+ if(contrast<18)throw Error("التباين ضعيف جداً. اختر خلفية وإضاءة أفضل.");
+ if(blurVariance<8)throw Error("الصورة غير واضحة أو مهزوزة. ثبّت الهاتف وأعد التصوير.");
+ let faceDetected=null;
+ if("FaceDetector" in window){
+  try{const detector=new FaceDetector({fastMode:true,maxDetectedFaces:3});const faces=await detector.detect(image);faceDetected=faces.length>0;if(!faceDetected)throw Error("لم يتم اكتشاف وجه في الصورة. يجب أن تكون صورة شخصية أمامية وواضحة.");}
+  catch(error){if(error?.message?.includes("لم يتم اكتشاف وجه"))throw error;faceDetected=null;}
+ }
+ if(status)status.textContent="فحص الجودة: الدقة "+width+"×"+height+"، الإضاءة والتباين والحدة مقبولة مبدئياً. "+(faceDetected===true?"تم اكتشاف وجه.":"تعذر فحص وجود الوجه آلياً في هذا المتصفح؛ يلزم تأكيدك البصري.");
+ return {width,height,mean,contrast,blurVariance,faceDetected,requiresManualConfirmation:faceDetected!==true};
+}
 async function drawPortraitPreview(source){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
  let image=source,bitmap=null;
@@ -285,6 +311,7 @@ async function drawPortraitPreview(source){
   }
   const width=image.width||image.videoWidth,height=image.height||image.videoHeight;
   if(!width||!height)throw Error("تعذر قراءة أبعاد الصورة.");
+  window.portraitQuality=await evaluatePortraitQuality(image,width,height);
   const scale=Math.min(canvas.width/width,canvas.height/height);
   const drawWidth=width*scale,drawHeight=height*scale;
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -295,7 +322,7 @@ async function drawPortraitPreview(source){
 }
 function clearPortraitPreview(){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
- ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;
+ ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;window.portraitQuality=null;const status=$("#portraitQualityStatus");if(status)status.textContent="سيتم فحص دقة الصورة والإضاءة والوضوح محلياً قبل الإرسال.";const confirm=$("#portraitFaceConfirm");if(confirm)confirm.checked=false;
 }
 let ocrWorkerPromise=null;
 function normalizeOcrDigits(value){
@@ -536,6 +563,31 @@ $("#installApp").onclick=async()=>{
   if(choice?.outcome!=="accepted")msg("لم يتم التثبيت. يمكنك المحاولة لاحقاً عند ظهور خيار التثبيت مجدداً أو استخدام قائمة المتصفح.");
  }catch(error){msg("تعذر فتح نافذة التثبيت: "+(error.message||"خطأ غير معروف"));}
 };
+let nfcReader=null,nfcAbortController=null;
+$("#startNfcRead").onclick=async()=>{
+ const status=$("#nfcStatus"),start=$("#startNfcRead"),stop=$("#stopNfcRead");
+ if(!("NDEFReader" in window)){status.textContent="هذا المتصفح لا يدعم Web NFC. جرّب Chrome على Android مع تفعيل NFC؛ وحتى عند توفره لا يستطيع هذا الفحص قراءة بيانات الشريحة الوطنية المحمية أو إرسال APDU.";return;}
+ if(!window.isSecureContext){status.textContent="يلزم HTTPS لتشغيل NFC.";return;}
+ try{
+  nfcAbortController=new AbortController();nfcReader=new NDEFReader();
+  nfcReader.onreading=event=>{
+   const records=[];
+   for(const record of event.message.records){
+    if(record.recordType==="text"){
+     try{const decoder=new TextDecoder(record.encoding||"utf-8");records.push(decoder.decode(record.data));}catch{}
+    }else records.push("[سجل NFC من النوع: "+record.recordType+"]");
+   }
+   const text=records.join("\\n").slice(0,4000);
+   if(text){$("#ocrText").value=($("#ocrText").value+"\\n"+text).trim();status.textContent="تمت قراءة سجل NDEF عام. راجع النص يدوياً؛ لم يتم إثبات هوية حامل البطاقة.";}
+   else status.textContent="تم اكتشاف وسم NFC لكنه لا يحتوي سجلات نصية قابلة للعرض.";
+  };
+  nfcReader.onreadingerror=()=>{status.textContent="تعذر قراءة سجل NDEF. قد تكون الشريحة محمية أو تستخدم بروتوكولاً غير مدعوم في Web NFC.";};
+  await nfcReader.scan({signal:nfcAbortController.signal});
+  start.disabled=true;stop.disabled=false;
+  status.textContent="قرّب البطاقة من ظهر الهاتف. هذا الفحص ينتظر NDEF فقط ولا ينفذ أوامر الشريحة الوطنية.";
+ }catch(error){status.textContent=error?.name==="NotAllowedError"?"رفض المستخدم إذن NFC.":error?.name==="NotSupportedError"?"NFC غير متاح في هذا الجهاز.":"تعذر بدء NFC: "+(error?.message||"خطأ غير معروف");}
+};
+$("#stopNfcRead").onclick=()=>{nfcAbortController?.abort();nfcAbortController=null;nfcReader=null;$("#startNfcRead").disabled=false;$("#stopNfcRead").disabled=true;$("#nfcStatus").textContent="تم إيقاف فحص NFC.";};
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(async b=>{if(!b){msg("تعذر تجهيز الصورة");return;}try{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});await drawPortraitPreview(c);}catch(e){window.portraitFile=null;clearPortraitPreview();msg(e.message);}},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size<1||f.size>5*1024*1024){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("اختر صورة JPEG أو PNG أو WebP لا تتجاوز 5 ميغابايت.");return;}try{const previewed=await drawPortraitPreview(f);window.portraitFile=f;if(!previewed)msg("تم اختيار الصورة. المعاينة غير مدعومة في هذا المتصفح.",true);}catch(error){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("تعذر معاينة الصورة: "+error.message);}};
@@ -579,7 +631,7 @@ async function sanitizePortrait(file) {
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
-$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد إلا بعد تسجيله تالفاً أو مفقوداً واتباع إجراء الاستبدال.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي قبل إصدار باج آخر."};msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");if(window.portraitQuality?.requiresManualConfirmation&&!$("#portraitFaceConfirm").checked)throw Error("أكد يدوياً أن الوجه واضح والملامح ظاهرة قبل إرسال الصورة.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد إلا بعد تسجيله تالفاً أو مفقوداً واتباع إجراء الاستبدال.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي قبل إصدار باج آخر."};msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{
  const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
  const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
