@@ -536,6 +536,17 @@ $("#testPush").onclick=async()=>{
  }catch(error){status.textContent=error.message||"فشل اختبار Firebase.";status.className="error";}
  finally{button.disabled=false;}
 };
+$("#rotatePushKeys").onclick=async()=>{
+ const button=$("#rotatePushKeys"),status=$("#pushKeyRotationStatus");
+ if(!confirm("سيتم إعادة تشفير دفعة لا تتجاوز 50 رمز إشعار في قاعدة Preview. تأكد أنك أضفت المفتاحين V1 وV2 إلى بيئة Preview."))return;
+ try{
+  button.disabled=true;status.textContent="جارٍ ترحيل دفعة مفاتيح…";
+  const result=await api("/api/admin/security/push-token-rotation",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  status.textContent="تم ترحيل "+result.migrated+" رمز. المتبقي: "+result.remaining+". "+(result.complete?"اكتمل ترحيل السجلات؛ لا تغيّر المفتاح النشط قبل التحقق من الإرسال.":"أعد تشغيل العملية لترحيل الدفعة التالية.");
+  status.className=result.failed?"error":"ok";
+ }catch(error){status.textContent=error.message||"تعذر ترحيل مفاتيح الإشعارات.";status.className="error";}
+ finally{button.disabled=false;}
+};
 $("#disablePush").onclick=async()=>{
  const button=$("#disablePush"),enableButton=$("#enablePush"),status=$("#pushStatus");
  try{
