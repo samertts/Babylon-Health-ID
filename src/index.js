@@ -1484,6 +1484,19 @@ async function route(req,env) {
     if(!result[0]?.meta?.changes) return json({error:"inactive_hr_user_not_found"},404);
     return json({enabled:true});
   }
+  if(path==="/api/admin/registration-coverage"&&method==="GET") {
+    if(!await hasPermission(env,user,"employees.read"))return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='employees.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id), latest AS (SELECT employee_id,status,submitted_at,ROW_NUMBER() OVER(PARTITION BY employee_id ORDER BY submitted_at DESC) AS rn FROM badge_requests) SELECT e.id,e.employee_number,e.full_name,e.job_title,e.active,e.org_unit_id,o.name AS org_unit,o.kind AS org_kind,l.status AS request_status,l.submitted_at FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN latest l ON l.employee_id=e.id AND l.rn=1 WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY o.name,e.full_name LIMIT 1000").bind(user.id,user.role).all();
+    const employees=rows.results||[];
+    const counts={total:employees.length,not_registered:0,pending:0,approved:0,rejected:0,printed:0,inactive:0};
+    for(const row of employees){
+      if(!row.active){counts.inactive++;continue;}
+      if(!row.request_status)counts.not_registered++;
+      else if(Object.prototype.hasOwnProperty.call(counts,row.request_status))counts[row.request_status]++;
+    }
+    return json({employees,counts,generated_at:new Date().toISOString()});
+  }
+
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
