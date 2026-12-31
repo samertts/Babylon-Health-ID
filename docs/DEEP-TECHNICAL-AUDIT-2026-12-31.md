@@ -11,6 +11,7 @@
 The system has a sound baseline architecture for a lightweight Iraqi public-sector badge portal: Cloudflare Worker + D1 + KV, server-side permissions, scoped HR access, PWA shell, and optional Firebase Web Push. However, the evidence does **not** support declaring Stable v1.0 or claiming 99% operational reliability.
 
 Confirmed blockers and high-priority gaps:
+0. **Critical data-residency mismatch:** Production D1 reports running_in_region=EEUR and jurisdiction=null. This is not Iraq-hosted and is not locked to an approved Iraqi jurisdiction. Cloudflare D1 currently has no Middle East location hint or Iraq jurisdiction.
 1. PWA install prompt handling was coupled to a lazily loaded push module, so the install event could be missed and the install button could remain unavailable.
 2. Previously registered devices did not reliably reattach the foreground FCM listener after a page reload.
 3. Device revocation accepted only the FCM token and did not prove the employee identity at the endpoint.
@@ -49,6 +50,7 @@ Production schema inspection found the expected application tables and integrity
 
 | Priority | Finding | Impact | Recommended remediation | Status |
 |---|---|---|---|---|
+| Critical | Production employee data is stored outside Iraq | D1 reports EEUR with no jurisdiction lock; Cloudflare D1 does not offer an Iraq/Middle East jurisdiction. This may conflict with public-sector data residency and sovereignty requirements | Obtain written approval from the Iraqi data owner/security authority, or migrate sensitive records and files to an approved Iraqi data center. Keep only non-sensitive static delivery at the edge. Do not migrate until the target and legal basis are approved | Blocker |
 | Critical | No independent restore drill demonstrated | A backup that cannot be restored is not a recovery control | Export D1 and KV separately, encrypt and store outside the operational account, restore to isolated resources, compare row counts and object hashes | Open |
 | High | Administrator MFA not enforced | Password compromise can expose the entire employee registry and badge system | Add MFA for system administrators; require re-authentication for sensitive actions; define recovery codes and break-glass process | Open |
 | High | FCM send is synchronous in request/review handlers | Google API latency can delay user actions and increase Worker timeout risk | Introduce a transactional outbox; dispatch with ctx.waitUntil or a retryable queue; keep request/approval commit independent from push delivery | Open |
@@ -97,9 +99,12 @@ Stable v1.0 should remain blocked until:
 7. Analytics accept/reject/revoke behavior is verified by network inspection and Firebase DebugView.
 8. No sensitive employee data is emitted to analytics, browser caches, URLs, or logs.
 
-**Conclusion:** The architecture is viable, but production readiness is not established. Continue with isolated Preview hardening; preserve Production data and secrets; do not claim full Firebase or badge workflow acceptance until physical-device tests pass.
+**Conclusion:** The application architecture is viable, but the current hosting choice is not proven suitable for Iraqi public-sector personal data. Production D1 is in Eastern Europe, not Iraq. Resolve data-residency approval or move sensitive data to an approved Iraqi facility before a wider rollout. Continue with isolated Preview hardening; preserve Production data and secrets; do not claim full Firebase or badge workflow acceptance until physical-device tests pass.
 
 ## 8. External platform constraints / حدود المنصات الخارجية
+
+- The production D1 metadata was queried directly: running_in_region is EEUR and jurisdiction is null. Cloudflare D1 location documentation says the Middle East location hint is not supported and supported jurisdiction locks are EU, US, and FedRAMP; none is Iraq. This is a critical sovereignty decision for employee identity data. See https://developers.cloudflare.com/d1/configuration/data-location/.
+- Cloudflare R2 jurisdiction restrictions currently support EU, US, and FedRAMP, not Iraq. A move from KV to R2 improves object consistency and capacity but does not solve Iraqi data residency. See https://developers.cloudflare.com/r2/reference/data-location/.
 
 - Cloudflare Workers KV Free currently lists 1 GB storage per account/namespace, 100,000 reads/day, and 1,000 writes/day; KV is eventually consistent and may expose stale values across locations. See https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/concepts/how-kv-works/.
 - Cloudflare R2 Standard currently includes a monthly free tier of 10 GB-month storage, 1 million Class A operations, 10 million Class B operations, and free egress. It is the more suitable object store for private portraits and badge artwork, subject to the included quotas and any overage charges. See https://developers.cloudflare.com/r2/pricing/.
