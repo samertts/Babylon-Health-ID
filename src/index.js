@@ -134,6 +134,8 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
+ // HR accounts are intentionally limited to staff registry and read-only organization lookup.
+ if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
  // Account administration is a platform-wide privilege. It must never be
  // delegated to an HR manager or another non-superuser account.
  if(key==="users.manage")return false;
@@ -143,6 +145,37 @@ async function hasPermission(env,user,key){
 }
 async function requirePermission(env,user,key){
  return await hasPermission(env,user,key);
+}
+
+// A delegated permission is usable only inside an explicitly assigned
+// organizational subtree. A null resource unit is never visible to HR users.
+async function hasScopedPermission(env,user,key,orgUnitId){
+ if(!await hasPermission(env,user,key))return false;
+ if(user.role==="system_admin")return true;
+ if(typeof orgUnitId!=="string"||!orgUnitId)return false;
+ const row=await env.DB.prepare(`WITH RECURSIVE ancestors(id,parent_id) AS (
+   SELECT id,parent_id FROM org_units WHERE id=?
+   UNION ALL
+   SELECT parent.id,parent.parent_id FROM org_units parent JOIN ancestors child ON child.parent_id=parent.id
+ )
+ SELECT 1 AS allowed
+ FROM user_permission_scopes scope
+ JOIN user_permissions permission ON permission.user_id=scope.user_id AND permission.permission_key=scope.permission_key
+ WHERE scope.user_id=? AND scope.permission_key=? AND scope.org_unit_id IN (SELECT id FROM ancestors)
+ LIMIT 1`).bind(orgUnitId,user.id,key).first();
+ return !!row;
+}
+async function hasOrgScope(env,user,orgUnitId){
+ if(user?.role==="system_admin")return true;
+ if(typeof orgUnitId!=="string"||!orgUnitId)return false;
+ const row=await env.DB.prepare(`WITH RECURSIVE ancestors(id,parent_id) AS (
+   SELECT id,parent_id FROM org_units WHERE id=?
+   UNION ALL
+   SELECT parent.id,parent.parent_id FROM org_units parent JOIN ancestors child ON child.parent_id=parent.id
+ )
+ SELECT 1 AS allowed FROM user_permission_scopes scope
+ WHERE scope.user_id=? AND scope.org_unit_id IN (SELECT id FROM ancestors) LIMIT 1`).bind(orgUnitId,user.id).first();
+ return !!row;
 }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
@@ -584,6 +617,7 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||national.length<8||national.length>20||!validPhone(phone)) return json({error:"invalid_employee_fields_or_phone"},400);
     const id=crypto.randomUUID(), unit=data.org_unit_id||null;
+    if(!unit||!await hasScopedPermission(env,user,"employees.write",unit))return json({error:"forbidden_outside_org_scope"},403);
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number,source_type) VALUES(?,?,?,?,?,?,?,?, 'manual')")
@@ -627,6 +661,7 @@ async function route(req,env) {
     if(permissions.includes("users.manage")) return json({error:"users_manage_reserved_for_system_admin"},403);
     const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
+    if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
     try {
       const statements=[
         env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
@@ -640,6 +675,44 @@ async function route(req,env) {
     }
     return json({updated:true,permissions});
   }
+  const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
+  if(userScopes&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
+    const data=await bodyJson(req);
+    if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
+    const scopes=[],seen=new Set();
+    for(const item of data.scopes) {
+      const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
+      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
+      const [grant,unit]=await Promise.all([
+        env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
+        env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
+      ]);
+      if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
+      scopes.push({key,unitId});
+    }
+    try {
+      const statements=[
+        env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
+        ...scopes.map(scope=>env.DB.prepare("INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),target.id,scope.key,scope.unitId,user.id)),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_scopes_replaced","user",target.id,JSON.stringify({scope_count:scopes.length}))
+      ];
+      await env.DB.batch(statements);
+    } catch(error) {
+      console.error("[admin] scope_update_failed",error?.name||"Error");
+      return json({error:"scope_update_failed"},503);
+    }
+    return json({updated:true,scope_count:scopes.length});
+  }
+  if(userScopes&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT s.permission_key,s.org_unit_id,o.name AS org_unit,o.kind FROM user_permission_scopes s JOIN org_units o ON o.id=s.org_unit_id WHERE s.user_id=? ORDER BY s.permission_key,o.name").bind(userScopes[1]).all();
+    return json({scopes:rows.results||[]});
+  }
+
   const userUpdate=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)$/i);
   if(userUpdate&&method==="PUT") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
@@ -656,6 +729,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/imports/preview"&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const data=await bodyJson(req,256*1024);
     if(!data||!["employees","org_units"].includes(data.type)||!Array.isArray(data.rows)||data.rows.length<1||data.rows.length>10)
       return json({error:"invalid_import_chunk_payload",max_rows_per_request:10},400);
@@ -884,6 +958,7 @@ async function route(req,env) {
 
   const importFinalize=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/finalize$/i);
   if(importFinalize&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importFinalize[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
     const canFinalize=batch.import_type==="employees"?await hasPermission(env,user,"employees.write"):await hasPermission(env,user,"org.write");
@@ -902,6 +977,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/hr/imports"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     if(!await hasPermission(env,user,"employees.read")&&!await hasPermission(env,user,"org.read"))return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,import_type,status,source_filename,total_rows,error_count,warning_count,created_at,approved_at,cancelled_at FROM import_batches WHERE (?='system_admin' OR created_by=?) ORDER BY created_at DESC LIMIT 100")
       .bind(user.role,user.id).all();
@@ -909,6 +985,7 @@ async function route(req,env) {
   }
   const importDetail=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)$/i);
   if(importDetail&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     if(!await hasPermission(env,user,"employees.read")&&!await hasPermission(env,user,"org.read"))return json({error:"forbidden"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=? AND (?='system_admin' OR created_by=?)").bind(importDetail[1],user.role,user.id).first();
     if(!batch)return json({error:"import_not_found"},404);
@@ -917,6 +994,7 @@ async function route(req,env) {
   }
   const importCancel=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/cancel$/i);
   if(importCancel&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT id,created_by,status,import_type FROM import_batches WHERE id=?").bind(importCancel[1]).first();
     const canCancel=batch?.import_type==="employees"?await hasPermission(env,user,"employees.write"):await hasPermission(env,user,"org.write");
     if(!canCancel)return json({error:"forbidden"},403);
@@ -931,6 +1009,7 @@ async function route(req,env) {
   }
   const importApprove=path.match(/^\/api\/hr\/imports\/([0-9a-f-]+)\/approve$/i);
   if(importApprove&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"scoped_import_workflow_not_enabled"},403);
     const batch=await env.DB.prepare("SELECT * FROM import_batches WHERE id=?").bind(importApprove[1]).first();
     if(!batch)return json({error:"import_not_found"},404);
     if(batch.import_type==="employees"&&!await hasPermission(env,user,"employees.write"))return json({error:"forbidden"},403);
@@ -957,6 +1036,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees/unassigned"&&method==="GET") {
     if(!await hasPermission(env,user,"employees.read"))return json({error:"forbidden"},403);
+    if(user.role!=="system_admin")return json({error:"unassigned_employee_registry_is_admin_only"},403);
     const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.active,e.created_at,e.source_type,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IS NULL ORDER BY e.full_name LIMIT 1000").all();
     const total=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees WHERE org_unit_id IS NULL").first();
     return json({employees:rows.results,total:Number(total?.total||0)});
@@ -973,6 +1053,7 @@ async function route(req,env) {
     ]);
     if(!employee)return json({error:"employee_not_found"},404);
     if(!unit)return json({error:"org_unit_not_found_or_inactive"},404);
+    if(!await hasScopedPermission(env,user,"employees.write",employee.org_unit_id)||!await hasScopedPermission(env,user,"employees.write",targetId))return json({error:"forbidden_outside_org_scope"},403);
     if(employee.org_unit_id===targetId)return json({error:"employee_already_in_target_unit"},409);
     const now=new Date().toISOString(),oldUnit=employee.org_unit_id;
     const statements=[
@@ -988,7 +1069,9 @@ async function route(req,env) {
   const employeeHistory=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/history$/i);
   if(employeeHistory&&method==="GET") {
     if(!await hasPermission(env,user,"employees.read"))return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? ORDER BY h.valid_from DESC").bind(employeeHistory[1]).all();
+    const employee=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
+    if(!employee||!await hasScopedPermission(env,user,"employees.read",employee.org_unit_id))return json({error:"employee_not_found"},404);
+    const rows=await env.DB.prepare("SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? AND (?='system_admin' OR EXISTS (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM org_units WHERE id=h.org_unit_id UNION ALL SELECT p.id,p.parent_id FROM org_units p JOIN ancestors a ON a.parent_id=p.id) SELECT 1 FROM user_permission_scopes s WHERE s.user_id=? AND s.permission_key='employees.read' AND s.org_unit_id IN (SELECT id FROM ancestors))) ORDER BY h.valid_from DESC").bind(employeeHistory[1],user.role,user.id).all();
     return json({history:rows.results});
   }
 
@@ -999,7 +1082,7 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!await hasPermission(env,user,"employees.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY e.full_name LIMIT 1000").all();
+    const rows=await env.DB.prepare("SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE (?='system_admin' OR EXISTS (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM org_units WHERE id=e.org_unit_id UNION ALL SELECT p.id,p.parent_id FROM org_units p JOIN ancestors a ON a.parent_id=p.id) SELECT 1 FROM user_permission_scopes s JOIN user_permissions p ON p.user_id=s.user_id AND p.permission_key=s.permission_key WHERE s.user_id=? AND p.permission_key='employees.read' AND s.org_unit_id IN (SELECT id FROM ancestors))) ORDER BY e.full_name LIMIT 1000").bind(user.role,user.id).all();
     return json({employees:rows.results});
   }
 
@@ -1036,6 +1119,7 @@ async function route(req,env) {
     try {
       const current=await env.DB.prepare("SELECT id,org_unit_id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
       if(!current)return json({error:"employee_not_found"},404);
+      if(!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
       if((data.org_unit_id||null)!==(current.org_unit_id||null))return json({error:"employee_unit_change_requires_move_endpoint"},409);
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const details=JSON.stringify({employee_number:employeeNo});
@@ -1060,6 +1144,8 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
+    const current=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+    if(!current||!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
     const results=await env.DB.batch([
       env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
       ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
@@ -1394,7 +1480,7 @@ async function route(req,env) {
   }
   if(path==="/api/org-units"&&method==="GET") {
     if(!await hasPermission(env,user,"org.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 ORDER BY kind,name").all();
+    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 AND (?='system_admin' OR EXISTS (WITH RECURSIVE descendants(id) AS (SELECT org_unit_id AS id FROM user_permission_scopes WHERE user_id=? AND permission_key='org.read' UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 FROM descendants d WHERE d.id=org_units.id)) ORDER BY kind,name").bind(user.role,user.id).all();
     return json({org_units:rows.results});
   }
   if(path==="/api/admin/org-units"&&method==="POST") {
