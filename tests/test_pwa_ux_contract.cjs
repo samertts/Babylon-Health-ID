@@ -38,6 +38,10 @@ assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
   "employee directory must show staff summary metrics");
 assert.match(app, /Babylon-Employee-Directory\.csv/,
   "employee directory must export filtered work data as CSV");
+assert.match(app, /if\\(\/[\^=\+\\\\-@\\\\t\\\\r]\/\.test\(text\)\)text=/,
+  "CSV export must neutralize spreadsheet formula injection");
+assert.match(app, /win\.opener=null/,
+  "employee print window must sever its opener before writing staff data");
 assert.match(app, /printEmployeeDirectory/,
   "employee directory must support printing filtered results");
 assert.match(app, /without the national ID|دون الرقم الوطني/,
