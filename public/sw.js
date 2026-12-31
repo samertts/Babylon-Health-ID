@@ -15,7 +15,16 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v3";
+const CACHE_NAME = "babylon-health-id-shell-v4";
+const OCR_CACHE_NAME = "babylon-health-id-ocr-v1";
+const OCR_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com", "tessdata.projectnaptha.com"]);
+function isOcrAsset(url) {
+  if (!OCR_HOSTS.has(url.hostname)) return false;
+  if (url.hostname === "tessdata.projectnaptha.com") {
+    return /(?:ara|eng)\.traineddata(?:\.gz)?$/i.test(url.pathname);
+  }
+  return /\/npm\/tesseract\.js@5\.1\.1\//i.test(url.pathname) || /\/npm\/tesseract\.js-core@5\.0\.0\//i.test(url.pathname) || /\/tesseract\.js@5\.1\.1\//i.test(url.pathname);
+}
 const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
 
 self.addEventListener("install", (event) => {
@@ -27,7 +36,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && key !== OCR_CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -35,7 +44,28 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.method !== "GET") return;
+
+  // Cache only the pinned OCR runtime and Arabic/English language data from trusted hosts.
+  // This lets OCR work offline after the first successful model download.
+  if (isOcrAsset(url)) {
+    event.respondWith((async () => {
+      let cache = null;
+      try {
+        cache = await caches.open(OCR_CACHE_NAME);
+        const cached = await cache.match(request);
+        if (cached) return cached;
+      } catch {}
+      const response = await fetch(request);
+      if (cache && response.ok && response.type !== "opaque") {
+        try { await cache.put(request, response.clone()); } catch {}
+      }
+      return response;
+    })());
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
