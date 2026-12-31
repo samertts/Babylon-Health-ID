@@ -43,7 +43,7 @@ At the time of review:
 
 These counts mean the database schema is present, but employee onboarding, badge issuance, delegated HR scope behavior, and live FCM delivery have not been proven through actual operational records. No personal row values were read for this audit.
 
-Production schema inspection found the expected application tables and integrity triggers, plus both employee_org_history and employee_unit_history. Current application code uses employee_unit_history; the older table appears to be a legacy artifact and needs an explicit retention/reconciliation decision.
+Production schema inspection found the expected application tables and integrity triggers, plus both employee_org_history and employee_unit_history. Current application code uses employee_unit_history; the older table appears to be a legacy artifact and needs an explicit retention/reconciliation decision. Schema metadata and aggregate counts were inspected, but SQLite integrity_check and foreign_key_check could not be executed: the D1 query API rejected those PRAGMAs as unauthorized. Therefore database physical/foreign-key integrity is not certified by this review.
 
 ## 4. Findings and required remediation
 
@@ -63,6 +63,7 @@ Production schema inspection found the expected application tables and integrity
 | Medium | Badge expiry trigger uses SQLite UTC date | Around Baghdad midnight, DB trigger and application date logic can disagree | Align trigger comparison with Asia/Baghdad date (UTC+3) through a new migration and add boundary tests | Open |
 | Medium | Legacy employee history table remains beside the canonical table | Future developers may write to the wrong history model | Confirm no live reads/writes depend on the legacy table; archive or deprecate through a reviewed migration | Open |
 | Low | Public badge verification accepts a legacy 10-hex format | Older identifiers have less entropy than the current 20-hex format | Preserve legacy verification only for issued legacy badges; require 20 hex for all new badge numbers | Review |
+| Low | Several explicit unique indexes duplicate UNIQUE table constraints | Duplicate indexes add storage and write amplification without improving uniqueness | Reconcile migration history, then remove redundant employee_number, national_id_hash, and push token indexes in a reviewed migration; retain the implicit UNIQUE indexes | Open |
 
 ## 5. Firebase / Analytics status
 
