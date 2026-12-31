@@ -156,3 +156,11 @@ Stable v1.0 should remain blocked until:
 - KV is eventually consistent and its Free limits are 1 GB storage, 100,000 reads/day, and 1,000 writes/day. D1 Free limits include 500 MB per database, 5 GB per account, 5 million rows read/day, 100,000 rows written/day, and 1,000 queries per Worker invocation; each D1 database processes queries serially. Capacity/load tests are required before scaling beyond a small pilot.
 
 - Read-only pragma_foreign_key_check returned zero violations in both Production and the intended Preview D1 database. The separate pragma_integrity_check interface was rejected, so full physical SQLite integrity remains uncertified.
+
+
+## 12. Critical data-residency finding — Iraq
+
+- Cloudflare's live D1 metadata reports Production database running_in_region = EEUR (Eastern Europe), jurisdiction = null. The intended Preview D1 reports WEUR (Western Europe), jurisdiction = null. These are direct account API observations; no employee row values were read.
+- Cloudflare's current D1 data-location documentation lists only EU, US, and FedRAMP jurisdictions. Its primary-location hints do not include the Middle East. A jurisdiction is immutable after database creation. Workers KV is globally cached and is not a data-residency guarantee; R2 jurisdiction options also do not include Iraq.
+- Therefore the existing Cloudflare deployment is not an in-Iraq data-residency deployment. This is a Critical release blocker if Iraqi government policy or the Directorate requires employee identity data, portraits, audit records, or badge records to remain within Iraq.
+- Do not load additional real employee records or national-ID-derived data until the Directorate's legal/security data owner formally approves this hosting arrangement or a migration plan moves sensitive data to an approved Iraqi/government data center. A preferred target is an Iraq-hosted PostgreSQL + object storage stack with local encrypted backups; Cloudflare may remain limited to non-sensitive static delivery/public verification only if approved.
