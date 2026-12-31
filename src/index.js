@@ -444,7 +444,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history","auth_mfa_challenges","user_mfa_recovery_codes"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history","auth_mfa_challenges","user_mfa_recovery_codes","employee_notifications"];
 const REQUIRED_DATABASE_COLUMNS={
   users:["mfa_secret_ciphertext","mfa_secret_iv","mfa_enabled"],
   employees:["phone_number","source_type","source_import_id","source_row_number"],
@@ -453,9 +453,10 @@ const REQUIRED_DATABASE_COLUMNS={
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","token_key_version","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
-  employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
+  employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"],
+  employee_notifications:["id","employee_id","event_type","title","body","related_request_id","dedupe_key","created_at","read_at"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -716,11 +717,13 @@ async function route(req,env) {
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
-    // Reject duplicate state before issuing a verification token or accepting a portrait.
-    // The final request transaction repeats these checks to close the race window.
-    const pendingRequest=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1").bind(employee.id).first();
-    if(pendingRequest) return json({error:"request_already_pending"},409);
-    const activeBadge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1").bind(employee.id,baghdadToday()).first();
+    // Verification also grants short-lived, employee-scoped access to the internal
+    // notification inbox. Existing pending requests or active badges must not block
+    // identity verification; request creation still prevents duplicate submissions.
+    const [pendingRequest,activeBadge]=await Promise.all([
+      env.DB.prepare("SELECT id,status,created_at FROM badge_requests WHERE employee_id=? AND status='pending' ORDER BY created_at DESC LIMIT 1").bind(employee.id).first(),
+      env.DB.prepare("SELECT id,badge_number,status,valid_until FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(employee.id,baghdadToday()).first()
+    ]);
     if(activeBadge) return json({error:"active_badge_already_exists"},409);
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     const verifyFailureKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
@@ -729,9 +732,42 @@ async function route(req,env) {
       env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash=?").bind(verifyFailureKey),
       env.DB.prepare("DELETE FROM verification_tokens WHERE expires_at<? OR used_at IS NOT NULL").bind(Math.floor(Date.now()/1000))
     ]);
-    return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title}});
+    return json({verified:true,verification_token:token,employee:{employee_number:employee.employee_number,full_name:employee.full_name,job_title:employee.job_title},workflow:{pending_request:!!pendingRequest,active_badge:!!activeBadge,badge_number:activeBadge?.badge_number||null,badge_status:activeBadge?.status||null}});
   }
 
+
+  if(path==="/api/employee/notifications"&&method==="GET") {
+    if(!await rateLimit(env,req,"employee_notifications_read",90)) return json({error:"too_many_attempts"},429);
+    const token=String(req.headers.get("X-Employee-Verification")||"");
+    if(token.length<32) return json({error:"verification_required"},401);
+    const tokenHash=await digest(token);
+    const verified=await env.DB.prepare(
+      "SELECT v.employee_id,v.expires_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?"
+    ).bind(tokenHash).first();
+    if(!verified||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
+    const [items,unread]=await Promise.all([
+      env.DB.prepare("SELECT id,event_type,title,body,related_request_id,created_at,read_at FROM employee_notifications WHERE employee_id=? ORDER BY created_at DESC LIMIT 50").bind(verified.employee_id).all(),
+      env.DB.prepare("SELECT COUNT(*) AS count FROM employee_notifications WHERE employee_id=? AND read_at IS NULL").bind(verified.employee_id).first()
+    ]);
+    return json({notifications:items.results||[],unread_count:Number(unread?.count||0)});
+  }
+
+  if(path==="/api/employee/notifications/read"&&method==="POST") {
+    if(!await rateLimit(env,req,"employee_notifications_mark_read",120)) return json({error:"too_many_attempts"},429);
+    const token=String(req.headers.get("X-Employee-Verification")||"");
+    const data=await bodyJson(req),notificationId=String(data?.notification_id||"");
+    if(token.length<32||!notificationId||notificationId.length>80) return json({error:"invalid_notification_read"},400);
+    const tokenHash=await digest(token);
+    const verified=await env.DB.prepare(
+      "SELECT v.employee_id,v.expires_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?"
+    ).bind(tokenHash).first();
+    if(!verified||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
+    const result=await env.DB.prepare("UPDATE employee_notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE id=? AND employee_id=?").bind(notificationId,verified.employee_id).run();
+    if(!result?.meta?.changes) return json({error:"notification_not_found"},404);
+    return json({read:true});
+  }
 
   if(path==="/api/employee/push/test"&&method==="POST") {
     if(!await rateLimit(env,req,"push_test")) return json({error:"too_many_attempts"},429);
@@ -1819,7 +1855,11 @@ async function route(req,env) {
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,?,'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='approved' AND reviewed_by=?) " +
           "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)"
-        ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id}),review[1],user.id,action,review[1])
+        ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id}),review[1],user.id,action,review[1]),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO employee_notifications(id,employee_id,event_type,title,body,related_request_id,dedupe_key) " +
+          "SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='approved' AND reviewed_by=?)"
+        ).bind(crypto.randomUUID(),target.employee_id,"badge.approved","تمت الموافقة على طلب الباج","تمت الموافقة على طلبك. راجع المنصة لاستكمال إجراءات استلام الباج.",review[1],"badge.approved:"+review[1],review[1],user.id)
       ]);
       if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"replacement_approval_conflict"},409);
     } else {
@@ -1832,7 +1872,11 @@ async function route(req,env) {
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status=? AND reviewed_by=?) " +
           "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action=? AND entity_id=?)"
-        ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id||null}),review[1],data.status,user.id,action,review[1])
+        ).bind(crypto.randomUUID(),user.id,action,review[1],JSON.stringify({replacement_of_request_id:target.replacement_of_request_id||null}),review[1],data.status,user.id,action,review[1]),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO employee_notifications(id,employee_id,event_type,title,body,related_request_id,dedupe_key) " +
+          "SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status=? AND reviewed_by=?)"
+        ).bind(crypto.randomUUID(),target.employee_id,"badge."+data.status,data.status==="approved"?"تمت الموافقة على طلب الباج":"تحديث طلب الباج",data.status==="approved"?"تمت الموافقة على طلبك. راجع المنصة لاستكمال الإجراءات.":"تعذر قبول طلب الباج. راجع المنصة أو إدارة الموارد البشرية.",review[1],"badge."+data.status+":"+review[1],review[1],data.status,user.id)
       ]);
       if(!results[0]?.meta?.changes) return json({error:"request_not_pending"},409);
     }
@@ -1873,7 +1917,12 @@ async function route(req,env) {
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'badge_printed','badge_request',?,'{}' WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='printed') " +
           "AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='badge_printed' AND entity_id=?)"
-        ).bind(crypto.randomUUID(),user.id,printedMatch[1],printedMatch[1],printedMatch[1])
+        ).bind(crypto.randomUUID(),user.id,printedMatch[1],printedMatch[1],printedMatch[1]),
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO employee_notifications(id,employee_id,event_type,title,body,related_request_id,dedupe_key) " +
+          "SELECT ?,employee_id,'badge.ready_for_pickup','الباج جاهز للاستلام','تم تسجيل إصدار الباج. يرجى مراجعة الإدارة لاستلامه.',id,? " +
+          "FROM badge_requests WHERE id=? AND status='printed'"
+        ).bind(crypto.randomUUID(),"badge.ready_for_pickup:"+printedMatch[1],printedMatch[1])
       ]);
       if(!results[0]?.meta?.changes) return json({error:"request_state_changed_retry"},409);
     } catch(e) {
