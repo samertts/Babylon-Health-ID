@@ -19,7 +19,8 @@ Confirmed blockers and high-priority gaps:
 6. Production migration history and repository migration files are not a one-to-one match. Production contains a legacy migration ledger entry that is absent from the current repository file list; do not replay or rewrite Production migrations without reconciliation.
 7. FCM delivery is awaited inside the user-facing request/review path. External Google latency can therefore increase badge workflow response times.
 8. Push-token encryption has no key-version/rotation mechanism. Replacing the encryption secret without a controlled re-encryption procedure makes existing stored tokens undecryptable.
-9. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
+9. The private file store is bound to Workers KV, whose Free plan has a 1 GB account/namespace storage limit and eventually-consistent reads; this is a scaling and lifecycle risk for employee portraits and badge artwork.
+10. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
 
 ## 2. Changes implemented in this audit branch
 
@@ -53,6 +54,7 @@ Production schema inspection found the expected application tables and integrity
 | High | Encryption key rotation is not versioned | Secret rotation can make all stored FCM tokens unreadable | Add key_version, versioned key bindings, decrypt-old/encrypt-new rotation procedure, and a tested rollback path before enabling real subscriptions | Open |
 | High | Production migration ledger differs from repository migrations | A fresh replay may not reproduce the exact production schema history | Freeze applied migrations; record a schema fingerprint; add a documented baseline/reconciliation migration for new environments; never delete or rename applied migration files | Open |
 | High | HR delegated access has not been exercised with real scoped accounts | Scope mistakes can cause overexposure or unusable HR accounts | Create synthetic HR accounts in Preview, assign a test subtree, test every read/write endpoint, and run cross-sector denial tests | Open |
+| High | Private employee images and badge files use Workers KV | Free KV storage is limited to 1 GB and is eventually consistent; file growth or cross-region updates may exceed limits or show stale content | Keep KV for small settings/cache only; plan a private R2 migration with per-object authorization, content hashes, metadata, versioned copy, dual-read verification, and rollback | Open |
 | Medium | Analytics consent withdrawal is not yet deployed | Users need a persistent way to change a previous consent choice | PR #89 now adds a persistent privacy control, collection disable, denied consent persistence, and sanitized page views; complete CI and browser network validation before merge | In review |
 | Medium | FCM device cap is checked before insert | Concurrent registrations can race past the five-device limit | Move the limit check into one conditional SQL write/transaction and test concurrent registrations | Open |
 | Medium | Push revocation and device state are not fully discoverable after reload | Employees may not know which device is registered | Add a verified device-status endpoint and show registered/disabled state after employee verification | Open |
@@ -78,6 +80,7 @@ Production schema inspection found the expected application tables and integrity
 - Define RPO/RTO with the Directorate before promising recovery objectives.
 - Validate camera capture, image upload, print scaling, front/back alignment, and QR scanning on actual Android and desktop devices.
 - Run load tests with synthetic data and measure p50/p95/p99 latency, error rate, Worker CPU, D1 query latency, and recovery time before setting reliability targets.
+- For object storage sizing, calculate employee_count × average_compressed_portrait_size + design/logo/archive sizes; compare the result and monthly operations with the KV and R2 free-tier ceilings before choosing a migration window.
 
 ## 7. Release gate
 
@@ -92,3 +95,8 @@ Stable v1.0 should remain blocked until:
 8. No sensitive employee data is emitted to analytics, browser caches, URLs, or logs.
 
 **Conclusion:** The architecture is viable, but production readiness is not established. Continue with isolated Preview hardening; preserve Production data and secrets; do not claim full Firebase or badge workflow acceptance until physical-device tests pass.
+
+## 8. External platform constraints / حدود المنصات الخارجية
+
+- Cloudflare Workers KV Free currently lists 1 GB storage per account/namespace, 100,000 reads/day, and 1,000 writes/day; KV is eventually consistent and may expose stale values across locations. See https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/concepts/how-kv-works/.
+- Cloudflare R2 Standard currently includes a monthly free tier of 10 GB-month storage, 1 million Class A operations, 10 million Class B operations, and free egress. It is the more suitable object store for private portraits and badge artwork, subject to the included quotas and any overage charges. See https://developers.cloudflare.com/r2/pricing/.
