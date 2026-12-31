@@ -36,6 +36,16 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("محل العمل", source)
         self.assertIn("class='workplace'", source)
 
+    def test_all_badge_expiry_guards_use_baghdad_local_date(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("function baghdadToday(now=new Date())", source)
+        self.assertIn('timeZone:"Asia/Baghdad"', source)
+        self.assertNotIn("date('now')", source)
+        self.assertNotIn("new Date().toISOString().slice(0,10)", source)
+        self.assertIn("issued.valid_until>=?)", source)
+        self.assertIn("original.valid_until>=?", source)
+        self.assertIn(".bind(v.employee_id,baghdadToday()).first()", source)
+
     def test_badge_request_and_print_require_official_branding(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         request_start = source.index('if(path==="/api/employee/request"&&method==="POST")')
