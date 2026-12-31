@@ -74,7 +74,12 @@ function stripJpegMetadata(bytes) {
     while(offset<bytes.length&&bytes[offset]===0xff)offset++;
     if(offset>=bytes.length)return null;
     const marker=bytes[offset++];
-    if(marker===0xda){parts.push(bytes.slice(markerStart));foundScan=true;break;}
+    if(marker===0xda){
+      if(offset+2>bytes.length)return null;
+      const scanLength=(bytes[offset]<<8)|bytes[offset+1];
+      if(scanLength<2||offset+scanLength>bytes.length)return null;
+      parts.push(bytes.slice(markerStart));foundScan=true;break;
+    }
     if(marker===0xd9){parts.push(bytes.slice(markerStart));break;}
     if(marker===0x01||(marker>=0xd0&&marker<=0xd7)){parts.push(bytes.slice(markerStart,offset));continue;}
     if(offset+2>bytes.length)return null;
