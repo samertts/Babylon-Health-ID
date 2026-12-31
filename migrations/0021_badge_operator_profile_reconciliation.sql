@@ -2,6 +2,9 @@
 -- migration history already contains an earlier, independently named 0015.
 -- The DDL is intentionally idempotent so fresh installs and upgraded previews
 -- converge on the same schema without modifying existing user records.
+CREATE INDEX IF NOT EXISTS idx_badge_push_key_version
+  ON badge_push_subscriptions(token_key_version, active);
+
 CREATE TABLE IF NOT EXISTS user_role_profiles (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   profile_key TEXT NOT NULL CHECK(profile_key IN ('badge_operator')),
