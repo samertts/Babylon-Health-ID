@@ -1186,16 +1186,19 @@ function initializePlatformAssistant(){
  if(!launcher||!dialog||launcher.dataset.ready==="1")return;
  launcher.dataset.ready="1";
  const routes=[
-  {keys:["الرئيسية","لوحة","dashboard"],id:"homeSection",label:"الرئيسية"},
-  {keys:["احصائ","إحصائ","مؤشر"],id:"statsSection",label:"الإحصائيات"},
-  {keys:["موظف","سجل الموظف","الموظفين"],id:"employeesSection",label:"سجل الموظفين"},
-  {keys:["استيراد","اكسل","excel"],id:"importSection",label:"استيراد Excel"},
-  {keys:["هيكل","مركز صحي","شعبة","وحدة تنظيم"],id:"orgSection",label:"الهيكل التنظيمي"},
-  {keys:["حساب","صلاح","تفويض"],id:"usersSection",label:"الحسابات والصلاحيات"},
-  {keys:["تدقيق","audit"],id:"auditSection",label:"سجل التدقيق"},
-  {keys:["تصميم","طباعة","باج"],id:"designsSection",label:"التصاميم والطباعة"},
-  {keys:["طلب","طلبات"],id:"requestsSection",label:"طلبات الباج"},
-  {keys:["حسابات الموارد","مدير الموارد"],id:"hrAccountsSection",label:"حسابات الموارد البشرية"}
+  // Keep specific intents before broad words so phrases such as "استيراد الموظفين"
+  // and "طلبات الباج" never route to the wrong workspace.
+  {keys:["استيراد الموظفين","استيراد","اكسل","excel"],id:"importSection",label:"استيراد Excel"},
+  {keys:["طلبات الباج","طلب الباج","طلبات","طلب"],id:"requestsSection",label:"طلبات الباج"},
+  {keys:["حسابات الموارد البشرية","مدير الموارد البشرية"],id:"hrAccountsSection",label:"حسابات الموارد البشرية"},
+  {keys:["سجل الموظفين","سجل الموظف","الموظفين","موظف"],id:"employeesSection",label:"سجل الموظفين"},
+  {keys:["التصاميم","تصميم","الطباعة","طباعة"],id:"designsSection",label:"التصاميم والطباعة"},
+  {keys:["الهيكل التنظيمي","هيكل","مركز صحي","شعبة","وحدة تنظيم"],id:"orgSection",label:"الهيكل التنظيمي"},
+  {keys:["الحسابات والصلاحيات","حساب","صلاح","تفويض"],id:"usersSection",label:"الحسابات والصلاحيات"},
+  {keys:["سجل التدقيق","تدقيق","audit"],id:"auditSection",label:"سجل التدقيق"},
+  {keys:["الإحصائيات","احصائ","مؤشر"],id:"statsSection",label:"الإحصائيات"},
+  {keys:["الرئيسية","لوحة","dashboard"],id:"homeSection",label:"الرئيسية"}
+
  ];
  const normalize=value=>String(value||"").toLocaleLowerCase("ar").replace(/[أإآ]/g,"ا").replace(/[ًٌٍَُِّْ]/g,"").trim();
  const pageLabels={

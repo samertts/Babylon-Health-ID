@@ -63,6 +63,14 @@ class FullPortalRedesignTests(unittest.TestCase):
         self.assertIn("@media(max-width:420px)", self.html)
         self.assertIn("prefers-reduced-motion:reduce", self.html)
 
+    def test_assistant_prefers_specific_intents_over_overlapping_keywords(self):
+        start = self.app.index("const routes=[")
+        end = self.app.index("\\n ];", start)
+        routes = self.app[start:end]
+        self.assertLess(routes.index('id:"importSection"'), routes.index('id:"employeesSection"'))
+        self.assertLess(routes.index('id:"requestsSection"'), routes.index('id:"designsSection"'))
+        self.assertLess(routes.index('id:"hrAccountsSection"'), routes.index('id:"usersSection"'))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
