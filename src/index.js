@@ -209,10 +209,14 @@ function pushEncryptionConfigured(env) {
   }
 }
 async function pushEncryptionKey(env,version="v1") {
-  const secret=version==="v1"
+  // Preview and older deployed schemas may label ciphertext encrypted with the
+  // original PUSH_TOKEN_ENCRYPTION_KEY as "legacy". Treat it as v1 so existing
+  // device registrations remain decryptable during a rolling upgrade.
+  const normalizedVersion=version==="legacy"?"v1":version;
+  const secret=normalizedVersion==="v1"
     ? String(env.PUSH_TOKEN_ENCRYPTION_KEY||"")
-    : version==="v2" ? String(env.PUSH_TOKEN_ENCRYPTION_KEY_V2||"") : "";
-  if(secret.length<32) throw new Error("push_token_encryption_key_unavailable_"+version);
+    : normalizedVersion==="v2" ? String(env.PUSH_TOKEN_ENCRYPTION_KEY_V2||"") : "";
+  if(secret.length<32) throw new Error("push_token_encryption_key_unavailable_"+normalizedVersion);
   const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
   return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
@@ -280,9 +284,9 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
         const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,storedKeyVersion);
         // Opportunistically migrate legacy ciphertext after successful decryption.
         // Conditional update prevents overwriting a concurrent device re-registration.
-        if(storedKeyVersion==="v1"&&activePushKeyVersion(env)==="v2") {
+        if(["legacy","v1"].includes(storedKeyVersion)&&activePushKeyVersion(env)==="v2") {
           const rotated=await encryptPushIdentifier(env,token);
-          await env.DB.prepare("UPDATE badge_push_subscriptions SET token_ciphertext=?,token_iv=?,token_key_version=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND token_key_version='v1' AND token_ciphertext=?")
+          await env.DB.prepare("UPDATE badge_push_subscriptions SET token_ciphertext=?,token_iv=?,token_key_version=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND token_key_version IN ('legacy','v1') AND token_ciphertext=?")
             .bind(rotated.ciphertext,rotated.iv,rotated.keyVersion,row.id,row.token_ciphertext).run();
         }
         const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/messages:send",{
