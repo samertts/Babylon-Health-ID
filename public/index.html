@@ -58,6 +58,13 @@ footer{border-top:1px solid var(--line);background:#fff}
  #staff>.actions button{margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+.assistant-float{position:fixed;z-index:60;left:20px;bottom:20px}
+.assistant-launcher{width:54px;height:54px;border-radius:50%;padding:0;font-size:25px;box-shadow:0 8px 24px rgba(9,46,87,.28)}
+.assistant-popover{position:absolute;left:0;bottom:66px;width:min(370px,calc(100vw - 28px));max-height:min(70vh,620px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 14px 42px rgba(9,46,87,.2)}
+.assistant-popover-head{display:flex;align-items:center;justify-content:space-between;color:var(--navy)}
+.assistant-popover-head button{min-width:36px;padding:4px 10px;font-size:20px}
+.assistant-popover textarea{min-height:82px}
+@media(max-width:600px){.assistant-float{left:12px;bottom:12px}.assistant-launcher{width:50px;height:50px}.assistant-popover{bottom:60px}}
 /* Page-oriented navigation and responsive administration shell */
 #adminPanel,#hrPanel{display:grid;grid-template-columns:230px minmax(0,1fr);gap:18px;align-items:start}
 #adminPanel>.dashboard-nav,#hrPanel>.dashboard-nav{position:sticky;top:14px;display:flex;flex-direction:column;align-items:stretch;gap:5px;max-height:calc(100vh - 28px);overflow:auto;padding:14px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 18px rgba(9,46,87,.05)}
@@ -155,4 +162,16 @@ footer{margin-top:8px}
  <p id="assistantStatus" class="muted" role="status" aria-live="polite"></p>
  <div id="assistantAnswer" class="notice" hidden aria-live="polite"></div>
 </section></div></section>
+<div id="floatingAssistant" class="assistant-float" hidden>
+ <button id="assistantLauncher" class="assistant-launcher" type="button" aria-expanded="false" aria-controls="assistantPopover" aria-label="فتح المساعد الذكي">✦</button>
+ <section id="assistantPopover" class="assistant-popover" hidden aria-label="المساعد الذكي">
+  <div class="assistant-popover-head"><strong>المساعد الذكي</strong><button id="closeAssistant" type="button" class="secondary" aria-label="إغلاق المساعد">×</button></div>
+  <p class="muted">مساعدة إرشادية للإجراءات. لا تدخل بيانات شخصية أو أسراراً.</p>
+  <label for="floatingAssistantMessage">كيف أساعدك؟</label>
+  <textarea id="floatingAssistantMessage" rows="3" maxlength="3000" placeholder="اكتب سؤالك…"></textarea>
+  <button id="sendFloatingAssistant" type="button">إرسال السؤال</button>
+  <p id="floatingAssistantStatus" class="muted" role="status" aria-live="polite"></p>
+  <div id="floatingAssistantAnswer" class="notice" hidden></div>
+ </section>
+</div>
 <div class="notice muted"><strong>تنبيه الخصوصية:</strong> لا تُدخل بيانات وطنية أو صوراً شخصية حقيقية قبل استكمال إعدادات D1 وKV، والاختبارات الأمنية والتشغيلية، والحصول على موافقة دائرة صحة بابل.</div></main><footer>دائرة صحة بابل – قطاع الهاشمية | منصة الهويات الوظيفية</footer></body></html>
