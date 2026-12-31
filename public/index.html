@@ -177,6 +177,10 @@ footer{background:#08294d;color:#d4e3f1;border:0;margin-top:0}
 }
 @media(min-width:761px) and (max-width:980px){.portal-hero{padding:24px}.public-layout{grid-template-columns:minmax(0,1.1fr) minmax(270px,.9fr)}}
 @media(prefers-reduced-motion:reduce){.portal-hero,.card{animation:none!important;transition:none!important}}
+
+/* Mobile/tablet root-cause fix: handle narrow visual viewports and desktop-mode browsers. */
+@media(max-width:1024px){main.wrap{width:calc(100% - 24px);max-width:760px}.public-layout{grid-template-columns:minmax(0,1fr);width:100%;gap:12px}.public-primary,.public-side{width:100%;min-width:0;grid-template-columns:minmax(0,1fr)}#verifyPanel,#badgeStatusPanel,#loginBox,#requestPanel,#bootstrapPanel{width:100%;max-width:none;min-width:0;margin-inline:0}#requestPanel,#bootstrapPanel{margin-top:12px}}
+@media(max-width:420px){main.wrap{width:calc(100% - 16px)}.card{padding:14px}.camera-actions,.actions{align-items:stretch}.camera-actions button,.actions button{max-width:100%}}
 </style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
