@@ -66,6 +66,19 @@ Record only:
 
 Never include the card image, OCR transcript, name, national ID number, or other identifying details in the evidence.
 
+
+## Badge print and physical-card acceptance
+
+- The print layout uses the portrait orientation of ISO/IEC 7810 ID-1 / CR80: 53.98 mm wide × 85.60 mm high. User-facing labels may describe this as approximately 54 × 86 mm; do not use 54 × 86 mm as the exact print geometry.
+- Preview both sides before printing and confirm the preview and print output use the same dimensions.
+- In the browser print dialog, disable "Fit to page" / automatic scaling and select 100% or actual size where the driver supports it. Disable browser headers and footers. Select the CR80 card stock and correct duplex flip edge in the card-printer driver.
+- For PVC card printers, test front/back registration, card feed orientation, safe area, punch-hole clearance, edge clipping, background rendering, portrait crop, and QR scan reliability.
+- For ordinary A4/A3 desktop printers, do not assume a CR80-sized browser page will be accepted or positioned correctly. Treat this as a separate print workflow requiring a paper-sheet layout, measured crop marks, and duplex alignment testing before claiming support.
+- Print a calibration sample first and measure the printed card outline with a ruler or caliper. Record width and height error in millimetres, plus front/back registration offset. Do not approve production printing if the output is clipped or scaled unpredictably.
+- Scan the printed QR code using at least two independent phone camera apps. Confirm it resolves to the public badge-status endpoint and reveals only the intended badge validity state, not employee personal data.
+- Test missing logo, missing portrait, missing front/back design, unavailable QR script, and slow image loading. The print action must remain blocked if required assets or QR generation are incomplete.
+- Verify the "mark as printed" action is only used after the physical print has actually completed; opening the preview or opening the browser print dialog must not by itself mark a badge as printed.
+
 ## Release decision
 
 Production release requires:
