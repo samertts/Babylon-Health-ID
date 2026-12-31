@@ -1471,8 +1471,8 @@ function renderPermissionEditor(){
  $("#managedDisplayName").value=account.display_name;
  $("#disableManagedAccount").disabled=!account.active;
  target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read","requests.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
- $("#scopeEditor").hidden=account.role!=="hr_manager";
- if(account.role==="hr_manager")loadScopeEditor(account.id);
+ $("#scopeEditor").hidden=account.role==="system_admin"||(!account.assigned_role_code&&account.role!=="hr_manager");
+ if(!$("#scopeEditor").hidden)loadScopeEditor(account.id);
 }
 async function loadScopeEditor(id){
  const root=$("#scopeRows"),unitSelect=$("#scopeOrgUnit");
