@@ -333,7 +333,8 @@ function whitenUniformBackground(canvas){
   if(x<0||y<0||x>=width||y>=height)return;
   const p=y*width+x;if(mask[p])return;
   const i=p*4;
-  if(Math.min(...corners.map(color=>distance(i,color)))>48)return;
+  const d0=distance(i,corners[0]),d1=distance(i,corners[1]),d2=distance(i,corners[2]),d3=distance(i,corners[3]);
+  if(Math.min(d0,d1,d2,d3)>48)return;
   mask[p]=1;queue[tail++]=p;
  };
  for(let x=0;x<width;x++){add(x,0);add(x,height-1);}
