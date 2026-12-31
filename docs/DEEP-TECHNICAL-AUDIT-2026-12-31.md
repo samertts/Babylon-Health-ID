@@ -22,7 +22,8 @@ Confirmed blockers and high-priority gaps:
 8. Push-token encryption has no key-version/rotation mechanism. Replacing the encryption secret without a controlled re-encryption procedure makes existing stored tokens undecryptable.
 9. The private file store is bound to Workers KV, whose Free plan has a 1 GB account/namespace storage limit and eventually-consistent reads; this is a scaling and lifecycle risk for employee portraits and badge artwork.
 10. D1 Free has a 500 MB per-database ceiling, 5 GB total account storage, and daily row-read/write quotas; D1 processes each database serially, so production capacity must be load-tested rather than inferred from a small dataset.
-11. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
+11. Offline mode currently caches only the application shell and OCR runtime; API requests are deliberately not cached, and there is no IndexedDB outbox or background synchronization. This does not satisfy full offline transaction processing.
+12. Independent backup export and restore drills, MFA for administrators, and real-device acceptance remain incomplete.
 
 ## 2. Changes implemented in this audit branch
 
@@ -61,6 +62,7 @@ Production schema inspection found the expected application tables and integrity
 | High | D1 Free capacity and throughput may not meet Directorate-wide load | Free D1 has 500 MB per database, 5 GB total account storage, daily row-read/write quotas, and per-database serialized query execution | Benchmark realistic employee, audit, import, and request workloads; optimize indexes/batching; define upgrade or sharding plan before Directorate-wide rollout | Open |
 | Medium | Analytics consent withdrawal is not yet deployed | Users need a persistent way to change a previous consent choice | PR #89 now adds a persistent privacy control, collection disable, denied consent persistence, and sanitized page views; complete CI and browser network validation before merge | In review |
 | Medium | FCM device cap is checked before insert | Concurrent registrations can race past the five-device limit | Move the limit check into one conditional SQL write/transaction and test concurrent registrations | Open |
+| High | Offline mode is presentation-only, not operational | The PWA caches the shell and OCR assets, but login, verification, upload, and saves require the server; there is no offline transaction queue | Define offline-allowed workflows; add encrypted IndexedDB drafts/outbox, client-generated idempotency keys, server deduplication, explicit pending/confirmed states, retry/backoff, conflict handling, and device-data expiry. Never label a queued draft as an officially received request | Open |
 | Medium | Push revocation and device state are not fully discoverable after reload | Employees may not know which device is registered | Add a verified device-status endpoint and show registered/disabled state after employee verification | Open |
 | Medium | Badge expiry trigger uses SQLite UTC date | Around Baghdad midnight, DB trigger and application date logic can disagree | Align trigger comparison with Asia/Baghdad date (UTC+3) through a new migration and add boundary tests | Open |
 | Medium | Legacy employee history table remains beside the canonical table | Future developers may write to the wrong history model | Confirm no live reads/writes depend on the legacy table; archive or deprecate through a reviewed migration | Open |
@@ -96,9 +98,10 @@ Stable v1.0 should remain blocked until:
 3. Preview tests cover anonymous, system-admin, HR scoped, out-of-scope, revoked, and expired sessions.
 4. Backup and restore are demonstrated on isolated D1 and KV resources.
 5. Employee-to-request-to-approval-to-print-to-public-QR flow passes with synthetic data.
-6. FCM registration, foreground/background delivery, revocation, and invalid-token cleanup pass on authorized physical devices.
-7. Analytics accept/reject/revoke behavior is verified by network inspection and Firebase DebugView.
-8. No sensitive employee data is emitted to analytics, browser caches, URLs, or logs.
+6. Offline drafts can be created, encrypted locally, queued, safely replayed without duplicates, and reconciled after reconnect; pending local drafts are never mistaken for server-confirmed requests.
+7. FCM registration, foreground/background delivery, revocation, and invalid-token cleanup pass on authorized physical devices.
+8. Analytics accept/reject/revoke behavior is verified by network inspection and Firebase DebugView.
+9. No sensitive employee data is emitted to analytics, browser caches, URLs, or logs.
 
 **Conclusion:** The application architecture is viable, but the current hosting choice is not proven suitable for Iraqi public-sector personal data. Production D1 is in Eastern Europe, not Iraq. Resolve data-residency approval or move sensitive data to an approved Iraqi facility before a wider rollout. Continue with isolated Preview hardening; preserve Production data and secrets; do not claim full Firebase or badge workflow acceptance until physical-device tests pass.
 
