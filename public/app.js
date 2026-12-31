@@ -1038,14 +1038,20 @@ async function loadScopeEditor(id){
   const results=await Promise.all([api("/api/admin/users/"+encodeURIComponent(id)+"/scopes"),api("/api/org-units")]);
   if($("#managedAccount").value!==id)return;
   managedScopes=results[0].scopes||[];scopeUnits=results[1].org_units||[];
-  unitSelect.innerHTML="<option value=''>اختر وحدة تنظيمية</option>"+scopeUnits.map(u=>"<option value='"+esc(u.id)+"'>"+esc(u.name)+" ("+esc(u.kind)+")</option>").join("");
+  unitSelect.innerHTML="<option value=''>اختر وحدة تنظيمية</option>"+scopeUnits.slice().sort((x,y)=>scopeUnitLabel(x).localeCompare(scopeUnitLabel(y),"ar")).map(u=>"<option value='"+esc(u.id)+"'>"+esc(scopeUnitLabel(u))+"</option>").join("");
   renderScopeRows();
  }catch(error){root.textContent="تعذر تحميل نطاقات الوصول: "+error.message;}
+}
+function scopeUnitLabel(unit){
+ const byId=new Map(scopeUnits.map(item=>[item.id,item]));
+ const parts=[unit.name];let parent=byId.get(unit.parent_id),depth=0;
+ while(parent&&depth++<8){parts.unshift(parent.name);parent=byId.get(parent.parent_id);}
+ return parts.join(" / ")+" ("+unit.kind+")";
 }
 function renderScopeRows(){
  const root=$("#scopeRows");
  const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل"};
- root.innerHTML=managedScopes.map((s,index)=>"<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(s.org_unit||s.org_unit_id)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>").join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
+ root.innerHTML=managedScopes.map((s,index)=>{const unit=scopeUnits.find(x=>x.id===s.org_unit_id);const location=unit?scopeUnitLabel(unit):(s.org_unit||s.org_unit_id);return "<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(location)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>";}).join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
  root.querySelectorAll("[data-remove-scope]").forEach(button=>button.onclick=()=>{managedScopes.splice(Number(button.dataset.removeScope),1);renderScopeRows();});
 }
 $("#addScopeGrant").onclick=()=>{
