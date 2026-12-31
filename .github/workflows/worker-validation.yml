@@ -29,6 +29,7 @@ jobs:
           node tests/test_pwa_ux_contract.cjs
           node tests/test_org_scoped_badge_routes.cjs
           node tests/test_badge_workplace_portrait_archive.cjs
+          node tests/test_new_only_import_and_org_preview.cjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
