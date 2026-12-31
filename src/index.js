@@ -825,7 +825,7 @@ async function route(req,env) {
           jobTitle:String(row?.job_title||"").trim().slice(0,160),
           unitId:row?.org_unit_id?String(row.org_unit_id):null,
           unitPath:String(row?.org_unit_path||"").trim(),
-          noKey:employeeNo.trim().toLowerCase(),nameKey,
+          noKey:employeeNo.replace(/\\s+/g,"").toLowerCase(),nameKey,
           nationalHash:national?await hmac(national,env.NATIONAL_ID_PEPPER):""
         });
       }
