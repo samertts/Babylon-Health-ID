@@ -716,6 +716,12 @@ async function route(req,env) {
     const idHash=await hmac(national,env.NATIONAL_ID_PEPPER);
     const employee=await env.DB.prepare("SELECT id,employee_number,full_name,job_title,org_unit_id FROM employees WHERE national_id_hash=? AND normalized_name=? AND active=1").bind(idHash,name).first();
     if(!employee) return json({error:"لم يتم العثور على اسمك أو رقمك الوطني"},404);
+    // Reject duplicate state before issuing a verification token or accepting a portrait.
+    // The final request transaction repeats these checks to close the race window.
+    const pendingRequest=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1").bind(employee.id).first();
+    if(pendingRequest) return json({error:"request_already_pending"},409);
+    const activeBadge=await env.DB.prepare("SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1").bind(employee.id,baghdadToday()).first();
+    if(activeBadge) return json({error:"active_badge_already_exists"},409);
     const token=randomToken(), tokenHash=await digest(token), expires=Math.floor(Date.now()/1000)+VERIFY_TTL;
     const verifyFailureKey=await hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER);
     await env.DB.batch([
