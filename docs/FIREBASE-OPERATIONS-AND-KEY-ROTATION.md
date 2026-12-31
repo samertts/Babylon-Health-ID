@@ -16,7 +16,7 @@ The connected Firebase Console session showed project `babylon-health-id`, FCM H
 
 ## Cloudflare Preview secret gap
 
-The isolated Worker `babylon-health-id-preview` currently has only these secret bindings:
+The isolated Worker `babylon-health-id-preview` currently has these secret bindings:
 - `BADGE_QR_SECRET`
 - `BOOTSTRAP_SECRET`
 - `NATIONAL_ID_PEPPER`
@@ -56,7 +56,7 @@ Notification payloads must not contain national IDs, phone numbers, portrait URL
 
 ## Versioned push-token encryption and rotation
 
-Migration `0015_push_token_key_version.sql` adds `token_key_version`; existing rows default to `legacy` and remain decryptable using `PUSH_TOKEN_ENCRYPTION_KEY`.
+Migration `0015_push_token_key_version.sql` adds `token_key_version`; existing rows default to `legacy` and remain decryptable using `PUSH_TOKEN_ENCRYPTION_KEY`. This additive migration was applied and read back on the isolated Preview D1 on 2026-12-31. The Preview subscription table had zero device registrations at migration time. Production was not modified.
 
 A controlled V2 rotation is implemented as a system-admin-only, audited batch operation:
 - Add secret `PUSH_TOKEN_ENCRYPTION_KEY_V2` with at least 32 random characters.
