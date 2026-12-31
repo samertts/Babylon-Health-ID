@@ -23,7 +23,10 @@ vm.runInNewContext(helpers + "\nglobalThis.__mfa={base32Encode,base32Decode,totp
   process.stdout.write("TOTP diagnostic decoded="+decoded+" code="+actual+"\\n");
   assert.equal(decoded, "12345678901234567890");
   assert.equal(actual, "287082", "RFC 6238 SHA-1 test vector must match");
-  assert.equal(await api.verifyTotp(secret, "287082", 59000), true);
-  assert.equal(await api.verifyTotp(secret, "000000", 59000), false);
+  const valid = await api.verifyTotp(secret, "287082", 59000);
+  const invalid = await api.verifyTotp(secret, "000000", 59000);
+  process.stdout.write("TOTP verification valid="+valid+" invalid="+invalid+"\\n");
+  assert.equal(valid, true);
+  assert.equal(invalid, false);
   process.stdout.write("TOTP RFC 6238 vector and verification window checks passed.\n");
 })().catch(error => { process.stderr.write(String(error)); process.exitCode = 1; });
