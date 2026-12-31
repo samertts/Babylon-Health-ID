@@ -1,33 +1,52 @@
 # Cloudflare Preview deployment
 
-The Preview Worker is a separate environment. It must never use Production D1 or Production KV.
+The Preview Worker is isolated from Production and must remain so.
 
-## Expected bindings
+## Expected resources
 
 - Worker: `babylon-health-id-preview`
-- D1: `babylon-health-id-preview-v1` (`6cbec402-c018-4c2a-992c-e16942cf7a94`)
-- KV: `babylon-health-files-preview-v1` (`0abe74f1ebeb48cc8dc5b6734891a381`)
-- Configuration source: `wrangler.toml`, environment `preview`
+- D1: `babylon-health-id-preview-v1` — `6cbec402-c018-4c2a-992c-e16942cf7a94`
+- KV: `babylon-health-files-preview-v1` — `0abe74f1ebeb48cc8dc5b6734891a381`
+- Configuration: `wrangler.toml`, environment `preview`
+- Public Preview URL: `https://babylon-health-id-preview.fetphash.workers.dev`
 
-## Deployment
+## GitHub Actions credentials
 
-The `Deploy isolated Preview` workflow deploys only with:
+The GitHub Environment is `babylon-health-id-preview`. It uses two least-privilege Cloudflare API tokens:
 
-```sh
-npx wrangler@4.177.0 deploy --env preview
-```
+1. `CLOUDFLARE_API_TOKEN`: Cloudflare **Workers Editor** permission, scoped to the Babylon Health ID Cloudflare account. Used only to deploy the Preview Worker.
+2. `CLOUDFLARE_D1_API_TOKEN`: Account **D1: Edit** permission, scoped to the same account. Used only to apply Preview D1 migrations.
 
-It requires the repository Actions secret `CLOUDFLARE_API_TOKEN` with the minimum Cloudflare permissions needed to update the Preview Worker and bind the isolated D1/KV resources. The token value must never be committed or printed.
+Never paste either token into source files, logs, pull-request comments, or this conversation. Do not grant Zone DNS or Production-resource permissions. The workflow checks both secrets before running.
 
-The workflow does not run D1 migrations and does not deploy Production. Apply migrations to Preview separately only after validating the migration sequence and the target database ID.
+## Deployment sequence
+
+The gated workflow:
+1. Runs JavaScript and OCR contract checks.
+2. Replays all D1 migrations against an empty in-memory SQLite database.
+3. Runs the full Python regression suite and 57k employee scale gate.
+4. Runs CodeQL and Gitleaks.
+5. Applies pending migrations to the isolated Preview D1 only, using `CLOUDFLARE_D1_API_TOKEN`.
+6. Deploys `wrangler deploy --env preview`, using `CLOUDFLARE_API_TOKEN`.
+7. Runs read-only `/api/health` and `/api/setup/status` smoke tests.
+
+It does not deploy Production, change Production D1/KV, or create paid resources.
+
+## Current Preview acceptance state
+
+The Preview D1 was inspected read-only. It has no users, employees, organizational units, badge designs, badge requests, or sessions. It contains one setting for live national-ID capture. No official sector logo is configured.
+
+The current database migration ledger stops at `0021_badge_operator_profile_reconciliation.sql`. Migrations `0022_badge_operator_role.sql` and `0023_dynamic_role_scopes.sql` are present in the candidate branch but have not been applied because the Cloudflare Free D1 daily row-write limit was reached. Wait until the next UTC day; do not upgrade the plan without explicit approval.
+
+The latest RC deploy attempt also showed that the GitHub token used by Wrangler did not have D1 authorization (Cloudflare API error 7403). Add or replace `CLOUDFLARE_D1_API_TOKEN` with Account D1: Edit permission before retrying. The existing `CLOUDFLARE_API_TOKEN` remains the Worker deployment token.
 
 ## Acceptance checks after deployment
 
-1. Confirm the deployed Preview Worker references the expected D1 and KV IDs above.
-2. Confirm the Preview D1 migration ledger includes migrations `0001` through `0013`.
-3. Check `/api/health` and `/api/setup/status` on the Preview hostname.
-4. Exercise admin login, scoped HR permissions, employee validation, organization import, OCR, and badge preview using synthetic data only.
-5. Confirm API responses and personal employee data are not cached by the service worker.
-6. Do not use real national IDs or employee photos in Preview tests.
+1. Verify the deployed version and exact commit SHA.
+2. Verify Preview Worker bindings point to the D1 and KV IDs above.
+3. Verify `/api/health` and `/api/setup/status`.
+4. Use authorized real test accounts from two different institutions to test read, review, print, portrait access, and no-scope denial. Do not seed fake employee data in the live Preview database.
+5. Verify Firebase/FCM only after Preview Firebase configuration and service-account secrets are set.
+6. Perform physical Android camera/OCR and printer acceptance tests on actual devices.
 
-A successful Wrangler deployment is not a substitute for physical camera, OCR accuracy, or printer calibration tests.
+A successful Wrangler deployment is not a substitute for physical camera, OCR accuracy, FCM delivery, or printer calibration tests.
