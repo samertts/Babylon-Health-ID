@@ -622,6 +622,39 @@ async function route(req,env) {
     return json({submitted:true,request_id:requestId,status:"pending"},201);
   }
 
+  if(path==="/api/employee/portrait-update"&&method==="POST") {
+    if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
+    const form=await boundedFormData(req,6*1024*1024);
+    if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
+    const token=String(form.get("verification_token")||""),photo=form.get("portrait");
+    if(!token||!(photo instanceof File)) return json({error:"verification_and_portrait_required"},400);
+    if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
+    const tokenHash=await digest(token),now=Math.floor(Date.now()/1000);
+    const verified=await env.DB.prepare("SELECT employee_id,expires_at,used_at,purpose FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
+    if(!verified||verified.purpose!=="portrait_update"||verified.used_at||verified.expires_at<now) return json({error:"verification_expired"},401);
+    const badge=await env.DB.prepare("SELECT id,portrait_key FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') ORDER BY reviewed_at DESC LIMIT 1").bind(verified.employee_id).first();
+    if(!badge) return json({error:"active_badge_required_for_portrait_update"},409);
+    const newKey="portraits/"+verified.employee_id+"/"+crypto.randomUUID();
+    await putPrivateFile(env,newKey,photo);
+    try {
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE badge_requests SET portrait_key=? WHERE id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now')").bind(newKey,badge.id),
+        env.DB.prepare("UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP WHERE token_hash=? AND purpose='portrait_update' AND used_at IS NULL AND expires_at>=?").bind(tokenHash,now),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,NULL,'employee_badge_portrait_updated','badge_request',?,?)").bind(crypto.randomUUID(),badge.id,JSON.stringify({employee_id:verified.employee_id,source:"employee_self_service"}))
+      ]);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) {
+        await deletePrivateFile(env,newKey);
+        return json({error:"portrait_update_conflict_retry_verification"},409);
+      }
+    } catch(error) {
+      await deletePrivateFile(env,newKey);
+      console.error("[badge] employee_portrait_update_failed",error?.name||"Error");
+      return json({error:"portrait_update_temporarily_unavailable"},503);
+    }
+    if(badge.portrait_key&&badge.portrait_key!==newKey) await deletePrivateFile(env,badge.portrait_key);
+    return json({updated:true,badge_request_id:badge.id});
+  }
+
   if(path==="/api/hr/employees"&&method==="POST") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data) return json({error:"invalid_json"},400);
