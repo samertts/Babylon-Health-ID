@@ -32,7 +32,9 @@ class FirebaseAndPushSecurityContractTests(unittest.TestCase):
     def test_preview_config_does_not_report_enabled_without_complete_firebase_and_sender(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn('const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"]', source)
-        self.assertIn('const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&pushEncryptionConfigured(env)', source)
+        self.assertIn("const enabled=pushReady&&serviceAccountReady&&tokenEncryptionReady", source)
+        self.assertIn("function fcmServiceAccountReady(env)", source)
+        self.assertIn("service_account:serviceAccountReady", source)
 
 
 if __name__ == "__main__":
