@@ -98,7 +98,7 @@ class DelegatedPermissionTests(unittest.TestCase):
         self.assertIn("applyDelegatedDashboardAccess(grants)", app)
         self.assertIn('["adminRequests",grants.has("requests.read")]', app)
         self.assertIn('["adminOrganization",grants.has("org.read")||grants.has("org.write")]', app)
-        self.assertIn('["adminAssistant",True]', app)
+        self.assertIn('["adminAssistant",true]', app)
         self.assertIn('initializePanelPages("#adminPanel")', app)
 
     def test_admin_permission_management_is_role_protected(self):
