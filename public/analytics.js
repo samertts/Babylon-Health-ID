@@ -32,7 +32,9 @@
     }
     const app = getApps().length ? getApps()[0] : initializeApp(payload.firebase);
     analyticsInstance = getAnalytics(app);
-    setConsent(analyticsInstance, {
+    // Firebase Web SDK setConsent accepts one ConsentSettings object (not an Analytics instance).
+    // The SDK is imported only after opt-in, so initialization cannot occur before consent.
+    setConsent({
       analytics_storage: "granted",
       ad_storage: "denied",
       ad_user_data: "denied",
