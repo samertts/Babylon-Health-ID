@@ -1810,12 +1810,12 @@ async function route(req,env) {
   }
   const revokeMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/revoke$/i);
   if(revokeMatch&&method==="POST") {
-    if(!await hasPermission(env,user,"badges.revoke")) return json({error:"forbidden"},403);
+    if(!await hasPermission(env,user,"badges.revoke")||!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     const reason=String(data?.reason||"").trim();
     if(reason.length<5||reason.length>500) return json({error:"revocation_reason_required"},400);
     const current=await env.DB.prepare("SELECT r.id,r.employee_id,r.status,r.revoked_at,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(revokeMatch[1]).first();
-    if(!current||!await hasScopedPermission(env,user,"badges.revoke",current.org_unit_id)) return json({error:"badge_not_found"},404);
+    if(!current||!await hasScopedPermission(env,user,"requests.read",current.org_unit_id)||!await hasScopedPermission(env,user,"badges.revoke",current.org_unit_id)) return json({error:"badge_not_found"},404);
     if(current.revoked_at) return json({revoked:true,already_revoked:true},200);
     if(!["approved","printed"].includes(current.status)) return json({error:"only_issued_badges_can_be_revoked"},409);
     const results=await env.DB.batch([
