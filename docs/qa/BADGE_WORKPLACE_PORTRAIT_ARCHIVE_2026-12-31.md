@@ -36,8 +36,11 @@
 - Organizational units already support deactivation, but only after active child units and active employees have been moved or otherwise handled.
 - Badge designs now support archive and reactivation. Archived designs are excluded from new badge issuance but their files remain available for historical badges and reprints.
 - Replacing the official logo already deletes the previous logo object after the new logo and settings update succeed.
-- Badge requests, audit logs, employee records, and historical design files are not hard-deleted through ordinary administration. Hard deletion could break legal traceability, replacement chains, badge reprints, or foreign-key references.
-- This is deliberate data governance, not a missing delete button. Any legally required purge workflow must be separately specified, authorized, retention-checked, and audited.
+- An inactive employee may be permanently deleted only by the system administrator and only if there is no badge-request history and no organizational-movement history. The deletion is audited; employees with any such history must remain archived.
+- An archived design may be permanently deleted only when no badge request references it. Its front/back KV objects are removed after the D1 delete succeeds. Designs used by historical badges remain archived and available for reprints.
+- Badge requests and audit logs are never hard-deleted through ordinary administration. This protects legal traceability, replacement chains, and QR status history.
+- Replacing the official logo deletes the previous object after the new logo pointer is committed. This is safe because badge rendering uses the current official logo rather than a per-badge historical logo snapshot.
+- Any broader legally required purge workflow must be separately specified, retention-checked, authorized, and audited.
 
 ## Migration
 
