@@ -538,7 +538,7 @@ $("#testPush").onclick=async()=>{
 };
 $("#rotatePushKeys").onclick=async()=>{
  const button=$("#rotatePushKeys"),status=$("#pushKeyRotationStatus");
- if(!confirm("سيتم إعادة تشفير دفعة لا تتجاوز 50 رمز إشعار في قاعدة Preview. تأكد أنك أضفت المفتاحين V1 وV2 إلى بيئة Preview."))return;
+ if(!await adminDialog({title:"تأكيد تدوير مفاتيح Firebase",message:"سيتم إعادة تشفير دفعة لا تتجاوز 50 رمز إشعار في قاعدة Preview. تأكد أنك أضفت المفتاحين V1 وV2 إلى بيئة Preview.",mode:"confirm"}))return;
  try{
   button.disabled=true;status.textContent="جارٍ ترحيل دفعة مفاتيح…";
   const result=await api("/api/admin/security/push-token-rotation",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
