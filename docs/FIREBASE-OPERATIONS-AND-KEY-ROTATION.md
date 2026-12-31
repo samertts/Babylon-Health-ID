@@ -86,3 +86,17 @@ Firebase's current documentation recommends Firebase Installation IDs (FIDs) for
 ## Outstanding physical validation
 
 The Firebase Console is configured, but Preview is not yet FCM-ready because its Firebase bindings are absent. Real delivery, foreground/background behavior, revocation, stale-token cleanup, and the V2 rotation drill must pass on a real Android device before Production release.
+
+
+## Employee in-app notification inbox
+
+Migration `0019_employee_notifications.sql` adds a private employee-scoped inbox in D1, independent of FCM. Employees can review badge status updates in the portal when browser push is disabled or delivery fails.
+
+- Approval and rejection notifications are inserted in the same D1 batch as the review state transition and audit record.
+- The ready-for-pickup notification is inserted in the same D1 batch as the approved-to-printed transition and audit record.
+- A unique deduplication key prevents duplicate inbox items on retried transitions.
+- Employees re-verify using the existing live national-card capture and roster match. The short-lived token is sent in the `X-Employee-Verification` header, never in a URL.
+- Reads and read-state updates are scoped to the verified employee. Tokens expire using the existing verification TTL; employees can re-verify to access the inbox again.
+- Notification text contains no national ID, phone number, portrait URL, or other sensitive employee data.
+- Existing pending requests and active badges no longer block identity verification; request creation retains its transactional duplicate checks.
+- Notifications remain in D1 pending a separately approved retention policy. This migration does not delete existing employee or badge records.
