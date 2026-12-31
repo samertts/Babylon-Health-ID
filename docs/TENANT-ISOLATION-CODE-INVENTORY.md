@@ -235,3 +235,37 @@
 - `badge_operator` وأدوار أخرى: تمنح صلاحيات الباج وفق تفويض المؤسسة، ولا تتجاوز tenant boundary.
 
 يجب أن تكون عضوية المستخدم ونطاق صلاحياته tenant-bound، وأن تُرفض الطلبات إذا تعارض tenant الموجود في الجلسة مع tenant المورد حتى لو كان UUID صحيحاً.
+
+
+## 14. مطابقة قاعدة Preview الفعلية (قراءة فقط)
+
+**قاعدة الفحص:** `babylon-health-id-preview-v1`  
+**D1 ID:** `6cbec402-c018-4c2a-992c-e16942cf7a94`  
+**نوع الفحص:** SELECT وPRAGMA فقط؛ لم تُنفذ أي كتابة أو migration.
+
+نتائج الفحص:
+- سجل `d1_migrations` يحتوي تسلسلاً من `0001` إلى `0020`.
+- فرع `main` وقت الفحص يحتوي ملفات migrations حتى `0013` فقط.
+- عُثر على ملفات migrations `0014` إلى `0020` في الفرع `feature/identity-quality-nfc-print-sizes-2027`، وهي تطابق أسماء سجل Preview:
+  - `0014_baghdad_badge_expiry_triggers.sql`
+  - `0015_push_token_key_version.sql`
+  - `0016_admin_totp_mfa.sql`
+  - `0017_dynamic_rbac_registry_review.sql`
+  - `0018_employee_identity_change_requests.sql`
+  - `0019_employee_notifications.sql`
+  - `0020_identity_capture_and_photo_review.sql`
+- هذا الفرع متقدم على main بـ 218 commit ومتأخر عنه بـ 4 commits وقت المقارنة. لا نستنتج من ذلك وحده أنه مصدر النشر الحالي؛ يلزم فحص deployment metadata قبل نسب Worker إلى commit معين.
+- مخطط Preview يتضمن جداول إضافية لم تكن ضمن جرد main السابق: `auth_mfa_challenges`, `user_mfa_recovery_codes`, `roles`, `role_permissions`, `user_role_assignments`, `employee_identity_change_requests`, `employee_notifications`, `employee_registry_reviews`.
+
+### أثر الانحراف
+
+1. أي migration جديدة مبنية على main فقط قد تصطدم بجداول أو أعمدة موجودة في Preview.
+2. لا يجوز إعادة تطبيق migrations 0014–0020 على Preview.
+3. يجب اختيار commit baseline واحد معتمد يجمع Worker source وmigrations التي تطابق قاعدة Preview قبل تنفيذ Multi-Tenant.
+4. يجب توسيع tenant inventory ليشمل الجداول الإضافية:
+   - MFA challenges وrecovery codes ترتبط بحسابات المستخدمين، ويجب أن تتبع حساباً/عضوية tenant وفق سياسة الحساب.
+   - roles وrole_permissions وuser_role_assignments تحتاج فصلاً بين كتالوج أدوار المنصة وأدوار المؤسسة، مع tenant-bound assignments.
+   - employee_identity_change_requests وemployee_notifications وemployee_registry_reviews يجب أن ترث tenant ownership من الموظف، وتفرض ذلك على كل قراءة وكتابة.
+5. Migration ledger وحده لا يثبت أن الشيفرة المنشورة تطابق المخطط؛ يجب التحقق من commit/deployment metadata واختبار readiness contract.
+
+**بوابة توقف جديدة:** لا يبدأ بناء أو تطبيق migration `0021` قبل تثبيت baseline موحد ومراجعة كل التغييرات بين main وفرع migrations 0014–0020. لا يتم تعديل قاعدة Preview أو Production أثناء هذه المطابقة.
