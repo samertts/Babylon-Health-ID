@@ -189,10 +189,62 @@ async function boundedFormData(req,maxBytes) {
     return await copy.formData();
   } catch { return null; }
 }
+const MFA_BASE32_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(bytes) {
+  let bits=0,value=0,out="";
+  for(const byte of bytes) {
+    value=(value<<8)|byte;bits+=8;
+    while(bits>=5){out+=MFA_BASE32_ALPHABET[(value>>>(bits-5))&31];bits-=5;}
+  }
+  if(bits>0) out+=MFA_BASE32_ALPHABET[(value<<(5-bits))&31];
+  return out;
+}
+function base32Decode(text) {
+  const clean=String(text||"").toUpperCase().replace(/[^A-Z2-7]/g,"");
+  let bits=0,value=0;const out=[];
+  for(const char of clean) {
+    const index=MFA_BASE32_ALPHABET.indexOf(char);if(index<0)throw new Error("invalid_mfa_secret");
+    value=(value<<5)|index;bits+=5;
+    if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}
+  }
+  return new Uint8Array(out);
+}
+async function adminMfaEncryptionKey(env) {
+  const secret=String(env.ADMIN_MFA_ENCRYPTION_KEY||"");
+  if(secret.length<32) throw new Error("admin_mfa_encryption_not_configured");
+  const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+}
+async function encryptAdminMfaSecret(env,secret) {
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await adminMfaEncryptionKey(env),new TextEncoder().encode(secret));
+  return {iv:b64url(iv),ciphertext:b64url(cipher)};
+}
+async function decryptAdminMfaSecret(env,iv,ciphertext) {
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await adminMfaEncryptionKey(env),unb64url(ciphertext));
+  return new TextDecoder().decode(plain);
+}
+async function totpCode(secret,now=Date.now()) {
+  const counter=BigInt(Math.floor(now/30000)),message=new Uint8Array(8);
+  for(let i=7,n=counter;i>=0;i--,n>>=8n) message[i]=Number(n&255n);
+  const key=await crypto.subtle.importKey("raw",base32Decode(secret),{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+  const hmac=new Uint8Array(await crypto.subtle.sign("HMAC",key,message));
+  const offset=hmac[hmac.length-1]&15;
+  const binary=((hmac[offset]&127)<<24)|((hmac[offset+1]&255)<<16)|((hmac[offset+2]&255)<<8)|(hmac[offset+3]&255);
+  return String(binary%1000000).padStart(6,"0");
+}
+async function verifyTotp(secret,code,now=Date.now()) {
+  if(!/^\\d{6}$/.test(String(code||""))) return false;
+  for(const offset of [-1,0,1]) {
+    const candidate=await totpCode(secret,now+offset*30000);
+    if(safeEqual(candidate,String(code))) return true;
+  }
+  return false;
+}
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
-  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,u.mfa_enabled,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
   if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
   return row;
 }
@@ -559,6 +611,11 @@ async function route(req,env) {
       valid=!!user&&safeEqual(candidateHash,user.password_hash);
     } catch(e) { console.error("[auth] login_verification_failed",e?.name||"Error"); return json({error:"authentication_temporarily_unavailable"},503); }
     if(!user||!valid) return json({error:"invalid_credentials"},401);
+    if(["system_admin","hr_manager"].includes(user.role)&&Number(user.mfa_enabled)===1) {
+      const challengeToken=randomToken(),challengeHash=await digest(challengeToken),challengeExpires=Math.floor(Date.now()/1000)+300;
+      await env.DB.prepare("INSERT INTO auth_mfa_challenges(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(challengeHash,user.id,challengeExpires).run();
+      return json({mfa_required:true,challenge_token:challengeToken});
+    }
     const token=randomToken(), expires=Math.floor(Date.now()/1000)+SESSION_TTL;
     try {
       const failedAccountKey=await accountRateLimitKey(env,"failed|"+username);
@@ -571,12 +628,42 @@ async function route(req,env) {
     } catch(e) { console.error("[auth] session_transaction_failed",e?.name||"Error"); return json({error:"session_creation_failed"},503); }
     return json({user:{username:user.username,display_name:user.display_name,role:user.role}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
   }
+  if(path==="/api/auth/mfa/verify"&&method==="POST") {
+    if(!await rateLimit(env,req,"mfa_verify",30)) return json({error:"too_many_attempts"},429);
+    const data=await bodyJson(req),challengeToken=String(data?.challenge_token||""),code=String(data?.code||"");
+    if(challengeToken.length<32||!/^\\d{6}$/.test(code)) return json({error:"invalid_mfa_challenge"},400);
+    const challengeHash=await digest(challengeToken);
+    const challenge=await env.DB.prepare("SELECT c.token_hash,c.user_id,c.expires_at,c.attempts,u.username,u.display_name,u.role,u.active,u.mfa_enabled,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM auth_mfa_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=?").bind(challengeHash).first();
+    if(!challenge||!challenge.active||!challenge.mfa_enabled||challenge.expires_at<Math.floor(Date.now()/1000)||challenge.attempts>=5) {
+      await env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash).run();
+      return json({error:"mfa_challenge_expired"},401);
+    }
+    let secret="";
+    try{secret=await decryptAdminMfaSecret(env,challenge.mfa_secret_iv,challenge.mfa_secret_ciphertext);}
+    catch{return json({error:"mfa_verification_unavailable"},503);}
+    if(!await verifyTotp(secret,code)) {
+      const attempts=Number(challenge.attempts||0)+1;
+      await env.DB.prepare("UPDATE auth_mfa_challenges SET attempts=? WHERE token_hash=?").bind(attempts,challengeHash).run();
+      if(attempts>=5) await env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash).run();
+      return json({error:"invalid_mfa_code"},401);
+    }
+    const token=randomToken(),expires=Math.floor(Date.now()/1000)+SESSION_TTL;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash),
+      env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),challenge.user_id,expires),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),challenge.user_id,"login_mfa_verified","user",challenge.user_id,"{}")
+    ]);
+    return json({user:{username:challenge.username,display_name:challenge.display_name,role:challenge.role,mfa_enabled:true}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
+  }
+
   if(path==="/api/auth/logout"&&method==="POST") {
     const token=cookieValue(req,COOKIE); if(token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(token)).run();
     return json({logged_out:true},200,{"Set-Cookie":COOKIE+"=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"});
   }
   const user=await session(req,env);
-  if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role}}):json({user:null});
+  const mfaSetupAllowed=["/api/auth/me","/api/auth/logout","/api/admin/mfa/status","/api/admin/mfa/enroll","/api/admin/mfa/confirm"];
+  if(user&&["system_admin","hr_manager"].includes(user.role)&&!Number(user.mfa_enabled)&&!mfaSetupAllowed.includes(path)) return json({error:"mfa_enrollment_required"},428);
+  if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role,mfa_enabled:!!Number(user.mfa_enabled)}}):json({user:null});
   if(path==="/api/auth/permissions"&&method==="GET") {
     if(!user) return json({error:"unauthorized"},401);
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
@@ -792,6 +879,41 @@ async function route(req,env) {
     await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
       .bind(crypto.randomUUID(),user.id,"push_token_key_rotation_batch","system","fcm",JSON.stringify({migrated,remaining:remainingCount,failed})).run();
     return json({migrated,remaining:remainingCount,failed,complete:remainingCount===0,next_step:remainingCount===0?"Set PUSH_TOKEN_ENCRYPTION_ACTIVE_VERSION=v2 after confirming all device sends, then retain the legacy key through the rollback window.":"Run this operation again to process the next batch; keep the legacy key configured."});
+  }
+
+  if(path==="/api/admin/mfa/status"&&method==="GET") {
+    if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"forbidden"},403);
+    return json({enabled:!!Number(user.mfa_enabled),encryption_configured:String(env.ADMIN_MFA_ENCRYPTION_KEY||"").length>=32});
+  }
+  if(path==="/api/admin/mfa/enroll"&&method==="POST") {
+    if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"forbidden"},403);
+    if(Number(user.mfa_enabled)) return json({error:"mfa_already_enabled"},409);
+    if(String(env.ADMIN_MFA_ENCRYPTION_KEY||"").length<32) return json({error:"admin_mfa_encryption_not_configured"},503);
+    const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+    const encrypted=await encryptAdminMfaSecret(env,secret);
+    await env.DB.prepare("UPDATE users SET mfa_secret_ciphertext=?,mfa_secret_iv=?,mfa_enabled=0,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(encrypted.ciphertext,encrypted.iv,user.id).run();
+    const issuer=encodeURIComponent("Babylon Health ID"),label=encodeURIComponent(user.username);
+    const otpauthUrl="otpauth://totp/"+issuer+":"+label+"?secret="+secret+"&issuer="+issuer+"&algorithm=SHA1&digits=6&period=30";
+    await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),user.id,"mfa_enrollment_started","user",user.id,"{}").run();
+    return json({secret,otpauth_url:otpauthUrl,issuer:"Babylon Health ID",account:user.username});
+  }
+  if(path==="/api/admin/mfa/confirm"&&method==="POST") {
+    if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"forbidden"},403);
+    const data=await bodyJson(req),code=String(data?.code||"");
+    if(!/^\\d{6}$/.test(code)) return json({error:"invalid_mfa_code"},400);
+    const row=await env.DB.prepare("SELECT mfa_secret_ciphertext,mfa_secret_iv FROM users WHERE id=?").bind(user.id).first();
+    if(!row?.mfa_secret_ciphertext||!row?.mfa_secret_iv) return json({error:"mfa_enrollment_not_started"},409);
+    let secret="";
+    try{secret=await decryptAdminMfaSecret(env,row.mfa_secret_iv,row.mfa_secret_ciphertext);}
+    catch{return json({error:"mfa_verification_unavailable"},503);}
+    if(!await verifyTotp(secret,code)) return json({error:"invalid_mfa_code"},401);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET mfa_enabled=1,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"mfa_enabled","user",user.id,"{}")
+    ]);
+    return json({enabled:true});
   }
 
   if(path==="/api/admin/permissions/catalog"&&method==="GET") {
