@@ -36,7 +36,7 @@ assert.match(app, /employeeUnitFilter/,
   "employee directory must filter by organizational unit");
 assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
   "employee directory must show staff summary metrics");
-assert.match(app, /Babylon-Employee-Directory\.csv/,
+assert.match(app, /Babylon-Employee-Directory-Page-/,
   "employee directory must export filtered work data as CSV");
 assert.match(app, /includes\(text\[0\]\)/,
   "CSV export must neutralize spreadsheet formula injection");
