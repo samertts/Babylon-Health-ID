@@ -15,9 +15,9 @@ def test_employee_notification_table_is_indexed_and_deduplicated():
 
 
 def test_review_and_print_transitions_create_internal_notifications_atomically():
-    assert "'badge.approved'" in WORKER
-    assert "'badge.rejected'" in WORKER
-    assert "'badge.ready_for_pickup'" in WORKER
+    assert '"badge.approved"' in WORKER
+    assert '"badge.rejected"' in WORKER
+    assert '"badge.ready_for_pickup"' in WORKER
     assert "INSERT OR IGNORE INTO employee_notifications" in WORKER
     assert "badge.approved:" in WORKER
     assert "badge.ready_for_pickup:" in WORKER
