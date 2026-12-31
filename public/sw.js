@@ -50,11 +50,14 @@ self.addEventListener("fetch", (event) => {
   // This lets OCR work offline after the first successful model download.
   if (isOcrAsset(url)) {
     event.respondWith((async () => {
-      const cache = await caches.open(OCR_CACHE_NAME);
-      const cached = await cache.match(request);
-      if (cached) return cached;
+      let cache = null;
+      try {
+        cache = await caches.open(OCR_CACHE_NAME);
+        const cached = await cache.match(request);
+        if (cached) return cached;
+      } catch {}
       const response = await fetch(request);
-      if (response.ok && response.type !== "opaque") {
+      if (cache && response.ok && response.type !== "opaque") {
         try { await cache.put(request, response.clone()); } catch {}
       }
       return response;
