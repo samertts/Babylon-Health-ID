@@ -71,6 +71,22 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn('verifyUrl.searchParams.set("number",row.badge_number)', source)
         self.assertNotIn("national_id", source[source.find("const verifyUrl="):source.find("const verifyUrl=") + 500])
 
+
+    def test_badge_and_portal_use_sector_only_branding_and_hide_qr_url(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        html = (ROOT / "public/index.html").read_text(encoding="utf-8")
+        print_start = source.index('if(cardMatch&&method==="GET")')
+        print_end = source.index('const designFile=', print_start)
+        print_route = source[print_start:print_end]
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", print_route)
+        self.assertNotIn("وزارة الصحة", print_route)
+        self.assertNotIn("دائرة صحة بابل", print_route)
+        self.assertNotIn("qr-fallback", print_route)
+        self.assertIn("منظومة الباج التعريفي", html)
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", html)
+        self.assertNotIn("وزارة الصحة", html)
+        self.assertNotIn("دائرة صحة بابل", html)
+
     def test_admin_page_navigation_is_initialized_and_accessible(self):
         app = (ROOT / "public/app.js").read_text(encoding="utf-8")
         html = (ROOT / "public/index.html").read_text(encoding="utf-8")
