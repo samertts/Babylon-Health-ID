@@ -78,6 +78,9 @@ jobs:
           replacement_indexes = {row[1] for row in db.execute("PRAGMA index_list(badge_requests)")}
           if "idx_badge_replacement_once" not in replacement_indexes:
               raise SystemExit("Missing unique replacement-request index")
+          employee_indexes = {row[1] for row in db.execute("PRAGMA index_list(employees)")}
+          if "idx_employees_number_casefold_unique" not in employee_indexes:
+              raise SystemExit("Missing case-insensitive unique employee-number index")
 
           print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
