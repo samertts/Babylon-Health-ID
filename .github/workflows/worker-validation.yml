@@ -29,6 +29,7 @@ jobs:
           node tests/test_image_metadata_sanitization.cjs
           node tests/test_data_quality_runtime.cjs
           node tests/test_totp_runtime.cjs
+          node tests/test_backup_crypto.mjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
