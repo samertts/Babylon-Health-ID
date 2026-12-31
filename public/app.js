@@ -525,6 +525,17 @@ $("#enablePush").onclick=async()=>{
   status.className="ok";
  }catch(error){status.textContent=error.message||"تعذر تفعيل الإشعارات.";status.className="error";button.disabled=false;}
 };
+$("#testPush").onclick=async()=>{
+ const button=$("#testPush"),status=$("#pushStatus");
+ try{
+  if(!verifiedToken)throw Error("أعد التحقق من بيانات الموظف قبل الاختبار.");
+  button.disabled=true;status.textContent="جارٍ إرسال إشعار تجريبي إلى هذا الهاتف…";
+  const result=await api("/api/employee/push/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({verification_token:verifiedToken})});
+  status.textContent="أرسل الخادم الإشعار إلى Firebase بنجاح. تحقق من ظهور التنبيه على الجهاز.";
+  status.className="ok";
+ }catch(error){status.textContent=error.message||"فشل اختبار Firebase.";status.className="error";}
+ finally{button.disabled=false;}
+};
 $("#disablePush").onclick=async()=>{
  const button=$("#disablePush"),enableButton=$("#enablePush"),status=$("#pushStatus");
  try{
@@ -532,7 +543,7 @@ $("#disablePush").onclick=async()=>{
   if(!pushModulePromise)pushModulePromise=import("/push.js");
   await pushModulePromise;
   await window.BadgePush.disable(verifiedToken);
-  button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
+  button.hidden=true;button.disabled=false;$("#testPush").hidden=true;enableButton.hidden=false;enableButton.disabled=false;
   enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
   status.textContent="تم إيقاف إشعارات هذا الجهاز.";
   status.className="ok";
