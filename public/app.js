@@ -1179,3 +1179,75 @@ function initializeLoginExperience(){
  [username,password].forEach(field=>field.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();submit();}}));
 }
 initializeLoginExperience();
+
+/* Local platform assistant: task guidance and navigation without transmitting user data. */
+function initializePlatformAssistant(){
+ const launcher=$("#assistantLauncher"),dialog=$("#assistantDialog"),close=$("#assistantClose"),form=$("#assistantForm"),input=$("#assistantInput"),messages=$("#assistantMessages");
+ if(!launcher||!dialog||launcher.dataset.ready==="1")return;
+ launcher.dataset.ready="1";
+ const routes=[
+  {keys:["الرئيسية","لوحة","dashboard"],id:"homeSection",label:"الرئيسية"},
+  {keys:["احصائ","إحصائ","مؤشر"],id:"statsSection",label:"الإحصائيات"},
+  {keys:["موظف","سجل الموظف","الموظفين"],id:"employeesSection",label:"سجل الموظفين"},
+  {keys:["استيراد","اكسل","excel"],id:"importSection",label:"استيراد Excel"},
+  {keys:["هيكل","مركز صحي","شعبة","وحدة تنظيم"],id:"orgSection",label:"الهيكل التنظيمي"},
+  {keys:["حساب","صلاح","تفويض"],id:"usersSection",label:"الحسابات والصلاحيات"},
+  {keys:["تدقيق","audit"],id:"auditSection",label:"سجل التدقيق"},
+  {keys:["تصميم","طباعة","باج"],id:"designsSection",label:"التصاميم والطباعة"},
+  {keys:["طلب","طلبات"],id:"requestsSection",label:"طلبات الباج"},
+  {keys:["حسابات الموارد","مدير الموارد"],id:"hrAccountsSection",label:"حسابات الموارد البشرية"}
+ ];
+ const normalize=value=>String(value||"").toLocaleLowerCase("ar").replace(/[أإآ]/g,"ا").replace(/[ًٌٍَُِّْ]/g,"").trim();
+ function append(text,kind="assistant",link=null){
+  const p=document.createElement("p");p.className="assistant-message"+(kind==="user"?" user":"");p.textContent=text;
+  if(link){const a=document.createElement("a");a.href="#"+link.id;a.textContent="فتح "+link.label;a.dataset.assistantRoute=link.id;p.append(document.createTextNode(" "),a);}
+  messages.append(p);messages.scrollTop=messages.scrollHeight;
+ }
+ function navigate(id){
+  const panel=$("#adminPanel"),target=panel?.querySelector(".dashboard-nav a[href='#"+id+"']");
+  if(!panel||panel.hidden||!target||target.hidden){append("هذه الصفحة غير متاحة في صلاحيات الحساب الحالي. إذا كنت تحتاجها، اطلب من مسؤول النظام مراجعة التفويض.");return false;}
+  target.click();return true;
+ }
+ function answer(raw){
+  const q=normalize(raw);
+  if(!q)return;
+  append(raw,"user");
+  if(/نسيت|مشكلة.*دخول|تسجيل الدخول|كلمة المرور|دخول/.test(q)){
+   append("تحقق من اسم المستخدم وكلمة المرور واتصال الإنترنت. إذا استمر الرفض، اطلب من مسؤول النظام فحص حالة الحساب. لا تشارك كلمة المرور أو رمز التهيئة مع أي شخص.");
+   return;
+  }
+  if(/نسخ.*احتياط|backup|استعاده|استعادة/.test(q)){
+   append("النسخ الاحتياطي والاستعادة يجب أن ينفذا بإجراء موثق وعلى بيئة معزولة أولاً. لا توجد هنا أداة استعادة إنتاجية؛ لا ترفع نسخ قواعد البيانات أو صور الموظفين إلى GitHub.");
+   return;
+  }
+  if(/كاميرا|ocr|بطاق.*وطني/.test(q)){
+   append("من صفحة خدمات الموظفين افتح كاميرا البطاقة ثم التقط الصورة لقراءة النص محلياً. راجع الاسم والرقم يدوياً قبل التحقق. OCR لا يثبت أصالة البطاقة ولا يحل محل التدقيق الإداري.");
+   return;
+  }
+  if(/مساعد|ذكاء اصطناعي|ai/.test(q)){
+   append("هذه نسخة إرشادية محلية. لا يوجد حالياً مزود نموذج ذكاء اصطناعي موصول؛ لذلك لن أدّعي تنفيذ تحليل ذكي غير متاح. يمكن توسيعها لاحقاً إلى مساعد مؤسسي بعد اعتماد مزود آمن وسياسة خصوصية.");
+   return;
+  }
+  const route=routes.find(item=>item.keys.some(key=>q.includes(normalize(key))));
+  if(route){
+   if(navigate(route.id))append("تجد هذه الوظيفة في صفحة "+route.label+". استخدم أدوات الصفحة للبحث أو تنفيذ الإجراء.");
+   return;
+  }
+  if(/بحث|ابحث/.test(q)){
+   const inputMap=[["موظف","employeeSearch"],["طلب","requestSearch"],["تدقيق","auditSearch"],["تصميم","designSearch"],["حساب","hrSearch"],["هيكل","orgSearch"]];
+   const match=inputMap.find(([word])=>q.includes(word));
+   if(match&&$("#"+match[1])&&!$("#"+match[1]).closest(".admin-page")?.hidden){
+    $("#"+match[1]).focus();append("وضعت المؤشر في حقل البحث المناسب. اكتب الاسم أو الرقم أو الكلمة المطلوبة.");return;
+   }
+  }
+  append("لم أحدد المهمة بدقة. جرّب ذكر اسم الصفحة أو العملية، مثل: طلبات الباج، سجل الموظفين، استيراد Excel، الصلاحيات، أو الطباعة.");
+ }
+ launcher.addEventListener("click",()=>{dialog.hidden=false;input.focus();});
+ close.addEventListener("click",()=>{dialog.hidden=true;launcher.focus();});
+ form.addEventListener("submit",event=>{event.preventDefault();const value=input.value.trim();if(!value)return;input.value="";answer(value);});
+ dialog.addEventListener("click",event=>{const link=event.target.closest("[data-assistant-route]");if(link){event.preventDefault();if(navigate(link.dataset.assistantRoute))dialog.hidden=true;}});
+ document.querySelectorAll("[data-assistant-prompt]").forEach(button=>button.addEventListener("click",()=>answer(button.dataset.assistantPrompt)));
+ document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){event.preventDefault();dialog.hidden=false;input.focus();}if(event.key==="Escape"&&!dialog.hidden){dialog.hidden=true;launcher.focus();}});
+ document.querySelectorAll(".workspace-tile[href^='#']").forEach(tile=>tile.addEventListener("click",event=>{const id=tile.getAttribute("href").slice(1);const nav=$("#adminPanel .dashboard-nav a[href='#"+id+"']");if(nav&&!nav.hidden){event.preventDefault();nav.click();}}));
+}
+initializePlatformAssistant();
