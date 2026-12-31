@@ -1548,6 +1548,35 @@ async function route(req,env) {
     return json({employees,counts,generated_at:new Date().toISOString()});
   }
 
+  if(path==="/api/admin/registry-quality"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare(`WITH duplicate_numbers AS (SELECT employee_number,COUNT(*) AS n FROM employees GROUP BY employee_number HAVING COUNT(*)>1),
+      duplicate_ids AS (SELECT national_id_hash,COUNT(*) AS n FROM employees GROUP BY national_id_hash HAVING COUNT(*)>1),
+      duplicate_names AS (SELECT normalized_name,COUNT(*) AS n FROM employees GROUP BY normalized_name HAVING COUNT(*)>1)
+      SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.source_type,e.updated_at,o.name AS org_unit,
+      CASE WHEN e.phone_number IS NULL OR trim(e.phone_number)='' THEN 1 ELSE 0 END AS missing_phone,
+      CASE WHEN e.job_title IS NULL OR trim(e.job_title)='' THEN 1 ELSE 0 END AS missing_job_title,
+      CASE WHEN e.org_unit_id IS NULL OR o.id IS NULL THEN 1 ELSE 0 END AS missing_org_unit,
+      COALESCE(dn.n,0) AS duplicate_employee_number_count,COALESCE(di.n,0) AS duplicate_national_id_count,COALESCE(dname.n,0) AS duplicate_name_count
+      FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id
+      LEFT JOIN duplicate_numbers dn ON dn.employee_number=e.employee_number
+      LEFT JOIN duplicate_ids di ON di.national_id_hash=e.national_id_hash
+      LEFT JOIN duplicate_names dname ON dname.normalized_name=e.normalized_name
+      ORDER BY e.full_name LIMIT 1000`).all();
+    const employees=(rows.results||[]).map(row=>{
+      const issues=[];
+      if(row.missing_phone)issues.push("missing_phone");
+      if(row.missing_job_title)issues.push("missing_job_title");
+      if(row.missing_org_unit)issues.push("missing_org_unit");
+      if(row.duplicate_employee_number_count>1)issues.push("duplicate_employee_number");
+      if(row.duplicate_national_id_count>1)issues.push("duplicate_national_id");
+      if(row.duplicate_name_count>1)issues.push("duplicate_normalized_name");
+      return {...row,issues};
+    });
+    const counts={employees:employees.length,with_issues:employees.filter(x=>x.issues.length).length,missing_phone:employees.filter(x=>x.missing_phone).length,missing_job_title:employees.filter(x=>x.missing_job_title).length,missing_org_unit:employees.filter(x=>x.missing_org_unit).length,duplicate_employee_number:employees.filter(x=>x.duplicate_employee_number_count>1).length,duplicate_national_id:employees.filter(x=>x.duplicate_national_id_count>1).length,duplicate_normalized_name:employees.filter(x=>x.duplicate_name_count>1).length};
+    return json({employees,counts,read_only:true,generated_at:new Date().toISOString()});
+  }
+
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
