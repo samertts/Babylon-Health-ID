@@ -1,0 +1,21 @@
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const source=fs.readFileSync("src/index.js","utf8");
+const app=fs.readFileSync("public/app.js","utf8");
+const html=fs.readFileSync("public/index.html","utf8");
+const migration=fs.readFileSync("migrations/0016_employee_number_casefold_unique.sql","utf8");
+
+assert.match(migration,/CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_number_casefold_unique/);
+assert.match(migration,/lower\(trim\(employee_number\)\)/);
+assert.match(source,/employee_already_registered_skipped/);
+assert.match(source,/identity_conflict_existing_number_or_national_id/);
+assert.match(source,/skip_existing:skipExisting/);
+assert.match(source,/COALESCE\(json_extract\(payload_json,'\$\.skip_existing'\),0\)=0/);
+assert.match(source,/skipped:Number\(skipped\?\.total\|\|0\)/);
+assert.match(source,/idx_employees_number_casefold_unique/);
+assert.match(app,/function renderOrgTree/);
+assert.match(app,/function renderOrgDraftPreview/);
+assert.match(app,/renderOrgDraftPreview\(\)/);
+assert.match(html,/id="orgTreeCurrent"/);
+assert.match(html,/id="orgTreeDraft"/);
+console.log("New-only employee import, unique identifiers, and organization preview contracts passed.");
