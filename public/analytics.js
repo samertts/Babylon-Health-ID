@@ -4,6 +4,7 @@
   let analyticsInstance = null;
   let setConsentFn = null;
   let setCollectionEnabledFn = null;
+  let logEventFn = null;
 
   const grantedConsent = {
     analytics_storage: "granted",
@@ -35,6 +36,11 @@
     if (analyticsInstance) {
       setConsentFn?.(grantedConsent);
       setCollectionEnabledFn?.(analyticsInstance, true);
+      logEventFn?.(analyticsInstance, "page_view", {
+        page_title: document.title,
+        page_location: location.origin + location.pathname,
+        page_path: location.pathname
+      });
       return true;
     }
     const response = await fetch("/api/public/push-config", {
@@ -49,7 +55,7 @@
       setStatus("إعدادات Firebase Analytics غير مكتملة. التحليلات متوقفة حالياً.");
       return false;
     }
-    const [{ initializeApp, getApps }, { getAnalytics, isSupported, setConsent, setAnalyticsCollectionEnabled }] = await Promise.all([
+    const [{ initializeApp, getApps }, { initializeAnalytics, isSupported, setConsent, setAnalyticsCollectionEnabled, logEvent }] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js"),
       import("https://www.gstatic.com/firebasejs/13.0.0/firebase-analytics.js")
     ]);
@@ -58,12 +64,18 @@
       return false;
     }
     const app = getApps().length ? getApps()[0] : initializeApp(payload.firebase);
-    analyticsInstance = getAnalytics(app);
+    // Disable automatic page_view so no event can be emitted before consent is applied.
+    analyticsInstance = initializeAnalytics(app, { config: { send_page_view: false } });
     setConsentFn = setConsent;
     setCollectionEnabledFn = setAnalyticsCollectionEnabled;
-    // The Analytics SDK is imported only after opt-in; consent is applied immediately.
+    logEventFn = logEvent;
     setConsentFn(grantedConsent);
     setCollectionEnabledFn(analyticsInstance, true);
+    logEventFn(analyticsInstance, "page_view", {
+      page_title: document.title,
+      page_location: location.origin + location.pathname,
+      page_path: location.pathname
+    });
     return true;
   }
 
