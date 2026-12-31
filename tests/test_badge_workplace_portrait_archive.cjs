@@ -52,4 +52,11 @@ assert.match(source, /padding:7\.5mm 2mm 1mm/);
 assert.match(source, /overflow:hidden/);
 assert.match(source, /width:18mm;height:19mm/);
 
+assert.match(source, /function baghdadToday/,
+  "all badge expiry decisions must use the Baghdad calendar date");
+assert.doesNotMatch(source, /valid_until>=date/,
+  "SQLite UTC date must not be used for Iraq badge expiry decisions");
+assert.doesNotMatch(source, /toISOString\\(\\)\\.slice\\(0,10\\)/,
+  "UTC ISO date must not be used for Iraq badge expiry decisions");
+
 console.log("Badge workplace, portrait update, CR80 layout, and safe archive contract tests passed.");
