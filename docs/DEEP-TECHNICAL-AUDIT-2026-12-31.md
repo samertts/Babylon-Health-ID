@@ -32,7 +32,7 @@ Confirmed blockers and high-priority gaps:
 - Device revocation now requires a fresh short-lived employee verification token and updates only a token belonging to that verified employee.
 - Added regression tests for these contracts.
 
-These changes are in a review branch and are **not deployed**.
+These changes are in a review branch and are **not deployed to Production**. The PR #89 branch Preview has been deployed with isolated D1/KV and Firebase Analytics configuration; its exact deployment URL is https://3ac5122f-babylon-health-id.fetphash.workers.dev. Browser-level validation remains outstanding.
 
 ## 3. Production observations (aggregate only)
 
@@ -73,6 +73,7 @@ Production schema inspection found the expected application tables and integrity
 - Production D1 contains push subscription schema, but currently has no registered devices.
 - FCM sender credentials and token-encryption bindings exist, but real-device delivery has not been demonstrated.
 - The Analytics implementation is in PR #89 and is not part of Production main. The PR branch includes the corrected Firebase consent API, consent withdrawal control, consent-safe page-view initialization, separate Analytics/FCM readiness, CSP allowances for gtag and Analytics endpoints, and regression tests.
+- Initial Worker Previews lacked Firebase web configuration, so Analytics could not initialize. The preview template and PR #89 preview deployment were updated with Firebase web config and VAPID only. The preview uses isolated D1/KV resources; FCM sender credentials and token-encryption secrets were deliberately omitted, keeping live push sending disabled in Preview.
 - The Auth Domain value was configured using the conventional project default but is not a readiness dependency because this integration does not use Firebase Auth. Verify it only before adding Firebase Authentication.
 - The Analytics UI still needs a clear consent-withdrawal path.
 - Do not send employee names, national IDs, job numbers, phone numbers, portraits, badge numbers, request IDs, or verification tokens to Analytics.
