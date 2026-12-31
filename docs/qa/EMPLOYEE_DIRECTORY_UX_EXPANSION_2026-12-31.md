@@ -42,6 +42,7 @@ Before production rollout, run representative D1 tests with 5k and 57k synthetic
 ## Validation status
 
 - Added Python contract tests for bounded keyset pagination, database-side filters, scoped count/page queries, indexes, and page-scoped UI actions.
+- Added `tests/test_employee_directory_scale.py`, which seeds 57,000 synthetic records in local SQLite, checks a full cursor walk for duplicates/missing rows, validates a filter/count path, inspects the ordering query plan, and reports a non-gating local p95 smoke timing. This is not a Cloudflare D1 benchmark or production capacity certification.
 - Updated the PWA/UI contract test to reflect server-side pagination and CSV encoding requirements.
 - Latest-head CI must be checked before declaring the branch validated.
 - Physical device tests, real camera/OCR accuracy, QR scanning, CR80 print calibration, backup/restore drills, and dynamic cross-organization authorization tests remain separate acceptance gates.
