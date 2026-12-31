@@ -18,8 +18,11 @@ vm.runInNewContext(helpers + "\nglobalThis.__mfa={base32Encode,base32Decode,totp
 (async () => {
   const api = context.__mfa;
   const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
-  assert.equal(Buffer.from(api.base32Decode(secret)).toString("ascii"), "12345678901234567890");
-  assert.equal(await api.totpCode(secret, 59000), "287082", "RFC 6238 SHA-1 test vector must match");
+  const decoded = Buffer.from(api.base32Decode(secret)).toString("ascii");
+  const actual = await api.totpCode(secret, 59000);
+  process.stdout.write("TOTP diagnostic decoded="+decoded+" code="+actual+"\\n");
+  assert.equal(decoded, "12345678901234567890");
+  assert.equal(actual, "287082", "RFC 6238 SHA-1 test vector must match");
   assert.equal(await api.verifyTotp(secret, "287082", 59000), true);
   assert.equal(await api.verifyTotp(secret, "000000", 59000), false);
   process.stdout.write("TOTP RFC 6238 vector and verification window checks passed.\n");
