@@ -97,7 +97,13 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("id='printBadge'", source)
         self.assertIn("window.print()", source)
         self.assertIn("طباعة الوجهين / حفظ PDF", source)
-        self.assertIn("@page{size:54mm 86mm;margin:0}", source)
+        self.assertIn("@page{size:53.98mm 85.60mm;margin:0}", source)
+        self.assertIn(".sheet{width:53.98mm;height:85.60mm", source)
+        self.assertIn("معاينة الباج قبل الطباعة", source)
+        self.assertIn("preview-stage", source)
+        self.assertIn("setTimeout(finish,15000)", source)
+        self.assertIn("if(img.complete)finish()", source)
+        self.assertIn("id='markPrinted' disabled", source)
         self.assertIn("تأكيد إتمام الطباعة", source)
 
 
