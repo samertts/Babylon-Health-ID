@@ -62,6 +62,9 @@ assert.ok(workerSource.includes("@page{size:53.98mm 85.60mm;margin:0}"), "print 
 assert.ok(workerSource.includes(".sheet{width:53.98mm;height:85.60mm"), "badge face must use exact portrait CR80 dimensions");
 assert.ok(!workerSource.includes("@page{size:54mm 86mm"), "nominal dimensions must not replace exact CR80 print geometry");
 assert.ok(workerSource.includes("markPrinted"), "printed status must require a separate explicit confirmation");
+assert.ok(workerSource.includes("setTimeout(finish,15000)"), "print asset waiting must have a bounded timeout");
+assert.ok(workerSource.includes("if(img.complete)finish()"), "print asset waiting must close the image-load race");
+assert.ok(workerSource.includes("naturalWidth===0"), "print must reject failed image assets instead of hanging");
 assert.ok(workerSource.includes("window.print()"), "preview must provide an explicit print action");
 assert.ok(workerSource.includes('hasPermission(env,user,"requests.print")'), "badge preview must remain protected by print permission");
 assert.ok(workerSource.includes('row.badge_condition!=="active"'), "preview must reject inactive, lost, or damaged badges");
