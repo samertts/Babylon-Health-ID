@@ -590,7 +590,7 @@ async function openEmployeeNotification(item){
     "<p><strong>رقم الباج:</strong> "+esc(badge.badge_number||"لم يصدر بعد")+"</p>"+
     "<p><strong>حالة الباج:</strong> "+esc(badge.revoked_at?"ملغى":conditions[badge.badge_condition]||"غير محددة")+"</p>"+
     "<p><strong>تاريخ الانتهاء:</strong> "+esc(badge.valid_until||"—")+"</p>"+
-    (badge.revocation_reason?"<p><strong>سبب الإلغاء:</strong> "+esc(badge.revocation_reason)+"</p>":"")+(badge.review_note?"<p><strong>ملاحظة الإدارة:</strong> "+esc(badge.review_note)+"</p>":"");
+    (badge.renewal_of_request_id?"<p><strong>نوع الطلب:</strong> طلب تجديد بعد انتهاء الصلاحية</p>":"")+(badge.revocation_reason?"<p><strong>سبب الإلغاء:</strong> "+esc(badge.revocation_reason)+"</p>":"")+(badge.review_note?"<p><strong>ملاحظة الإدارة:</strong> "+esc(badge.review_note)+"</p>":"");
   }
   panel.scrollIntoView({behavior:"smooth",block:"start"});await loadEmployeeNotifications();
  }catch(error){msg("تعذر فتح الإشعار: "+error.message);}
@@ -1472,7 +1472,7 @@ async function loadRequests(){try{
   const revoked=!!x.revoked_at;
   const condition=x.badge_condition||"active";
   const conditionCell=revoked?"<strong>⛔ ملغى</strong>":issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
-  const requestLabel=revoked?"ملغى":(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
+  const requestLabel=revoked?"ملغى":(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":x.renewal_of_request_id?" – طلب تجديد":"");
   let actions="—";
   if(revoked) {
    actions="<span class='error'>صلاحية الباج ملغاة</span>";
