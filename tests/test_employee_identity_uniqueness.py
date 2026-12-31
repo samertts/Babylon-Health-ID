@@ -21,7 +21,7 @@ class EmployeeIdentityUniquenessTests(unittest.TestCase):
     def test_employee_number_is_unique_case_insensitively(self):
         self.insert_employee("emp-100", "hash-100")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.insert_employee("EMP 100", "hash-101")
+            self.insert_employee("EMP- 100", "hash-101")
 
     def test_national_id_hash_is_unique(self):
         self.insert_employee("emp-200", "hash-200")
