@@ -1469,11 +1469,14 @@ async function loadRequests(){try{
  const conditionLabels={active:"✓ سليم",damaged:"⚠ تالف",lost:"⛔ مفقود",replaced:"↻ مستبدل"};
  $("#requestRows").innerHTML=d.requests.map(x=>{
   const issued=["approved","printed"].includes(x.status);
+  const revoked=!!x.revoked_at;
   const condition=x.badge_condition||"active";
-  const conditionCell=issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
-  const requestLabel=(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
+  const conditionCell=revoked?"<strong>⛔ ملغى</strong>":issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
+  const requestLabel=revoked?"ملغى":(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
   let actions="—";
-  if(x.status==="pending") {
+  if(revoked) {
+   actions="<span class='error'>صلاحية الباج ملغاة</span>";
+  } else if(x.status==="pending") {
    const controls=[];
    if(grants.has("requests.read"))controls.push("<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button>");
    if(grants.has("requests.review"))controls.push("<button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>");
@@ -1483,6 +1486,7 @@ async function loadRequests(){try{
    if(grants.has("requests.print"))controls.push(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button>":"<span class='error'>الطباعة موقوفة</span>");
    if(grants.has("badges.condition")&&condition!=="replaced"&&!x.replacement_pending)controls.push("<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button>");
    if(grants.has("requests.review")&&["damaged","lost"].includes(condition))controls.push(x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>");
+   if(grants.has("badges.revoke"))controls.push("<button class='danger' data-revoke='"+esc(x.id)+"'>إلغاء الباج</button>");
    actions=controls.join(" ")||"—";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
@@ -1499,6 +1503,12 @@ async function loadRequests(){try{
    await api("/api/admin/requests/"+encodeURIComponent(b.dataset.replace)+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
    msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
   }catch(e){const errors={employee_has_pending_request:"لدى الموظف طلب باج قيد المراجعة بالفعل.",replacement_request_already_exists:"يوجد طلب استبدال قيد المراجعة أو معتمد لهذا الباج."};msg(errors[e.message]||e.message);}
+ });
+ $("#requestRows").querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{
+  const reason=await adminDialog({title:"إلغاء صلاحية الباج",message:"اكتب سبب الإلغاء. ستُحفظ العملية في سجل التدقيق ولن يُحذف سجل الباج.",mode:"text"});
+  if(!reason||reason.trim().length<5)return;
+  if(!await adminDialog({title:"تأكيد إلغاء الباج",message:"سيصبح رمز QR غير صالح، وستُمنع إعادة الطباعة. هل تؤكد الإلغاء؟"}))return;
+  try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.revoke)+"/revoke",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});msg("تم إلغاء صلاحية الباج وتسجيل السبب.",true);loadRequests();}catch(e){msg(e.message);}
  });
  $("#requestRows").querySelectorAll("[data-condition]").forEach(b=>b.onclick=async()=>{
   const choice=await adminDialog({title:"تحديث حالة الباج",message:"اختر الحالة الجديدة.",mode:"choice",options:[{value:"active",label:"سليم"},{value:"damaged",label:"تالف"},{value:"lost",label:"مفقود"}]});
@@ -1695,7 +1705,7 @@ function scopeUnitLabel(unit){
 }
 function renderScopeRows(){
  const root=$("#scopeRows");
- const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل","requests.read":"عرض طلبات الباج","requests.review":"مراجعة طلبات الباج","requests.print":"طباعة الباج","badges.condition":"تحديث حالة الباج"};
+ const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل","requests.read":"عرض طلبات الباج","requests.review":"مراجعة طلبات الباج","requests.print":"طباعة الباج","badges.condition":"تحديث حالة الباج","badges.revoke":"إلغاء صلاحية الباج"};
  root.innerHTML=managedScopes.map((s,index)=>{const unit=scopeUnits.find(x=>x.id===s.org_unit_id);const location=unit?scopeUnitLabel(unit):(s.org_unit||s.org_unit_id);return "<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(location)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>";}).join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
  root.querySelectorAll("[data-remove-scope]").forEach(button=>button.onclick=()=>{managedScopes.splice(Number(button.dataset.removeScope),1);renderScopeRows();});
 }
