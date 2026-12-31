@@ -27,6 +27,8 @@ class AdminTotpMfaContractTests(unittest.TestCase):
         self.assertIn("mfa_secret_iv", migration)
         self.assertIn("mfa_enabled INTEGER NOT NULL DEFAULT 0", migration)
         self.assertIn("CREATE TABLE auth_mfa_challenges", migration)
+        self.assertIn("CREATE TABLE user_mfa_recovery_codes", migration)
+        self.assertIn("code_hash TEXT NOT NULL UNIQUE", migration)
 
 
 if __name__ == "__main__":
