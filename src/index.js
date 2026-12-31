@@ -179,6 +179,10 @@ async function hasOrgScope(env,user,orgUnitId){
 }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
+function baghdadToday(now=new Date()) {
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+  return parts.find(part=>part.type==="year").value+"-"+parts.find(part=>part.type==="month").value+"-"+parts.find(part=>part.type==="day").value;
+}
 
 function unb64url(value) {
   const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
@@ -583,8 +587,8 @@ async function route(req,env) {
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=date('now'))"
-        ).bind(requestId,key,tokenHash,now),
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=?)"
+        ).bind(requestId,key,tokenHash,now,baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
@@ -601,8 +605,8 @@ async function route(req,env) {
           "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
         ).bind(v.employee_id).first();
         const activeBadge=await env.DB.prepare(
-          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') LIMIT 1"
-        ).bind(v.employee_id).first();
+          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1"
+        ).bind(v.employee_id,baghdadToday()).first();
         await deletePrivateFile(env,key);
         return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
       }
@@ -1217,7 +1221,7 @@ async function route(req,env) {
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
-    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<new Date().toISOString().slice(0,10))
+    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
       "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
@@ -1234,8 +1238,8 @@ async function route(req,env) {
           "AND original.badge_condition IN ('damaged','lost') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending') " +
-          "AND original.valid_until>=date('now') AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
-        ).bind(newRequestId,reason,original.id),
+          "AND original.valid_until>=? AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
+        ).bind(newRequestId,reason,original.id,baghdadToday()),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'badge_replacement_requested','badge_request',?,? " +
