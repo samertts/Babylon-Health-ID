@@ -517,14 +517,43 @@ $("#takeId").onclick=captureNationalCard;
 $("#takeIdInline").onclick=captureNationalCard;
 $("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
 
+let verifiedPurpose="badge_request";
+function workplaceOptionLabel(unit,all){
+ const byId=new Map(all.map(item=>[item.id,item])),parts=[unit.name];let parent=byId.get(unit.parent_id),depth=0;
+ while(parent&&depth++<8){parts.unshift(parent.name);parent=byId.get(parent.parent_id);}
+ return parts.join(" / ");
+}
+$("#verificationPurpose").addEventListener("change",()=>{
+ const update=$("#verificationPurpose").value==="portrait_update";
+ $("#portraitUpdatePhonePanel").hidden=!update;
+ $("#verificationPhone").required=update;
+});
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
+ const purpose=$("#verificationPurpose").value,phone_number=$("#verificationPhone").value.trim();
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
- const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
- verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
- $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
- }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
+ if(purpose==="portrait_update"&&!phone_number)throw Error("أدخل رقم الهاتف المسجل لدى الدائرة.");
+ const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id,purpose,...(purpose==="portrait_update"?{phone_number}:{})})});
+ verifiedToken=d.verification_token;verifiedPurpose=d.purpose||purpose;window.badgeVerificationToken=verifiedToken;
+ $("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ if(verifiedPurpose==="badge_request"){
+  const units=d.org_units||[],workplace=$("#requestWorkplace");
+  workplace.innerHTML="<option value=''>اختر القطاع / الشعبة / المركز الصحي / الوحدة</option>"+units.map(unit=>"<option value='"+esc(unit.id)+"'>"+esc(workplaceOptionLabel(unit,units))+" ("+esc(orgKindLabel(unit.kind))+")</option>").join("");
+  if(d.employee.org_unit_id&&units.some(unit=>unit.id===d.employee.org_unit_id))workplace.value=d.employee.org_unit_id;
+  $("#workplacePanel").hidden=false;$("#requestPushPanel").hidden=false;$("#requestPanelTitle").textContent="تقديم طلب الباج";
+  $("#requestPhone").required=true;$("#submitRequest").textContent="إرسال الطلب إلى الإدارة";
+  msg("تمت مطابقة بياناتك. اختر مكان العمل الفعلي ثم أكمل صورة الباج.",true);
+ }else{
+  $("#workplacePanel").hidden=true;$("#requestPushPanel").hidden=true;$("#requestPanelTitle").textContent="تحديث صورة الباج القائم";
+  $("#requestPhone").required=false;$("#submitRequest").textContent="حفظ الصورة الجديدة على الباج";
+  msg("تم التحقق من الاسم والرقم الوطني ورقم الهاتف المسجل. التقط الصورة الجديدة.",true);
+ }
+ $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;
+ }catch(e){
+  const errors={phone_does_not_match_employee_record:"رقم الهاتف لا يطابق الرقم المسجل لدى الدائرة.",active_badge_required_for_portrait_update:"لا يوجد باج فعال يمكن تحديث صورته."};
+  msg(errors[e.message]||e.message);
+ }};
 
 $("#enablePush").onclick=async()=>{
  const button=$("#enablePush"),status=$("#pushStatus");
@@ -599,7 +628,29 @@ async function sanitizePortrait(file) {
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
-$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد إلا بعد تسجيله تالفاً أو مفقوداً واتباع إجراء الاستبدال.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي قبل إصدار باج آخر."};msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{
+ if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");
+ btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وحفظها…";
+ const cleanPhoto=await sanitizePortrait(window.portraitFile),form=new FormData();
+ form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);
+ if(verifiedPurpose==="portrait_update"){
+  await api("/api/employee/portrait-update",{method:"POST",body:form});
+  msg("تم تحديث صورة الباج القائم. لن يتغير رقم الباج أو حالة اعتماده.",true);
+ }else{
+  const phone=$("#requestPhone").value.trim(),workplace=$("#requestWorkplace").value;
+  if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");
+  if(!workplace)throw Error("اختر مكان العمل قبل إرسال الطلب.");
+  form.append("phone_number",phone);form.append("workplace_org_unit_id",workplace);
+  await api("/api/employee/request",{method:"POST",body:form});
+  msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);
+ }
+ verifiedToken=null;verifiedPurpose="badge_request";window.badgeVerificationToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";
+ $("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;
+ }catch(e){
+  const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل.",active_badge_already_exists:"لديك باج فعال حالياً. استخدم خيار تحديث الصورة أو إجراء الاستبدال عند الحاجة.",phone_does_not_match_employee_record:"رقم الهاتف لا يطابق الرقم المسجل لدى الدائرة."};
+  msg(errors[e.message]||e.message);
+ }finally{btn.disabled=false;btn.textContent=verifiedPurpose==="portrait_update"?"حفظ الصورة الجديدة على الباج":"إرسال الطلب إلى الإدارة";}
+};
 $("#bootstrapAdmin").onclick=async()=>{
  const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
  const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
