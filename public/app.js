@@ -764,7 +764,7 @@ $("#clearEmployeeFilters")?.addEventListener("click",()=>{
 $("#exportEmployeeCsv")?.addEventListener("click",()=>{
  const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات لتصديرها.");return;}
  const columns=[["employee_number","الرقم الوظيفي"],["full_name","الاسم الكامل"],["job_title","العنوان الوظيفي"],["org_unit","الوحدة"],["active","الحالة"]];
- const quote=value=>'"'+String(value??"").replace(/"/g,'""')+'"';
+ const quote=value=>{let text=String(value??"");if(/^[=+\\-@\\t\\r]/.test(text))text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
  const csv="\\uFEFF"+[columns.map(x=>quote(x[1])).join(","),...rows.map(row=>columns.map(([key])=>quote(key==="active"?(row.active?"فعال":"موقوف"):row[key])).join(","))].join("\\r\\n");
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),link=document.createElement("a");
  link.href=url;link.download="Babylon-Employee-Directory.csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -773,7 +773,8 @@ $("#exportEmployeeCsv")?.addEventListener("click",()=>{
 $("#printEmployeeDirectory")?.addEventListener("click",()=>{
  const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات للطباعة.");return;}
  const table="<table dir='rtl'><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>العنوان الوظيفي</th><th>الوحدة</th><th>الحالة</th></tr></thead><tbody>"+rows.map(x=>"<tr>"+[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف"].map(v=>"<td>"+esc(v)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
- const win=window.open("","_blank","noopener,noreferrer,width=1000,height=760");if(!win){msg("حظر المتصفح نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");return;}
+ const win=window.open("","_blank","width=1000,height=760");if(!win){msg("حظر المتصفح نافذة الطباعة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة.");return;}
+ win.opener=null;
  win.document.write("<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>سجل الموظفين</title><style>body{font:14px Tahoma,Arial;padding:24px;color:#172b42}h1{font-size:20px}p{color:#526579}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b8c5d2;padding:8px;text-align:right}th{background:#edf2f7}</style><h1>دائرة صحة بابل – سجل الموظفين</h1><p>عدد السجلات: "+rows.length+" · تاريخ الطباعة: "+new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Baghdad"})+"</p>"+table+"<script>window.onload=()=>window.print()<"+"/script></html>");
  win.document.close();
 });
