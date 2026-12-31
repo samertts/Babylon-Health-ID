@@ -773,6 +773,27 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  if(path==="/api/admin/security/push-token-rotation"&&method==="POST") {
+    if(user.role!=="system_admin") return json({error:"forbidden"},403);
+    if(String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length<32||String(env.PUSH_TOKEN_ENCRYPTION_KEY_V2||"").length<32) return json({error:"legacy_and_v2_push_keys_required"},503);
+    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext,token_key_version FROM badge_push_subscriptions WHERE token_key_version<>'v2' LIMIT 50").all();
+    let migrated=0,failed=0;
+    for(const row of rows.results||[]) {
+      try {
+        const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,row.token_key_version||"legacy");
+        const encrypted=await encryptPushIdentifier(env,token,"v2");
+        const updated=await env.DB.prepare("UPDATE badge_push_subscriptions SET token_ciphertext=?,token_iv=?,token_key_version='v2',updated_at=CURRENT_TIMESTAMP WHERE id=? AND token_key_version=?")
+          .bind(encrypted.ciphertext,encrypted.iv,row.id,row.token_key_version||"legacy").run();
+        migrated+=Number(updated?.meta?.changes||0);
+      } catch { failed++; }
+    }
+    const remaining=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE token_key_version<>'v2'").first();
+    const remainingCount=Number(remaining?.n||0);
+    await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),user.id,"push_token_key_rotation_batch","system","fcm",JSON.stringify({migrated,remaining:remainingCount,failed})).run();
+    return json({migrated,remaining:remainingCount,failed,complete:remainingCount===0,next_step:remainingCount===0?"Set PUSH_TOKEN_ENCRYPTION_ACTIVE_VERSION=v2 after confirming all device sends, then retain the legacy key through the rollback window.":"Run this operation again to process the next batch; keep the legacy key configured."});
+  }
+
   if(path==="/api/admin/permissions/catalog"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     return json({permissions:Object.entries(PERMISSION_CATALOG).map(([key,label])=>({key,label}))});
