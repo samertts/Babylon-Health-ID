@@ -149,7 +149,7 @@ function applyDelegatedDashboardAccess(grants){
  const pages=[
   ["adminOverview",grants.has("stats.read")],
   ["adminAccounts",false],
-  ["adminOrganization",grants.has("org.read")||grants.has("org.write")],
+  ["adminOrganization",grants.has("org.write")],
   ["adminBranding",grants.has("branding.write")||grants.has("designs.read")||grants.has("designs.write")],
   ["adminRequests",grants.has("requests.read")],
   ["adminAssistant",true]
@@ -162,6 +162,9 @@ function applyDelegatedDashboardAccess(grants){
  }
  const hasAdminPages=pages.some(([id,allowed])=>allowed&&id!=="adminAccounts");
  $("#adminPanel").hidden=!hasAdminPages;
+ const brandingWrite=grants.has("branding.write"),designsWrite=grants.has("designs.write");
+ ["#logoFile","#uploadLogo"].forEach(selector=>{const node=$(selector);if(node)node.hidden=!brandingWrite;});
+ ["#designName","#designFront","#designBack","#uploadDesign"].forEach(selector=>{const node=$(selector);if(node)node.hidden=!designsWrite;});
 }
 window.addEventListener("popstate",()=>{
  const visiblePanel=$("#adminPanel:not([hidden])")||$("#hrPanel:not([hidden])");
