@@ -127,6 +127,7 @@ class BadgeOperatorRoleTests(unittest.TestCase):
         self.assertIn('role.code==="badge_operator"', source)
         self.assertIn('assigned_role_code:user.assigned_role_code||null', source)
         self.assertIn('p.permission_key FROM user_role_assignments', source)
+        self.assertIn('Number(role.system_managed)', source)
         self.assertIn('badge_operator_permissions_are_fixed', source)
 
     def test_every_badge_request_operation_checks_organization_scope(self):
