@@ -1043,7 +1043,8 @@ async function continueEmployeeImportUpload(){
  });
  renderExcelPreview();
  activeEmployeeImportReady=true;
- $("#excelSummary").textContent="دفعة "+id+" | السجلات: "+detail.batch.total_rows+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
+ const skippedExisting=(detail.rows||[]).filter(row=>(row.warnings||[]).includes("employee_already_registered_skipped")).length;
+ $("#excelSummary").textContent="دفعة "+id+" | إجمالي الصفوف: "+detail.batch.total_rows+" | موظفون جدد: "+(detail.batch.total_rows-skippedExisting)+" | موجودون مسبقاً وسيتم تجاوزهم: "+skippedExisting+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
  $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
  const btn=$("#confirmExcelImport");
  btn.textContent=activeEmployeeImportCanApprove?"اعتماد الدفعة وإضافة الموظفين":"توجد أخطاء؛ ألغِ الدفعة وصحح الملف";
@@ -1093,7 +1094,7 @@ $("#confirmExcelImport").onclick=async()=>{
  btn.disabled=true;
  try{
   const approved=await api("/api/hr/imports/"+encodeURIComponent(activeEmployeeImportId)+"/approve",{method:"POST"});
-  msg("تم اعتماد الدفعة وإضافة "+(approved.imported||activeEmployeeImportRows.length)+" موظفاً. رقم الدفعة: "+activeEmployeeImportId,true);
+  msg("تم اعتماد الدفعة: أضيف "+(approved.imported||0)+" موظفاً جديداً، وتم تجاوز "+(approved.skipped||0)+" موظفاً موجوداً مسبقاً. رقم الدفعة: "+activeEmployeeImportId,true);
   activeEmployeeImportId=null;activeEmployeeImportCanApprove=false;activeEmployeeImportRows=[];activeEmployeeNextIndex=0;activeEmployeeImportStarted=false;activeEmployeeImportFileName="";activeEmployeeImportFinalized=false;activeEmployeeImportReady=false;stagedExcelRows=[];
   $("#excelFile").value="";$("#cancelExcelImport").hidden=true;$("#excelPreview").hidden=true;
   btn.textContent="إرسال للمعاينة الآمنة";btn.disabled=true;
