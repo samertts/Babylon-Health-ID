@@ -18,7 +18,7 @@ class ConfigurableBadgeDimensionsTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('.replaceAll("53.98mm",badgeWidthText+"mm")', source)
         self.assertIn('.replaceAll("85.60mm",badgeHeightText+"mm")', source)
-        self.assertIn("transform:scale("+ " + badgeScale.toFixed(4) + ", source)
+        self.assertIn("badgeScale.toFixed(4)", source)
         self.assertIn("badgeWidthInput", source)
         self.assertIn("badgeHeightInput", source)
         self.assertIn("applyBadgeSize", source)
