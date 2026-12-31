@@ -53,7 +53,7 @@ Production schema inspection found the expected application tables and integrity
 | High | Encryption key rotation is not versioned | Secret rotation can make all stored FCM tokens unreadable | Add key_version, versioned key bindings, decrypt-old/encrypt-new rotation procedure, and a tested rollback path before enabling real subscriptions | Open |
 | High | Production migration ledger differs from repository migrations | A fresh replay may not reproduce the exact production schema history | Freeze applied migrations; record a schema fingerprint; add a documented baseline/reconciliation migration for new environments; never delete or rename applied migration files | Open |
 | High | HR delegated access has not been exercised with real scoped accounts | Scope mistakes can cause overexposure or unusable HR accounts | Create synthetic HR accounts in Preview, assign a test subtree, test every read/write endpoint, and run cross-sector denial tests | Open |
-| Medium | Analytics consent cannot be withdrawn in the UI | Users cannot easily change a previous consent choice | Add a privacy settings control for grant/revoke; on revoke call collection-disable, clear analytics cookies/IDs where supported, and persist denied state | Open |
+| Medium | Analytics consent withdrawal is not yet deployed | Users need a persistent way to change a previous consent choice | PR #89 now adds a persistent privacy control, collection disable, denied consent persistence, and sanitized page views; complete CI and browser network validation before merge | In review |
 | Medium | FCM device cap is checked before insert | Concurrent registrations can race past the five-device limit | Move the limit check into one conditional SQL write/transaction and test concurrent registrations | Open |
 | Medium | Push revocation and device state are not fully discoverable after reload | Employees may not know which device is registered | Add a verified device-status endpoint and show registered/disabled state after employee verification | Open |
 | Medium | Badge expiry trigger uses SQLite UTC date | Around Baghdad midnight, DB trigger and application date logic can disagree | Align trigger comparison with Asia/Baghdad date (UTC+3) through a new migration and add boundary tests | Open |
@@ -65,7 +65,8 @@ Production schema inspection found the expected application tables and integrity
 - Worker Firebase web configuration and VAPID settings are present as bindings.
 - Production D1 contains push subscription schema, but currently has no registered devices.
 - FCM sender credentials and token-encryption bindings exist, but real-device delivery has not been demonstrated.
-- The Analytics implementation is in PR #89 and is not part of Production main. The PR branch now includes the corrected single-argument Firebase setConsent call, Analytics CSP host allowances, and regression tests.
+- The Analytics implementation is in PR #89 and is not part of Production main. The PR branch includes the corrected Firebase consent API, consent withdrawal control, consent-safe page-view initialization, separate Analytics/FCM readiness, CSP allowances for gtag and Analytics endpoints, and regression tests.
+- The Firebase Auth Domain was configured using the conventional project default but has not been independently confirmed from the Firebase Console; verify it against the Web App configuration before merge.
 - The Analytics UI still needs a clear consent-withdrawal path.
 - Do not send employee names, national IDs, job numbers, phone numbers, portraits, badge numbers, request IDs, or verification tokens to Analytics.
 
