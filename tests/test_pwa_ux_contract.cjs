@@ -50,7 +50,9 @@ assert.match(html, /id="employeeStatusFilter"/,
   "employee status filter must be present in the interface");
 assert.match(html, /id="employeeUnitFilter"/,
   "employee organizational filter must be present in the interface");
-assert.match(html, /id="exportEmployeeCsv"/,\n  "CSV export control must be present in the interface");\nassert.match(app, /employeeNextPage/,
+assert.match(html, /id="exportEmployeeCsv"/,
+  "CSV export control must be present in the interface");
+assert.match(app, /employeeNextPage/,
   "employee directory must expose forward pagination");
 assert.match(app, /employeePrevPage/,
   "employee directory must expose backward pagination");
