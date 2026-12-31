@@ -317,9 +317,15 @@ async function hasOrgScope(env,user,orgUnitId){
 }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
+function baghdadYear(now=new Date()) {
+  return Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric"}).format(now));
+}
 function baghdadToday(now=new Date()) {
   const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
   return parts.find(part=>part.type==="year").value+"-"+parts.find(part=>part.type==="month").value+"-"+parts.find(part=>part.type==="day").value;
+}
+function badgeValidUntil(now=new Date()) {
+  return String(baghdadYear(now)+1)+"-12-31";
 }
 
 function unb64url(value) {
@@ -450,7 +456,7 @@ const REQUIRED_DATABASE_COLUMNS={
   users:["mfa_secret_ciphertext","mfa_secret_iv","mfa_enabled"],
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
-  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason","revoked_at","revoked_by","revocation_reason"],
+  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason","revoked_at","revoked_by","revocation_reason","renewal_of_request_id"],
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","token_key_version","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
@@ -464,7 +470,7 @@ const REQUIRED_DATABASE_COLUMNS={
   role_permissions:["role_id","permission_key","granted_by"],
   user_role_assignments:["user_id","role_id","assigned_by","assigned_at"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread","idx_employee_identity_change_status_created","idx_employee_identity_change_employee_status","idx_user_role_assignments_role","idx_badge_requests_revoked_at","idx_employee_registry_reviews_status","idx_user_permission_scopes_user_permission","idx_user_permission_scopes_org_unit"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread","idx_employee_identity_change_status_created","idx_employee_identity_change_employee_status","idx_user_role_assignments_role","idx_badge_requests_revoked_at","idx_badge_requests_renewal_of","idx_employee_registry_reviews_status","idx_user_permission_scopes_user_permission","idx_user_permission_scopes_org_unit"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -778,7 +784,7 @@ async function route(req,env) {
     const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(tokenHash).first();
     if(!verified||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     if(!verified.active) return json({error:"employee_inactive"},403);
-    const request=await env.DB.prepare("SELECT id,badge_number,status,badge_condition,valid_until,revoked_at,revocation_reason,review_note,submitted_at,reviewed_at FROM badge_requests WHERE employee_id=? ORDER BY submitted_at DESC LIMIT 1").bind(verified.employee_id).first();
+    const request=await env.DB.prepare("SELECT id,badge_number,status,badge_condition,valid_until,revoked_at,revocation_reason,renewal_of_request_id,review_note,submitted_at,reviewed_at FROM badge_requests WHERE employee_id=? ORDER BY submitted_at DESC LIMIT 1").bind(verified.employee_id).first();
     return json({badge:request||null});
   }
 
@@ -893,13 +899,15 @@ async function route(req,env) {
       // A failed/expired token or inactive employee must not leave a partial phone update.
       const results=await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status) " +
-          "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending' " +
+          "INSERT INTO badge_requests(id,employee_id,portrait_key,design_id,status,renewal_of_request_id) " +
+          "SELECT ?,v.employee_id,?,(SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1),'pending'," +
+          "(SELECT previous.id FROM badge_requests previous WHERE previous.employee_id=e.id AND previous.status IN ('approved','printed') AND previous.badge_condition='active' AND previous.revoked_at IS NULL AND previous.valid_until<? ORDER BY previous.submitted_at DESC LIMIT 1) " +
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.revoked_at IS NULL AND issued.badge_condition IN ('damaged','lost')) " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.revoked_at IS NULL AND issued.valid_until>=?)"
-        ).bind(requestId,key,tokenHash,now,baghdadToday()),
+        ).bind(requestId,key,baghdadToday(),tokenHash,now,baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
@@ -1783,7 +1791,7 @@ async function route(req,env) {
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const sql=user.role==="system_admin"
-      ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
+      ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.renewal_of_request_id,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
       : "WITH RECURSIVE scoped_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN scoped_units parent ON child.parent_id=parent.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IN (SELECT id FROM scoped_units) ORDER BY r.submitted_at DESC LIMIT 500";
     const rows=user.role==="system_admin"?await env.DB.prepare(sql).all():await env.DB.prepare(sql).bind(user.id).all();
     return json({requests:rows.results||[]});
@@ -1896,7 +1904,9 @@ async function route(req,env) {
     ).bind(review[1]).first();
     if(!target||!await hasScopedPermission(env,user,"requests.review",target.org_unit_id)) return json({error:"request_not_found_or_out_of_scope"},404);
     if(data.status==="approved"&&!target.employee_active) return json({error:"employee_inactive"},409);
-    const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
+    const issueYear=baghdadYear();
+    const validUntil=badgeValidUntil();
+    const badgeNumber=data.status==="approved"?"BHID-"+issueYear+"-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
     const action="badge_request_"+data.status;
     let results;
@@ -1913,10 +1923,10 @@ async function route(req,env) {
           "AND EXISTS (SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1)"
         ).bind(("تم اعتماد طلب الاستبدال: "+(target.replacement_reason||"")).slice(0,500),original.id,review[1]),
         env.DB.prepare(
-          "UPDATE badge_requests SET status='approved',badge_number=?,valid_until='2027-12-31',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? " +
+          "UPDATE badge_requests SET status='approved',badge_number=?,valid_until=?,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? " +
           "WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM badge_requests old WHERE old.id=badge_requests.replacement_of_request_id AND old.badge_condition='replaced') " +
           "AND EXISTS (SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1)"
-        ).bind(badgeNumber,user.id,note,review[1]),
+        ).bind(badgeNumber,validUntil,user.id,note,review[1]),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,?,'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status='approved' AND reviewed_by=?) " +
@@ -1931,9 +1941,9 @@ async function route(req,env) {
     } else {
       results=await env.DB.batch([
         env.DB.prepare(
-          "UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until='2027-12-31',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? " +
+          "UPDATE badge_requests SET status=?,badge_number=COALESCE(?,badge_number),valid_until=CASE WHEN ?='approved' THEN ? ELSE valid_until END,reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? " +
           "WHERE id=? AND status='pending' AND (?='rejected' OR EXISTS (SELECT 1 FROM employees e WHERE e.id=badge_requests.employee_id AND e.active=1))"
-        ).bind(data.status,badgeNumber,user.id,note,review[1],data.status),
+        ).bind(data.status,badgeNumber,data.status,validUntil,user.id,note,review[1],data.status),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND status=? AND reviewed_by=?) " +
@@ -2021,7 +2031,7 @@ async function route(req,env) {
     const unitRows=row.org_unit_id?await env.DB.prepare("WITH RECURSIVE path(id,parent_id,kind,name,depth) AS (SELECT id,parent_id,kind,name,0 FROM org_units WHERE id=? UNION ALL SELECT o.id,o.parent_id,o.kind,o.name,p.depth+1 FROM org_units o JOIN path p ON o.id=p.parent_id WHERE p.depth<8) SELECT kind,name,depth FROM path ORDER BY depth DESC").bind(row.org_unit_id).all():{results:[]};
     const unitLabels={sector:"القطاع",division:"الشعبة",center:"المركز الصحي",unit:"الوحدة"};
     const workplaceText=(unitRows.results||[]).filter(item=>item.kind!=="sector").map(item=>(unitLabels[item.kind]||"الوحدة")+": "+item.name).join(" / ")||"غير محدد";
-    const validUntil=String(row.valid_until||"2027-12-31").slice(0,10).split("-").reverse().join("/");
+    const validUntil=String(row.valid_until||badgeValidUntil()).slice(0,10).split("-").reverse().join("/");
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
     const verifyUrl=new URL("/api/public/badge-status",url.origin); verifyUrl.searchParams.set("number",row.badge_number);
     const badgeSizeOptions={cr80:{label:"CR80 / ID-1",width:53.98,height:85.60},nominal:{label:"54 × 86 مم",width:54,height:86},"60x90":{label:"60 × 90 مم",width:60,height:90},"70x100":{label:"70 × 100 مم",width:70,height:100}};
