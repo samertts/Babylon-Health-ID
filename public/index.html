@@ -80,6 +80,10 @@ footer{margin-top:8px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 .network-status{position:sticky;top:0;z-index:40;margin:8px 0;padding:12px 15px;border:1px solid #b45309;border-right:5px solid #d97706;border-radius:10px;background:#fff7ed;color:#7c2d12;font-weight:700;box-shadow:0 4px 14px #092e5712}
 .network-status[hidden]{display:none!important}
+.table-search-status{margin:5px 2px 10px;min-height:1.5em}
+.password-toggle{display:inline-flex;align-items:center;justify-content:center;margin-inline-start:6px}
+button[aria-busy="true"]{cursor:progress;opacity:.8}
+@media(max-width:640px){.password-toggle{width:100%;margin:6px 0}.table-search-status{font-size:12px}}
 /* Mobile admin tables become labelled cards without changing desktop tables. */
 @media(max-width:640px){
  .table-wrap{overflow:visible;border:0;background:transparent}
