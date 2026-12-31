@@ -57,7 +57,7 @@ function refreshOfficialLogo(){
 refreshOfficialLogo();
 async function api(path,options={}) {
  const requestMethod=String(options.method||"GET").toUpperCase();
- if(requestMethod!=="GET"&&navigator.onLine===false)throw new Error("offline_writes_disabled");
+ if(requestMethod!=="GET"&&navigator.onLine===false){const error=new Error("لا يمكن إرسال المعاملة دون اتصال. لم تُحفظ محلياً؛ أعد الاتصال ثم أرسلها من جديد.");error.code="offline_writes_disabled";throw error;}
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort("request_timeout"),20000);
  try {
@@ -71,7 +71,7 @@ async function api(path,options={}) {
   return data;
  } catch(error) {
   if(error?.name==="AbortError"||controller.signal.aborted) throw new Error("request_timeout");
-  if(error instanceof TypeError) throw new Error("network_error");
+  if(error instanceof TypeError) throw new Error(requestMethod==="GET"?"network_error":"تعذر الاتصال بالخادم. لم تُحفظ المعاملة محلياً؛ أعد الاتصال ثم أعد الإرسال.");
   throw error;
  } finally { clearTimeout(timeout); }
 }
