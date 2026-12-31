@@ -1275,6 +1275,24 @@ async function route(req,env) {
     if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
     return json({updated:true,active:data.active});
   }
+  const deleteUser=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/delete$/i);
+  if(deleteUser&&method==="POST") {
+    if(!await hasPermission(env,user,"users.manage"))return json({error:"forbidden"},403);
+    if(deleteUser[1]===user.id)return json({error:"cannot_delete_current_admin"},409);
+    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(deleteUser[1]).first();
+    if(!target||target.role!=="hr_manager")return json({error:"hr_user_not_found"},404);
+    if(target.active)return json({error:"user_must_be_disabled_before_delete"},409);
+    const history=await env.DB.prepare("SELECT id FROM audit_logs WHERE actor_user_id=? LIMIT 1").bind(target.id).first();
+    const grants=await env.DB.prepare("SELECT user_id FROM user_permissions WHERE granted_by=? LIMIT 1").bind(target.id).first();
+    if(history||grants)return json({error:"user_has_audit_or_grant_history_archive_only"},409);
+    const results=await env.DB.batch([
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(target.id),
+      env.DB.prepare("DELETE FROM users WHERE id=? AND role='hr_manager' AND active=0 AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE actor_user_id=?) AND NOT EXISTS (SELECT 1 FROM user_permissions WHERE granted_by=?)").bind(target.id,target.id,target.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'hr_account_permanently_deleted','user',?,'{}' WHERE NOT EXISTS (SELECT 1 FROM users WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,target.id)
+    ]);
+    if(!results[1]?.meta?.changes)return json({error:"user_delete_conflict_or_historical_reference"},409);
+    return json({deleted:true});
+  }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
   if(disableUser&&method==="POST") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
