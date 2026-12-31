@@ -109,7 +109,7 @@ self.addEventListener("push", (event) => {
       const payload = event.data.json();
       const data = payload.data || {};
       const notification = payload.notification || {};
-      const title = data.title || notification.title || "منصة الهويات الوظيفية";
+      const title = data.title || notification.title || "قطاع الهاشمية للرعاية الصحية الأولية";
       const body = data.body || notification.body || "لديك تحديث جديد في طلب الباج.";
       await self.registration.showNotification(title, {
         body,
