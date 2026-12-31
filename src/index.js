@@ -378,9 +378,10 @@ async function route(req,env) {
       measurementId:env.FIREBASE_MEASUREMENT_ID||""
     };
     const firebaseRequired=["apiKey","authDomain","projectId","messagingSenderId","appId"];
-    const publicReady=firebaseRequired.every(key=>!!firebase[key])&&!!env.FIREBASE_VAPID_KEY;
-    const enabled=publicReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
-    return json({enabled,firebase:publicReady?firebase:null,vapidKey:publicReady?env.FIREBASE_VAPID_KEY:null});
+    const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
+    const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
+    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
+    return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
