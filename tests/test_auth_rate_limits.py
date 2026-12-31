@@ -34,7 +34,7 @@ class AuthenticationRateLimitContractTests(unittest.TestCase):
     def test_multipart_uploads_are_stream_bounded(self):
         self.assertIn("boundedFormData(req,6*1024*1024)", self.source)
         self.assertIn("boundedFormData(req,3*1024*1024)", self.source)
-        self.assertIn("boundedFormData(req,11*1024*1024)", self.source)
+        self.assertIn("boundedFormData(req,21*1024*1024)", self.source)
 
     def test_successful_identity_verification_cleans_failure_counter(self):
         self.assertIn('hmac("employee-verify-failed|"+national+"|"+name,env.NATIONAL_ID_PEPPER)', self.source)
