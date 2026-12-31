@@ -1386,7 +1386,7 @@ $("#refreshRegistrationCoverage")?.addEventListener("click",loadRegistrationCove
 $("#registrationCoverageSearch")?.addEventListener("input",renderRegistrationCoverage);
 
 let registryQualityCache=[];
-const registryIssueLabels={missing_phone:"رقم الهاتف مفقود",missing_job_title:"العنوان الوظيفي مفقود",missing_org_unit:"المؤسسة غير مرتبطة",duplicate_employee_number:"رقم وظيفي مكرر",duplicate_national_id:"هوية وطنية مكررة",duplicate_normalized_name:"اسم متشابه/مكرر"};
+const registryIssueLabels={missing_phone:"رقم الهاتف مفقود",missing_job_title:"العنوان الوظيفي مفقود",missing_org_unit:"المؤسسة غير مرتبطة",duplicate_employee_number:"رقم وظيفي مكرر",duplicate_national_id:"هوية وطنية مكررة",duplicate_normalized_name:"اسم متشابه/مكرر",org_reference_mismatch:"اختلاف بين المؤسسة والسجل التاريخي"};
 async function loadRegistryQuality(){
  const body=$("#registryQualityRows"),summary=$("#registryQualitySummary");if(!body||!summary)return;
  body.innerHTML='<tr><td colspan="5">جارٍ تدقيق السجل…</td></tr>';
