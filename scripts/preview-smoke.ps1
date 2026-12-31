@@ -24,7 +24,7 @@ function Get-JsonEndpoint([string]$Path) {
   }
 }
 
-Write-Host "Babylon Health ID - read-only Preview smoke check"
+Write-Host "Al-Hashimiyah Health Sector ID - read-only Preview smoke check"
 Write-Host "Target: $BaseUrl"
 
 $health = Get-JsonEndpoint "/api/health"
