@@ -595,8 +595,19 @@ $("#bootstrapAdmin").onclick=async()=>{
   output.textContent=detail+trace;output.className="error";msg(detail+trace);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
-$("#login").onclick=async()=>{try{await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#username").value,password:$("#password").value})});msg("تم تسجيل الدخول.",true);await refreshAuth();
-}catch(e){msg("تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.")}};
+$("#login").onclick=async()=>{
+ const button=$("#login"),name=$("#username").value.trim(),secret=$("#password").value;
+ if(!name||!secret){msg("أدخل اسم المستخدم وكلمة المرور أولاً.");(!name?$("#username"):$("#password")).focus();return;}
+ setButtonBusy(button,true,"جارٍ التحقق…");
+ try{
+  await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:name,password:secret})});
+  $("#password").value="";
+  msg("تم تسجيل الدخول.",true);
+  await refreshAuth();
+ }catch(e){
+  msg(e.message==="network_error"?"تعذر الاتصال بالخادم. لم يتم تأكيد تسجيل الدخول؛ تحقق من الاتصال ثم أعد المحاولة.":e.message==="request_timeout"?"انتهت مهلة تسجيل الدخول. تحقق من حالة الجلسة قبل إعادة المحاولة.":"تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.");
+ }finally{setButtonBusy(button,false);}
+};
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#empUnit").disabled=false;$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
@@ -1283,27 +1294,43 @@ function normalizeTableSearch(value){
 }
 function initializeAdminTableSearch(){
  const tables=[
-  ["employeeSearch","employeeRows"],
-  ["auditSearch","auditRows"],
-  ["hrSearch","hrRows"],
-  ["designSearch","designRows"],
-  ["requestSearch","requestRows"]
+  ["employeeSearch","employeeRows","موظف"],
+  ["auditSearch","auditRows","سجل"],
+  ["hrSearch","hrRows","حساب"],
+  ["designSearch","designRows","تصميم"],
+  ["requestSearch","requestRows","طلب"]
  ];
- for(const [inputId,bodyId] of tables){
+ for(const [inputId,bodyId,itemLabel] of tables){
   const input=$("#"+inputId),body=$("#"+bodyId);
   if(!input||!body||input.dataset.searchReady==="1")continue;
   input.dataset.searchReady="1";
   input.setAttribute("aria-controls",bodyId);
+  const status=document.createElement("p");
+  status.className="muted table-search-status";
+  status.setAttribute("role","status");
+  status.setAttribute("aria-live","polite");
+  status.id=bodyId+"SearchStatus";
+  input.insertAdjacentElement("afterend",status);
   const apply=()=>{
    const query=normalizeTableSearch(input.value);
-   let visible=0;
-   for(const row of body.rows){
+   let visible=0,total=0;
+   for(const row of [...body.rows]){
+    if(row.dataset.searchEmpty==="1")continue;
+    total++;
     const match=!query||normalizeTableSearch(row.textContent).includes(query);
     row.hidden=!match;
     if(match)visible++;
    }
    input.setAttribute("aria-label",input.labels?.[0]?.textContent||"بحث");
    input.dataset.visibleRows=String(visible);
+   status.textContent=query
+    ? (visible+" من "+total+" "+itemLabel+" مطابق للبحث")
+    : (total+" "+itemLabel+(total===1?"":"ات")+" معروضة");
+   let empty=body.querySelector("tr[data-search-empty='1']");
+   if(query&&visible===0){
+    if(!empty){empty=document.createElement("tr");empty.dataset.searchEmpty="1";const cell=document.createElement("td");cell.colSpan=Math.max(1,body.closest("table")?.querySelectorAll("thead th").length||1);cell.textContent="لا توجد نتائج مطابقة. جرّب كلمة بحث أخرى.";empty.append(cell);body.append(empty);}
+    empty.hidden=false;
+   }else if(empty){empty.remove();}
   };
   input.addEventListener("input",apply);
   new MutationObserver(apply).observe(body,{childList:true,subtree:true,characterData:true});
@@ -1311,3 +1338,43 @@ function initializeAdminTableSearch(){
  }
 }
 initializeAdminTableSearch();
+
+// Prevent duplicate submissions and make network actions explicit to keyboard
+// and screen-reader users. Original labels are restored even after failures.
+function setButtonBusy(button,busy,label){
+ if(!button)return;
+ if(busy){
+  if(!button.dataset.idleLabel)button.dataset.idleLabel=button.textContent;
+  button.disabled=true;
+  button.setAttribute("aria-busy","true");
+  if(label)button.textContent=label;
+ }else{
+  button.disabled=false;
+  button.removeAttribute("aria-busy");
+  if(button.dataset.idleLabel){button.textContent=button.dataset.idleLabel;delete button.dataset.idleLabel;}
+ }
+}
+function initializeLoginExperience(){
+ const button=$("#login"),password=$("#password"),username=$("#username");
+ if(!button||!password||button.dataset.uxReady==="1")return;
+ button.dataset.uxReady="1";
+ const toggle=document.createElement("button");
+ toggle.type="button";toggle.className="secondary password-toggle";
+ toggle.textContent="إظهار كلمة المرور";toggle.setAttribute("aria-controls","password");
+ toggle.setAttribute("aria-pressed","false");
+ password.insertAdjacentElement("afterend",toggle);
+ toggle.addEventListener("click",()=>{
+  const visible=password.type==="password";
+  password.type=visible?"text":"password";
+  toggle.textContent=visible?"إخفاء كلمة المرور":"إظهار كلمة المرور";
+  toggle.setAttribute("aria-pressed",String(visible));
+  password.focus();
+ });
+ const caps=document.createElement("p");
+ caps.className="muted";caps.hidden=true;caps.setAttribute("role","status");
+ password.insertAdjacentElement("afterend",caps);
+ password.addEventListener("keyup",event=>{caps.hidden=!event.getModifierState?.("CapsLock");caps.textContent=caps.hidden?"":"تنبيه: زر Caps Lock مفعّل.";});
+ const submit=()=>button.click();
+ [username,password].forEach(field=>field.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();submit();}}));
+}
+initializeLoginExperience();
