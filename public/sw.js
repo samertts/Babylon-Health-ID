@@ -16,7 +16,7 @@ self.addEventListener("notificationclick", (event) => {
 
 
 const CACHE_NAME = "babylon-health-id-shell-v3";
-const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
+const SHELL = ["/", "/index.html", "/app.js", "/ux.css", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
