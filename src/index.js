@@ -115,7 +115,7 @@ async function boundedFormData(req,maxBytes) {
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
-  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,COALESCE(profile.profile_key,u.role) AS role,u.active,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_role_profiles profile ON profile.user_id=u.id WHERE s.token_hash=?").bind(hash).first();
   if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
   return row;
 }
@@ -142,6 +142,7 @@ async function hasPermission(env,user,key){
  if(user.role==="system_admin")return true;
  // HR accounts are intentionally limited to staff registry and read-only organization lookup.
  if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
+ if(user.role==="badge_operator"&&!["requests.read","requests.review","requests.print","badges.condition"].includes(key))return false;
  // Account administration is a platform-wide privilege. It must never be
  // delegated to an HR manager or another non-superuser account.
  if(key==="users.manage")return false;
@@ -318,7 +319,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
 async function ensureDb(env) {
   if(!env.DB) throw new Error("Cloudflare D1 binding DB is required.");
 }
-const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history"];
+const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history","user_role_profiles"];
 const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
@@ -328,7 +329,7 @@ const REQUIRED_DATABASE_COLUMNS={
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_push_key_version","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_push_key_version","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_user_role_profiles_key"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -675,7 +676,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
+    const rows=await env.DB.prepare("SELECT u.id,u.username,u.display_name,COALESCE(profile.profile_key,u.role) AS role,u.active,u.created_at FROM users u LEFT JOIN user_role_profiles profile ON profile.user_id=u.id ORDER BY u.created_at").all();
     const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
@@ -692,9 +693,10 @@ async function route(req,env) {
     // Defense in depth: even if this endpoint is later refactored, no
     // delegated account may receive platform-wide user-management rights.
     if(permissions.includes("users.manage")) return json({error:"users_manage_reserved_for_system_admin"},403);
-    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
+    const target=await env.DB.prepare("SELECT u.id,COALESCE(profile.profile_key,u.role) AS role,u.active FROM users u LEFT JOIN user_role_profiles profile ON profile.user_id=u.id WHERE u.id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
-    if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
+    const allowedRolePermissions=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:target.role==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[];
+    if(permissions.some(key=>!allowedRolePermissions.includes(key)))return json({error:"permission_outside_role_allowed_set"},403);
     try {
       const statements=[
         env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
@@ -711,14 +713,15 @@ async function route(req,env) {
   const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
   if(userScopes&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
-    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    const target=await env.DB.prepare("SELECT u.id,COALESCE(profile.profile_key,u.role) AS role FROM users u LEFT JOIN user_role_profiles profile ON profile.user_id=u.id WHERE u.id=?").bind(userScopes[1]).first();
     if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
     const data=await bodyJson(req);
     if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
     const scopes=[],seen=new Set();
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
-      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      const allowedScopeKeys=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:target.role==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[];
+      if(!allowedScopeKeys.includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
         env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
@@ -1123,7 +1126,8 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
     const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    const requestedRole=String(data.role||"");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||!["hr_manager","badge_operator"].includes(requestedRole)) return json({error:"invalid_delegated_account"},400);
     const id=crypto.randomUUID(),salt=randomToken();
     let hash;
     try { hash=await passwordHash(password,salt); }
@@ -1131,8 +1135,11 @@ async function route(req,env) {
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}"),
-        ...["employees.read","employees.write","org.read"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id))
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,requestedRole==="badge_operator"?"badge_operator_account_created":"hr_account_created","user",id,JSON.stringify({role:requestedRole})),
+        ...(requestedRole==="badge_operator"?[
+          env.DB.prepare("INSERT INTO user_role_profiles(user_id,profile_key,assigned_by) VALUES(?,?,?)").bind(id,"badge_operator",user.id),
+          ...["requests.read","requests.review","requests.print","badges.condition"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id))
+        ]:["employees.read","employees.write","org.read"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id)))
       ]);
     } catch(e) {
       console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
