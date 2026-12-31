@@ -60,10 +60,10 @@ class BaghdadBadgeExpiryTriggerTests(unittest.TestCase):
 
     def test_approval_guard_rejects_two_badges_valid_on_baghdad_today(self):
         self.db.execute(
-            "INSERT INTO badge_requests VALUES('current','employee-1','approved','active','2026-12-31')"
+            "INSERT INTO badge_requests VALUES('candidate','employee-1','pending','active','2027-12-31')"
         )
         self.db.execute(
-            "INSERT INTO badge_requests VALUES('candidate','employee-1','pending','active','2027-12-31')"
+            "INSERT INTO badge_requests VALUES('current','employee-1','approved','active','2026-12-31')"
         )
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE badge_requests SET status='approved' WHERE id='candidate'")
