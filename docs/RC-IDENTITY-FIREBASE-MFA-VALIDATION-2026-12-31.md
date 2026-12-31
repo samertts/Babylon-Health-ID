@@ -2,7 +2,7 @@
 
 ## Source and CI
 - Feature branch: `feature/identity-quality-nfc-print-sizes-2027`
-- Current source head: `84d0ab322387e7ffd2a55bb079c77943650d44da`
+- Current source head: `84b9c7826c5b85ab719e79ee0079e190afae1580`
 - Draft PR: https://github.com/samertts/Babylon-Health-ID/pull/94
 - Worker validation: PASS, run 52949440021.
 - Security analysis (Gitleaks + CodeQL): PASS, run 52949440022.
@@ -43,7 +43,7 @@ The isolated Preview D1 database `babylon-health-id-preview-v1` was updated and 
 
 ## Identity capture, print and NFC
 - Photo screening checks resolution, luminance, contrast and blur locally. FaceDetector is used only when the browser supports it; otherwise explicit visual confirmation is required. This is not facial recognition and needs pilot calibration.
-- Print presets: CR80/ID-1, 54×86 mm, 60×90 mm and 70×100 mm. Physical calibration and approval of each alternate-size design remain outstanding.
+- Print presets: CR80/ID-1, 54×86 mm, 60×90 mm, 70×100 mm, and custom width 45–100 mm / height 60–140 mm. Physical calibration and approval of each alternate-size design remain outstanding.
 - Web NFC reads NDEF records only. It does not read protected national-card chip data or issue APDU commands. Official card protocol/access documentation and authorized test cards are required before implementing a secure Iraqi National ID chip reader.
 
 ## Not yet accepted
@@ -53,7 +53,7 @@ The isolated Preview D1 database `babylon-health-id-preview-v1` was updated and 
 - Physical PVC/office printer, duplex and QR scan acceptance.
 - Real FCM delivery, foreground/background behavior and revocation.
 - MFA enrollment/login/recovery drill after adding the encryption secret.
-- Encrypted backup/restore drill with measured RPO/RTO.
+- Encrypted backup/restore drill with measured RPO/RTO. AES-256-GCM envelope code and tamper/wrong-key tests exist, but D1 export, R2 upload and restore are not configured.
 - Official Iraqi national-card secure NFC integration.
 
 ## Safety
