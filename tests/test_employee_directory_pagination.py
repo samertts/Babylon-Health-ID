@@ -31,9 +31,11 @@ class EmployeeDirectoryPaginationTests(unittest.TestCase):
         self.assertIn('active:Number(counts?.active||0)', self.route)
 
     def test_organizational_scope_is_retained_in_count_and_page_queries(self):
-        self.assertGreaterEqual(self.route.count('WITH RECURSIVE allowed_units'), 2)
+        self.assertEqual(self.route.count("WITH RECURSIVE allowed_units"), 1)
+        self.assertIn("const countSql=scopeCte+", self.route)
+        self.assertIn("const listSql=scopeCte+", self.route)
         self.assertIn("permission_key='employees.read'", self.route)
-        self.assertGreaterEqual(self.route.count("e.org_unit_id IN (SELECT id FROM allowed_units)"), 2)
+        self.assertEqual(self.route.count("e.org_unit_id IN (SELECT id FROM allowed_units)"), 1)
 
     def test_directory_indexes_support_sort_and_filter_paths(self):
         self.assertIn('idx_employees_directory_name_id', self.migration)
