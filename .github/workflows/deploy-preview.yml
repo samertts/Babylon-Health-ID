@@ -1,4 +1,5 @@
 name: Deploy isolated Preview
+# This workflow deploys only the isolated Preview Worker.
 
 on:
   workflow_dispatch:
