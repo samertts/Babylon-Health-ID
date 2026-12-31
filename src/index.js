@@ -1808,7 +1808,7 @@ async function route(req,env) {
     if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
     return json({updated:true,condition:data.condition});
   }
-  const revokeMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/revoke$/i);
+  const revokeMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/revoke$/i);
   if(revokeMatch&&method==="POST") {
     if(!await hasPermission(env,user,"badges.revoke")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
