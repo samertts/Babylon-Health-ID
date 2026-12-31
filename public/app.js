@@ -312,9 +312,21 @@ function cropIdCardRegion(source){
  return canvas;
 }
 function extractOcrName(text){
- const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى","محافظة","مديرية"]);
- return String(text||"").split(/\r?\n/).map(line=>line.replace(/[^\u0600-\u06FF\s]/g," ").replace(/\s+/g," ").trim())
-  .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));})||"";
+ const lines=String(text||"").split(/\r?\n/).map(line=>line.replace(/\s+/g," ").trim()).filter(Boolean);
+ const label=/^(?:الاسم(?:\s+(?:الكامل|الثلاثي|الرباعي))?|full\s*name|name)\s*[:：\-]?\s*(.*)$/i;
+ const clean=value=>String(value||"").replace(/[^ \u0600-\u06FF]/g," ").replace(/\s+/g," ").trim();
+ for(let i=0;i<lines.length;i++){
+  if(/اسم\s+(?:الأم|الام|الزوج|الزوجة)/.test(lines[i]))continue;
+  const match=lines[i].match(label);
+  if(!match)continue;
+  const inline=clean(match[1]);
+  if(inline.split(" ").filter(Boolean).length>=2)return inline;
+  if(i+1<lines.length){
+   const next=clean(lines[i+1]);
+   if(next.split(" ").filter(Boolean).length>=2&&!/^(?:تاريخ|الجنسية|العنوان|محافظة|قضاء|ناحية)/.test(next))return next;
+  }
+ }
+ return "";
 }
 function extractOcrNumberCandidates(text){
  const normalized=normalizeOcrDigits(text);
