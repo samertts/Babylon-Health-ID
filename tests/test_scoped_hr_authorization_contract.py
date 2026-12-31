@@ -20,6 +20,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         route = self.worker[start:end]
         self.assertIn('user.role!=="system_admin"', route)
         self.assertIn('["employees.read","employees.write","org.read"].includes(key)', route)
+        self.assertIn('target.role==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]', route)
         self.assertIn('user_permission_scopes', route)
         self.assertIn('user_scopes_replaced', route)
 
