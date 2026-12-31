@@ -74,7 +74,7 @@ class BadgeRevocationTests(unittest.TestCase):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         html = (ROOT / "public" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("revoked_at,revocation_reason,review_note", source)
+        self.assertIn("revoked_at,revocation_reason,renewal_of_request_id,review_note", source)
         self.assertIn('badge.revoked_at?"ملغى"', app)
         self.assertIn('data-revoke=', app)
         self.assertIn('conditions.revoked||0', app)
