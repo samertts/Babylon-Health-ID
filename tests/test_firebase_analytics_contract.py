@@ -41,6 +41,14 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn("const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY", worker)
         self.assertIn("firebase:firebaseReady?firebase:null", worker)
 
+    def test_analytics_and_messaging_share_one_default_firebase_app(self):
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        self.assertIn("getApps().length ? getApps()[0] : initializeApp(payload.firebase)", analytics)
+        self.assertIn('import { initializeApp, getApps }', push)
+        self.assertIn('candidate.name === "[DEFAULT]"', push)
+        self.assertIn("if (raced) return raced", push)
+
     def test_analytics_consent_can_be_withdrawn_and_changed_later(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
         self.assertIn('id = "analyticsPrivacySettings"', analytics)
