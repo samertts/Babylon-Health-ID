@@ -308,6 +308,7 @@ class BadgeOperatorProfileMigrationTests(unittest.TestCase):
         self.db.executescript((MIGRATIONS / "0001_initial.sql").read_text(encoding="utf-8"))
         self.db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('admin','admin','Admin','hash','salt','system_admin')")
         self.db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('operator','operator','Operator','hash','salt','hr_manager')")
+        self.db.executescript((MIGRATIONS / "0009_user_permissions.sql").read_text(encoding="utf-8"))
         self.db.executescript((MIGRATIONS / "0013_user_permission_scopes.sql").read_text(encoding="utf-8"))
         self.db.executescript((MIGRATIONS / "0015_badge_operator_profile.sql").read_text(encoding="utf-8"))
     def tearDown(self): self.db.close()
