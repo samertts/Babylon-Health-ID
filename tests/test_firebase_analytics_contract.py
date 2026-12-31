@@ -41,6 +41,15 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn("const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY", worker)
         self.assertIn("firebase:firebaseReady?firebase:null", worker)
 
+    def test_firebase_sdk_version_is_pinned_consistently_to_current_stable(self):
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        self.assertIn("firebasejs/13.5.1/firebase-app.js", analytics)
+        self.assertIn("firebasejs/13.5.1/firebase-analytics.js", analytics)
+        self.assertIn("firebasejs/13.5.1/firebase-app.js", push)
+        self.assertIn("firebasejs/13.5.1/firebase-messaging.js", push)
+        self.assertNotIn("firebasejs/13.0.0/", analytics + push)
+
     def test_analytics_and_messaging_share_one_default_firebase_app(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
         push = Path("public/push.js").read_text(encoding="utf-8")
