@@ -150,7 +150,9 @@ function loadAdminPageData(panelSelector,pageId){
  const tasks={
   statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
   requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
-  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},\n  registryQualitySection:()=>{if(isSystemAdmin)loadRegistryQuality();},\n  rolesManagementSection:()=>{if(isSystemAdmin)loadDynamicRoles();},
+  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},
+  registryQualitySection:()=>{if(isSystemAdmin)loadRegistryQuality();},
+  rolesManagementSection:()=>{if(isSystemAdmin)loadDynamicRoles();},
   auditSection:()=>{if(isSystemAdmin||grants.has("audit.read"))loadAudit();},
   designsSection:()=>{if(isSystemAdmin||grants.has("designs.read")||grants.has("designs.write"))loadDesigns();},
   employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}},
