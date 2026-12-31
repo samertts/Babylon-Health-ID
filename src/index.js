@@ -269,11 +269,14 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
- if(key==="users.manage"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
+ if(key==="users.manage")return false;
+ if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
+ // Legacy HR grants remain limited; explicitly assigned dynamic roles may add only catalogued grants.
  // Dynamic role grants are authoritative additions; legacy per-user grants remain
  // supported for compatibility. Organizational scope is enforced separately.
  const roleGrant=await env.DB.prepare("SELECT 1 AS allowed FROM user_role_assignments a JOIN roles r ON r.id=a.role_id AND r.active=1 JOIN role_permissions p ON p.role_id=r.id WHERE a.user_id=? AND p.permission_key=? LIMIT 1").bind(user.id,key).first();
  if(roleGrant)return true;
+ if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
  const legacyGrant=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
  return !!legacyGrant;
 }
@@ -996,11 +999,13 @@ async function route(req,env) {
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,u.created_at,a.role_id,r.code AS assigned_role_code,r.name AS assigned_role_name FROM users u LEFT JOIN user_role_assignments a ON a.user_id=u.id LEFT JOIN roles r ON r.id=a.role_id ORDER BY u.created_at").all();
+    const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
+    const roleRows=await env.DB.prepare("SELECT a.user_id,a.role_id,r.code AS assigned_role_code,r.name AS assigned_role_name FROM user_role_assignments a JOIN roles r ON r.id=a.role_id").all();
+    const rolesByUser=Object.fromEntries((roleRows.results||[]).map(row=>[row.user_id,row]));
     const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
-    return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
+    return json({users:(rows.results||[]).map(row=>({...row,...(rolesByUser[row.id]||{}),permissions:byUser[row.id]||[]}))});
   }
   const permissionTarget=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/permissions$/i);
   if(permissionTarget&&method==="PUT") {
