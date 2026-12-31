@@ -68,6 +68,9 @@ assert.ok(workerSource.includes("setTimeout(finish,15000)"), "print asset waitin
 assert.ok(workerSource.includes("if(img.complete)finish()"), "print asset waiting must close the image-load race");
 assert.ok(workerSource.includes("naturalWidth===0"), "print must reject failed image assets instead of hanging");
 assert.ok(workerSource.includes("window.print()"), "preview must provide an explicit print action");
+assert.ok(workerSource.includes(".replace(\"</script><div class=\'preview-intro\'>\",badgeDownloadScript+\"</script><div class=\'preview-intro\'>\");"), "print and download handlers must be injected at the actual preview markup boundary");
+assert.ok(workerSource.includes("id=\'printBadge\'"), "print control must have a bound handler target");
+assert.ok(workerSource.includes("id=\'downloadBadge\'"), "download control must have a bound handler target");
 assert.ok(workerSource.includes('hasPermission(env,user,"requests.print")'), "badge preview must remain protected by print permission");
 assert.ok(workerSource.includes('row.badge_condition!=="active"'), "preview must reject inactive, lost, or damaged badges");
 
