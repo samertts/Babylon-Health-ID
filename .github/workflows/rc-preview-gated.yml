@@ -111,6 +111,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Apply pending migrations to isolated Preview D1 only
+        run: npx --yes wrangler@4.177.0 d1 migrations apply babylon-health-id-preview-v1 --env preview --remote
       - name: Deploy isolated Preview environment only
         run: npx --yes wrangler@4.177.0 deploy --env preview
       - name: Read-only Preview health smoke test
