@@ -48,13 +48,96 @@ function checkOrigin(req) {
   const origin=req.headers.get("Origin");
   return !!origin && origin===new URL(req.url).origin;
 }
-async function validImage(file, allowed, maxBytes) {
-  if(!(file instanceof File) || file.size<1 || file.size>maxBytes || !allowed.includes(file.type)) return false;
-  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
-  const jpeg=bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
-  const png=bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47&&bytes[4]===0x0d&&bytes[5]===0x0a&&bytes[6]===0x1a&&bytes[7]===0x0a;
-  const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
-  return (file.type==="image/jpeg"&&jpeg)||(file.type==="image/png"&&png)||(file.type==="image/webp"&&webp);
+function concatImageParts(parts) {
+  const size=parts.reduce((total,part)=>total+part.length,0);
+  const output=new Uint8Array(size);
+  let offset=0;
+  for(const part of parts){output.set(part,offset);offset+=part.length;}
+  return output;
+}
+function readImageU32BE(bytes,offset) {
+  return ((bytes[offset]<<24)|(bytes[offset+1]<<16)|(bytes[offset+2]<<8)|bytes[offset+3])>>>0;
+}
+function readImageU32LE(bytes,offset) {
+  return (bytes[offset]|(bytes[offset+1]<<8)|(bytes[offset+2]<<16)|(bytes[offset+3]<<24))>>>0;
+}
+function writeImageU32LE(bytes,offset,value) {
+  bytes[offset]=value&255;bytes[offset+1]=(value>>>8)&255;bytes[offset+2]=(value>>>16)&255;bytes[offset+3]=(value>>>24)&255;
+}
+function stripJpegMetadata(bytes) {
+  if(bytes.length<4||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[bytes.length-2]!==0xff||bytes[bytes.length-1]!==0xd9) return null;
+  const parts=[bytes.slice(0,2)];
+  let offset=2,foundScan=false;
+  while(offset<bytes.length){
+    const markerStart=offset;
+    if(bytes[offset]!==0xff)return null;
+    while(offset<bytes.length&&bytes[offset]===0xff)offset++;
+    if(offset>=bytes.length)return null;
+    const marker=bytes[offset++];
+    if(marker===0xda){
+      if(offset+2>bytes.length)return null;
+      const scanLength=(bytes[offset]<<8)|bytes[offset+1];
+      if(scanLength<2||offset+scanLength>bytes.length)return null;
+      parts.push(bytes.slice(markerStart));foundScan=true;break;
+    }
+    if(marker===0xd9){parts.push(bytes.slice(markerStart));break;}
+    if(marker===0x01||(marker>=0xd0&&marker<=0xd7)){parts.push(bytes.slice(markerStart,offset));continue;}
+    if(offset+2>bytes.length)return null;
+    const segmentLength=(bytes[offset]<<8)|bytes[offset+1];
+    if(segmentLength<2||offset+segmentLength>bytes.length)return null;
+    const segmentEnd=offset+segmentLength;
+    const privateMetadata=marker===0xe1||marker===0xed||marker===0xfe;
+    if(!privateMetadata)parts.push(bytes.slice(markerStart,segmentEnd));
+    offset=segmentEnd;
+  }
+  return foundScan?concatImageParts(parts):null;
+}
+function stripPngMetadata(bytes) {
+  const signature=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
+  if(bytes.length<20||!signature.every((value,index)=>bytes[index]===value))return null;
+  const parts=[bytes.slice(0,8)],removed=new Set(["eXIf","tEXt","zTXt","iTXt","tIME"]);
+  let offset=8,foundEnd=false;
+  while(offset+12<=bytes.length){
+    const length=readImageU32BE(bytes,offset);
+    const end=offset+12+length;
+    if(end>bytes.length)return null;
+    const type=String.fromCharCode(...bytes.slice(offset+4,offset+8));
+    if(!removed.has(type))parts.push(bytes.slice(offset,end));
+    offset=end;
+    if(type==="IEND"){foundEnd=true;break;}
+  }
+  return foundEnd?concatImageParts(parts):null;
+}
+function stripWebpMetadata(bytes) {
+  if(bytes.length<20||String.fromCharCode(...bytes.slice(0,4))!=="RIFF"||String.fromCharCode(...bytes.slice(8,12))!=="WEBP")return null;
+  const parts=[bytes.slice(0,12)],removed=new Set(["EXIF","XMP ","IPTC"]);
+  let offset=12;
+  while(offset+8<=bytes.length){
+    const type=String.fromCharCode(...bytes.slice(offset,offset+4));
+    const size=readImageU32LE(bytes,offset+4);
+    const end=offset+8+size+(size%2);
+    if(end>bytes.length)return null;
+    if(!removed.has(type))parts.push(bytes.slice(offset,end));
+    offset=end;
+  }
+  if(offset!==bytes.length)return null;
+  const output=concatImageParts(parts);
+  if(output.length<20)return null;
+  writeImageU32LE(output,4,output.length-8);
+  return output;
+}
+function stripImageMetadata(type,bytes) {
+  if(type==="image/jpeg")return stripJpegMetadata(bytes);
+  if(type==="image/png")return stripPngMetadata(bytes);
+  if(type==="image/webp")return stripWebpMetadata(bytes);
+  return null;
+}
+async function sanitizeImageFile(file,allowed,maxBytes) {
+  if(!(file instanceof File)||file.size<1||file.size>maxBytes||!allowed.includes(file.type))return null;
+  const original=new Uint8Array(await file.arrayBuffer());
+  const clean=stripImageMetadata(file.type,original);
+  if(!clean||clean.length<1||clean.length>maxBytes)return null;
+  return new File([clean],file.name||"upload", {type:file.type,lastModified:file.lastModified});
 }
 
 async function putPrivateFile(env,key,file) {
@@ -179,6 +262,10 @@ async function hasOrgScope(env,user,orgUnitId){
 }
 function normalizePhone(value) { return String(value||"").replace(/[\s().-]/g,"").replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1"); }
 function validPhone(value) { return /^\+9647[0-9]{9}$/.test(value); }
+function baghdadToday(now=new Date()) {
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(now);
+  return parts.find(part=>part.type==="year").value+"-"+parts.find(part=>part.type==="month").value+"-"+parts.find(part=>part.type==="day").value;
+}
 
 function unb64url(value) {
   const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
@@ -374,11 +461,14 @@ async function route(req,env) {
       authDomain:env.FIREBASE_AUTH_DOMAIN||"",
       projectId:env.FIREBASE_PROJECT_ID||"",
       messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID||"",
-      appId:env.FIREBASE_APP_ID||""
+      appId:env.FIREBASE_APP_ID||"",
+      measurementId:env.FIREBASE_MEASUREMENT_ID||""
     };
-    const publicReady=Object.values(firebase).every(Boolean)&&!!env.FIREBASE_VAPID_KEY;
-    const enabled=publicReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
-    return json({enabled,firebase:publicReady?firebase:null,vapidKey:publicReady?env.FIREBASE_VAPID_KEY:null});
+    const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"];
+    const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
+    const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
+    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
+    return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -530,15 +620,27 @@ async function route(req,env) {
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     if(!verified.active) return json({error:"employee_inactive"},403);
     const tokenHash=await digest(token);
-    const existing=await env.DB.prepare("SELECT id FROM badge_push_subscriptions WHERE token_hash=?").bind(tokenHash).first();
-    if(!existing) {
-      const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
-      if(count.n>=5) return json({error:"device_limit_reached"},429);
-    }
     const encrypted=await encryptPushIdentifier(env,token);
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
-      .bind(id,verified.employee_id,tokenHash,encrypted.ciphertext,encrypted.iv).run();
+    const now=Math.floor(Date.now()/1000);
+    // Enforce the five-device limit in the same atomic D1 statement as the insert.
+    // A separate COUNT followed by INSERT races when several devices register concurrently.
+    const inserted=await env.DB.prepare(
+      "INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) " +
+      "SELECT ?,e.id,?,?,?,1 FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
+      "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
+      "AND (EXISTS (SELECT 1 FROM badge_push_subscriptions existing WHERE existing.token_hash=?) " +
+      "OR (SELECT COUNT(*) FROM badge_push_subscriptions active WHERE active.employee_id=e.id AND active.active=1)<5) " +
+      "ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP"
+    ).bind(id,tokenHash,encrypted.ciphertext,encrypted.iv,verificationHash,now,tokenHash).run();
+    if(!inserted?.meta?.changes) {
+      const latest=await env.DB.prepare(
+        "SELECT v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?"
+      ).bind(verificationHash).first();
+      if(!latest||latest.used_at||latest.expires_at<now) return json({error:"verification_expired"},401);
+      if(!latest.active) return json({error:"employee_inactive"},403);
+      return json({error:"device_limit_reached"},429);
+    }
     return json({registered:true,channel:"fcm_registration_token"},201);
   }
 
@@ -546,9 +648,15 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"push_unregister")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     const token=String(data?.token||"").trim();
-    if(token.length<40||token.length>4096) return json({error:"invalid_push_identifier"},400);
+    const verificationToken=String(data?.verification_token||"");
+    if(token.length<40||token.length>4096||verificationToken.length<32) return json({error:"invalid_push_identifier"},400);
+    const verificationHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
+    if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
     const tokenHash=await digest(token);
-    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=? AND employee_id=?")
+      .bind(tokenHash,verified.employee_id).run();
     return json({unregistered:true});
   }
 
@@ -560,7 +668,8 @@ async function route(req,env) {
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const token=String(form.get("verification_token")||""), photo=form.get("portrait"), phone=normalizePhone(form.get("phone_number"));
     if(!token||!(photo instanceof File)||!validPhone(phone)) return json({error:"verification_portrait_and_valid_phone_required"},400);
-    if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
+    const sanitizedPhoto=await sanitizeImageFile(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES);
+    if(!sanitizedPhoto) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
     if(!activeDesign) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
@@ -570,7 +679,7 @@ async function route(req,env) {
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
-    await putPrivateFile(env,key,photo);
+    await putPrivateFile(env,key,sanitizedPhoto);
     const requestId=crypto.randomUUID();
     try {
       const now=Math.floor(Date.now()/1000);
@@ -583,8 +692,8 @@ async function route(req,env) {
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=date('now'))"
-        ).bind(requestId,key,tokenHash,now),
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=?)"
+        ).bind(requestId,key,tokenHash,now,baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
@@ -601,8 +710,8 @@ async function route(req,env) {
           "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
         ).bind(v.employee_id).first();
         const activeBadge=await env.DB.prepare(
-          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=date('now') LIMIT 1"
-        ).bind(v.employee_id).first();
+          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1"
+        ).bind(v.employee_id,baghdadToday()).first();
         await deletePrivateFile(env,key);
         return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
       }
@@ -1217,7 +1326,7 @@ async function route(req,env) {
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original) return json({error:"badge_not_found"},404);
-    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<new Date().toISOString().slice(0,10))
+    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
       "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
@@ -1234,8 +1343,8 @@ async function route(req,env) {
           "AND original.badge_condition IN ('damaged','lost') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending') " +
-          "AND original.valid_until>=date('now') AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
-        ).bind(newRequestId,reason,original.id),
+          "AND original.valid_until>=? AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
+        ).bind(newRequestId,reason,original.id,baghdadToday()),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
           "SELECT ?,?,'badge_replacement_requested','badge_request',?,? " +
@@ -1618,9 +1727,10 @@ async function route(req,env) {
     const form=await boundedFormData(req,3*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const file=form.get("logo");
-    if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
+    const sanitizedLogo=await sanitizeImageFile(file,["image/jpeg","image/png","image/webp"],2*1024*1024);
+    if(!sanitizedLogo) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
-    await putPrivateFile(env,key,file);
+    await putPrivateFile(env,key,sanitizedLogo);
     const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     try {
       await env.DB.batch([
@@ -1643,10 +1753,12 @@ async function route(req,env) {
     const form=await boundedFormData(req,11*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
-    if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
+    const sanitizedFront=await sanitizeImageFile(front,["image/jpeg","image/png","image/webp"],5*1024*1024);
+    const sanitizedBack=await sanitizeImageFile(back,["image/jpeg","image/png","image/webp"],5*1024*1024);
+    if(name.length<2||!sanitizedFront||!sanitizedBack) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
-    await putPrivateFile(env,frontKey,front);
-    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
+    await putPrivateFile(env,frontKey,sanitizedFront);
+    try { await putPrivateFile(env,backKey,sanitizedBack); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
@@ -1695,11 +1807,11 @@ function secureResponse(response,request) {
   if(contentType.includes("text/html")&&!headers.has("Content-Security-Policy")) {
     headers.set("Content-Security-Policy",
       "default-src 'self'; " +
-      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com 'wasm-unsafe-eval'; " +
+      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googletagmanager.com 'wasm-unsafe-eval'; " +
       "style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data: blob:; " +
       "font-src 'self' data: https://fonts.gstatic.com; " +
-      "connect-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; " +
+      "connect-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com; " +
       "worker-src 'self' blob: https://cdn.jsdelivr.net https://www.gstatic.com; " +
       "media-src 'self' blob:; " +
       "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"

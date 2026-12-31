@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
   pull_request:
-    branches: [main, release/badge-identity-current-main]
+    branches: [main, release/badge-identity-current-main, release/rc-candidate-2026-12-31]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,8 @@ jobs:
           node --input-type=module --check < public/push.js
           node --check public/sw.js
           node tests/test_ocr_contract.cjs
+          node tests/test_baghdad_date_runtime.cjs
+          node tests/test_image_metadata_sanitization.cjs
           node tests/test_data_quality_runtime.cjs
       - name: Check delegated permission route and UI hooks
         run: |

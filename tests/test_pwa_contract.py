@@ -18,6 +18,7 @@ class PwaPrivacyContractTests(unittest.TestCase):
         self.assertIn('url.pathname.startsWith("/api/")', worker)
         self.assertIn("request.method !== \"GET\"", worker)
         self.assertIn('caches.match("/offline.html")', worker)
+        self.assertIn("}).catch(() => cached || Response.error());", worker)
         self.assertIn('"/offline.html"', worker)
 
     def test_offline_fallback_warns_against_local_personal_data_storage(self):
