@@ -438,6 +438,7 @@ async function ensureDb(env) {
 }
 const REQUIRED_DATABASE_TABLES=["users","sessions","org_units","employees","badge_designs","badge_requests","settings","audit_logs","verification_tokens","login_attempts","badge_push_subscriptions","badge_push_logs","import_batches","import_batch_rows","employee_unit_history"];
 const REQUIRED_DATABASE_COLUMNS={
+  users:["mfa_secret_ciphertext","mfa_secret_iv","mfa_enabled"],
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
