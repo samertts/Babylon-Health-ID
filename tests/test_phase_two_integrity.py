@@ -357,3 +357,42 @@ class FcmTokenKeyRotationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class BadgeOperatorProfileMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript((MIGRATIONS / "0001_initial.sql").read_text(encoding="utf-8"))
+        self.db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('admin','admin','Admin','hash','salt','system_admin')")
+        self.db.execute("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES('operator','operator','Operator','hash','salt','hr_manager')")
+        self.db.executescript((MIGRATIONS / "0009_user_permissions.sql").read_text(encoding="utf-8"))
+        self.db.executescript((MIGRATIONS / "0013_user_permission_scopes.sql").read_text(encoding="utf-8"))
+        self.db.executescript((MIGRATIONS / "0015_badge_operator_profile.sql").read_text(encoding="utf-8"))
+    def tearDown(self): self.db.close()
+    def test_existing_hr_manager_remains_unchanged(self):
+        self.assertEqual(self.db.execute("SELECT role FROM users WHERE id='operator'").fetchone()[0], "hr_manager")
+        self.assertIsNone(self.db.execute("SELECT profile_key FROM user_role_profiles WHERE user_id='operator'").fetchone())
+    def test_badge_operator_profile_and_scoped_permissions_preserve_foreign_keys(self):
+        self.db.execute("INSERT INTO user_role_profiles(user_id,profile_key,assigned_by) VALUES('operator','badge_operator','admin')")
+        self.db.execute("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES('operator','requests.read','admin')")
+        self.db.execute("INSERT INTO org_units(id,parent_id,kind,name) VALUES('sector',NULL,'sector','Sector')")
+        self.db.execute("INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by) VALUES('scope','operator','requests.read','sector','admin')")
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        self.assertEqual(self.db.execute("SELECT profile_key FROM user_role_profiles WHERE user_id='operator'").fetchone()[0], "badge_operator")
+    def test_profile_cannot_be_assigned_to_system_admin(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO user_role_profiles(user_id,profile_key,assigned_by) VALUES('admin','badge_operator','admin')")
+    def test_profile_is_unique_and_cascades_on_user_deletion(self):
+        self.db.execute("INSERT INTO user_role_profiles(user_id,profile_key,assigned_by) VALUES('operator','badge_operator','admin')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO user_role_profiles(user_id,profile_key,assigned_by) VALUES('operator','badge_operator','admin')")
+        self.db.execute("DELETE FROM users WHERE id='operator'")
+        self.assertIsNone(self.db.execute("SELECT user_id FROM user_role_profiles WHERE user_id='operator'").fetchone())
+    def test_runtime_contract_keeps_role_permission_sets_separate(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("COALESCE(profile.profile_key,u.role) AS role", source)
+        self.assertIn('user.role==="badge_operator"&&!["requests.read","requests.review","requests.print","badges.condition"].includes(key)', source)
+        self.assertIn('requestedRole==="badge_operator"', source)
+        self.assertIn('allowedRolePermissions=target.role==="hr_manager"', source)
+        self.assertIn('allowedScopeKeys=target.role==="hr_manager"', source)
