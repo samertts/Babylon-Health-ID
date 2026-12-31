@@ -13,7 +13,7 @@ class UserRouteIntegrityTests(unittest.TestCase):
         start = source.index('if(path==="/api/admin/users"&&method==="GET")')
         end = source.index("\n  }", start) + 4
         handler = source[start:end]
-        self.assertIn("SELECT id,username,display_name,role,active,created_at FROM users", handler)
+        self.assertIn("SELECT u.id,u.username,u.display_name,COALESCE(profile.profile_key,u.role) AS role,u.active,u.created_at FROM users u LEFT JOIN user_role_profiles profile ON profile.user_id=u.id", handler)
         self.assertIn("user_permissions", handler)
         self.assertIn("permissions:byUser[row.id]||[]", handler)
 
