@@ -269,3 +269,17 @@
 5. Migration ledger وحده لا يثبت أن الشيفرة المنشورة تطابق المخطط؛ يجب التحقق من commit/deployment metadata واختبار readiness contract.
 
 **بوابة توقف جديدة:** لا يبدأ بناء أو تطبيق migration `0021` قبل تثبيت baseline موحد ومراجعة كل التغييرات بين main وفرع migrations 0014–0020. لا يتم تعديل قاعدة Preview أو Production أثناء هذه المطابقة.
+
+
+## 15. تحقق من نشر Worker Preview
+
+تمت قراءة بيانات النشر من Cloudflare API فقط، دون إجراء أي تعديل:
+- Worker: `babylon-health-id-preview`.
+- آخر deployment ظاهر: `218a3a93-6775-4959-b449-7fecddc69d9d`.
+- Version النشط: `9315b3b7-20b2-4d3a-bc35-609b7a2fb462` بنسبة 100%.
+- Binding قاعدة البيانات يشير إلى D1 Preview نفسها: `6cbec402-c018-4c2a-992c-e16942cf7a94`.
+- Binding KV يشير إلى Preview namespace: `0abe74f1ebeb48cc8dc5b6734891a381`.
+
+بيانات النسخة لا تكشف Git commit SHA؛ لذلك لا يمكن نسبة النشر إلى branch أو commit محدد اعتماداً على هذه الاستجابة. تأكد فقط أن Worker المنشور مربوط بموارد Preview المنفصلة كما هو متوقع.
+
+**القرار:** لا ننفذ tenant migration ولا ننشر Worker جديداً حتى يتم تثبيت مصدر الشيفرة الفعلي للنسخة النشطة، ومطابقة الشيفرة مع migrations 0014–0020 وسجل D1. 
