@@ -696,6 +696,7 @@ async function route(req,env) {
     const target=await env.DB.prepare("SELECT u.id,COALESCE(profile.profile_key,u.role) AS role,u.active FROM users u LEFT JOIN user_role_profiles profile ON profile.user_id=u.id WHERE u.id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
     const allowedRolePermissions=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:target.role==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[];
+    if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
     if(permissions.some(key=>!allowedRolePermissions.includes(key)))return json({error:"permission_outside_role_allowed_set"},403);
     try {
       const statements=[
@@ -721,6 +722,7 @@ async function route(req,env) {
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
       const allowedScopeKeys=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:target.role==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[];
+      if(target.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return json({error:"hr_scope_outside_allowed_set"},400);
       if(!allowedScopeKeys.includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
