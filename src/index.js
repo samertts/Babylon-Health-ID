@@ -1476,11 +1476,15 @@ async function route(req,env) {
     if(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32) return json({error:"server_not_configured"},503);
     if(fullName.length<5||employeeNo.length<2||!validPhone(phone)||(national&& (national.length<8||national.length>20))) return json({error:"invalid_employee_fields_or_phone"},400);
     try {
-      const current=await env.DB.prepare("SELECT id,org_unit_id FROM employees WHERE id=?").bind(employeeEdit[1]).first();
+      const current=await env.DB.prepare("SELECT id,org_unit_id,employee_number,national_id_hash FROM employees WHERE id=?").bind(employeeEdit[1]).first();
       if(!current)return json({error:"employee_not_found"},404);
       if(!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
       if((data.org_unit_id||null)!==(current.org_unit_id||null))return json({error:"employee_unit_change_requires_move_endpoint"},409);
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
+      // Identity keys are immutable through ordinary HR editing. They require a separate
+      // verified, reasoned request and explicit system-administrator approval.
+      if(employeeNo!==current.employee_number||(nationalHash&&nationalHash!==current.national_id_hash))
+        return json({error:"identity_change_requires_verified_approval"},409);
       const details=JSON.stringify({employee_number:employeeNo});
       const results=await env.DB.batch([
         env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
