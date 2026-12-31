@@ -1425,6 +1425,47 @@ async function route(req,env) {
     }
     return json({created:true,id},201);
   }
+  if(path==="/api/admin/org-units/bulk"&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const data=await bodyJson(req,128*1024);
+    if(!Array.isArray(data?.org_units)||data.org_units.length<1||data.org_units.length>10)
+      return json({error:"invalid_org_units_batch",max_rows:10},400);
+    const allowed={division:["sector"],center:["division","sector"],unit:["center"]};
+    const staged=new Map(),statements=[];
+    for(let index=0;index<data.org_units.length;index++) {
+      const item=data.org_units[index],id=String(item?.id||""),name=String(item?.name||"").trim(),kind=String(item?.kind||""),parentId=item?.parent_id?String(item.parent_id):null;
+      if(!/^[0-9a-f-]{36}$/i.test(id)||name.length<2||name.length>120||!["sector","division","center","unit"].includes(kind))
+        return json({error:"invalid_org_unit",row:index+1},400);
+      if(staged.has(id))return json({error:"duplicate_org_unit_id",row:index+1},409);
+      if(kind==="sector"&&parentId)return json({error:"sector_cannot_have_parent",row:index+1},400);
+      if(kind!=="sector"&&!parentId)return json({error:"parent_required_for_this_unit_type",row:index+1},400);
+      if(parentId) {
+        const stagedParent=staged.get(parentId);
+        let parentKind=stagedParent?.kind;
+        if(!parentKind) {
+          const parent=await env.DB.prepare("SELECT kind FROM org_units WHERE id=? AND active=1").bind(parentId).first();
+          parentKind=parent?.kind;
+        }
+        if(!parentKind)return json({error:"parent_unit_not_found_or_not_preceding",row:index+1},409);
+        if(!allowed[kind]?.includes(parentKind))return json({error:"invalid_parent_unit_type",row:index+1},400);
+      }
+      staged.set(id,{kind});
+      statements.push(
+        env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name) VALUES(?,?,?,?)").bind(id,parentId,kind,name),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"org_unit_created","org_unit",id,JSON.stringify({kind,source:"bulk_import"}))
+      );
+    }
+    try {
+      await env.DB.batch(statements);
+    } catch(error) {
+      const message=String(error?.message||"");
+      if(/unique|constraint|foreign key/i.test(message))return json({error:"org_unit_conflict_or_invalid_parent"},409);
+      console.error("org_unit_bulk_create_failed",error?.name||"Error");
+      return json({error:"org_unit_bulk_creation_temporarily_unavailable"},503);
+    }
+    return json({created:data.org_units.length},201);
+  }
   const orgUnitRoute=path.match(/^\/api\/admin\/org-units\/([0-9a-f-]+)$/i);
   if(orgUnitRoute&&method==="PUT") {
     if(!await hasPermission(env,user,"org.write")) return json({error:"forbidden"},403);
