@@ -1353,7 +1353,7 @@ async function route(req,env) {
     const printableHtml=html
       .replace("<button onclick='window.print()'>طباعة الوجهين</button>","<button id='printBadge'>طباعة الوجهين / حفظ PDF</button> <button id='downloadBadge'>تنزيل نسخة الباج إلى الجهاز</button> <span>النسخة المنزلة تتضمن بيانات الموظف وصورته؛ احفظها على جهاز آمن.</span>")
       .replace("<span id='printStatus'></span>","<span id='printStatus'></span> <span id='downloadStatus' role='status' aria-live='polite'></span>")
-      .replace("</script><section class='sheet'>",badgeDownloadScript+"</script><section class='sheet'>");
+      .replace("</script><div class='preview-intro'>",badgeDownloadScript+"</script><div class='preview-intro'>");
     return new Response(printableHtml,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net;"}});
   }
   const designFile=path.match(/^\/api\/admin\/designs\/([0-9a-f-]+)\/(front|back)$/i);
