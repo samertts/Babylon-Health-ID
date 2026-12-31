@@ -1,9 +1,18 @@
+import re
 import sqlite3
+from pathlib import Path
 import unittest
 
 
 class CrossOrganizationScopeIntegrationTests(unittest.TestCase):
     def setUp(self):
+        source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
+        match = re.search(
+            r"async function hasScopedPermission\\(env,user,key,orgUnitId\\)\\s*\\{[\\s\\S]*?env\\.DB\\.prepare\\(`([\\s\\S]*?)`\\)\\.bind\\(orgUnitId,user\\.id,key\\)",
+            source,
+        )
+        self.assertIsNotNone(match, "the integration test must execute the actual Worker scoped-permission SQL")
+        self.scoped_permission_sql = match.group(1)
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT,kind TEXT,name TEXT,active INTEGER);
@@ -48,21 +57,10 @@ class CrossOrganizationScopeIntegrationTests(unittest.TestCase):
         }
 
     def has_scoped_permission(self, user_id, permission, resource_unit):
-        return self.db.execute("""
-          WITH RECURSIVE ancestors(id,parent_id) AS (
-            SELECT id,parent_id FROM org_units WHERE id=?
-            UNION ALL
-            SELECT parent.id,parent.parent_id FROM org_units parent
-            JOIN ancestors child ON child.parent_id=parent.id
-          )
-          SELECT 1 FROM user_permission_scopes scope
-          JOIN user_permissions grant_row
-            ON grant_row.user_id=scope.user_id
-           AND grant_row.permission_key=scope.permission_key
-          WHERE scope.user_id=? AND scope.permission_key=?
-            AND scope.org_unit_id IN (SELECT id FROM ancestors)
-          LIMIT 1
-        """, (resource_unit, user_id, permission)).fetchone() is not None
+        return self.db.execute(
+            self.scoped_permission_sql,
+            (resource_unit, user_id, permission),
+        ).fetchone() is not None
 
     def test_each_user_sees_only_their_organization_subtree(self):
         self.assertEqual(self.allowed_employee_ids("user-a", "employees.read"), {"emp-a"})
