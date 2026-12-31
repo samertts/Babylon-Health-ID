@@ -24,6 +24,7 @@ jobs:
           node --check public/image-worker.js
           node --input-type=module --check < public/push.js
           node --check public/sw.js
+          node tests/test_ocr_contract.cjs
           node tests/test_data_quality_runtime.cjs
       - name: Check delegated permission route and UI hooks
         run: |
@@ -33,6 +34,16 @@ jobs:
           grep -q '/api/hr/imports/preview' src/index.js
           grep -q 'employee_unit_change_requires_move_endpoint' src/index.js
           grep -q 'employeeHistoryRows' public/index.html
+          grep -q 'camera-frame' public/index.html
+          grep -q 'getOcrWorker' public/app.js
+          grep -q 'nameLine' public/app.js
+          grep -q 'startLiveOcr' public/app.js
+          grep -q 'ocrLiveStatus' public/index.html
+          grep -q 'liveOcrBusy' public/app.js
+          grep -q 'cropIdCardRegion' public/app.js
+          grep -q 'extractOcrNumberCandidates' public/app.js
+          grep -q 'liveOcrCandidateHits>=2' public/app.js
+          grep -q 'idCamera.*hidden=false' public/app.js
       - name: Validate D1 migration SQL
         run: |
           python - <<'PY'
