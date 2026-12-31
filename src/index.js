@@ -1083,8 +1083,41 @@ async function route(req,env) {
 
   if(path==="/api/hr/employees"&&method==="GET") {
     if(!await hasPermission(env,user,"employees.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='employees.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY e.full_name LIMIT 1000").bind(user.id,user.role).all();
-    return json({employees:rows.results});
+    const params=new URL(req.url).searchParams;
+    const limitRaw=Number(params.get("limit")||"50");
+    const limit=Number.isInteger(limitRaw)?Math.min(100,Math.max(1,limitRaw)):50;
+    const search=String(params.get("q")||"").trim().slice(0,100);
+    const status=params.get("status")||"all";
+    const unitId=String(params.get("unit_id")||"").trim();
+    if(!["all","active","inactive"].includes(status)) return json({error:"invalid_employee_status_filter"},400);
+    if(unitId&&!/^[0-9a-f-]{8,64}$/i.test(unitId)) return json({error:"invalid_employee_unit_filter"},400);
+    let cursor=null;
+    const cursorRaw=params.get("cursor");
+    if(cursorRaw){
+      if(cursorRaw.length>2048) return json({error:"invalid_employee_cursor"},400);
+      try{cursor=JSON.parse(decodeURIComponent(cursorRaw));}catch{return json({error:"invalid_employee_cursor"},400);}
+      if(!cursor||typeof cursor.name!=="string"||typeof cursor.id!=="string"||cursor.name.length>200||cursor.id.length>64) return json({error:"invalid_employee_cursor"},400);
+    }
+    const scopeCte="WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='employees.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) ";
+    const baseWhere=" WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units))";
+    const filterParts=[],filterValues=[];
+    if(status==="active") filterParts.push(" AND e.active=1");
+    if(status==="inactive") filterParts.push(" AND e.active=0");
+    if(unitId){filterParts.push(" AND e.org_unit_id=?");filterValues.push(unitId);}
+    if(search){filterParts.push(" AND (instr(lower(e.employee_number),lower(?))>0 OR instr(lower(e.full_name),lower(?))>0 OR instr(lower(coalesce(e.job_title,'')),lower(?))>0 OR instr(lower(coalesce(o.name,'')),lower(?))>0)");filterValues.push(search,search,search,search);}
+    const filterSql=filterParts.join("");
+    const countSql=scopeCte+"SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN e.active=1 THEN 1 ELSE 0 END),0) AS active,COALESCE(SUM(CASE WHEN e.active=0 THEN 1 ELSE 0 END),0) AS inactive FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+baseWhere+filterSql;
+    const counts=await env.DB.prepare(countSql).bind(user.id,user.role,...filterValues).first();
+    const cursorSql=cursor?" AND (e.full_name>? OR (e.full_name=? AND e.id>?))":"";
+    const listSql=scopeCte+"SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.created_at,e.source_type,e.source_import_id,e.source_row_number,o.name AS org_unit FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id"+baseWhere+filterSql+cursorSql+" ORDER BY e.full_name COLLATE NOCASE,e.id LIMIT ?";
+    const values=[user.id,user.role,...filterValues];
+    if(cursor) values.push(cursor.name,cursor.name,cursor.id);
+    values.push(limit+1);
+    const rows=await env.DB.prepare(listSql).bind(...values).all();
+    const hasMore=rows.results.length>limit,employees=rows.results.slice(0,limit);
+    const last=employees[employees.length-1];
+    const nextCursor=hasMore&&last?encodeURIComponent(JSON.stringify({name:last.full_name,id:last.id})):null;
+    return json({employees,total:Number(counts?.total||0),active:Number(counts?.active||0),inactive:Number(counts?.inactive||0),limit,next_cursor:nextCursor});
   }
 
   if(path==="/api/admin/users"&&method==="POST") {
