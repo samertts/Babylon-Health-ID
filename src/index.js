@@ -661,6 +661,7 @@ async function route(req,env) {
     if(permissions.includes("users.manage")) return json({error:"users_manage_reserved_for_system_admin"},403);
     const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
+    if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
     try {
       const statements=[
         env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
@@ -684,7 +685,7 @@ async function route(req,env) {
     const scopes=[],seen=new Set();
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
-      if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
         env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
