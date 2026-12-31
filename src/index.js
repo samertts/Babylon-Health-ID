@@ -1044,10 +1044,10 @@ async function route(req,env) {
     const scopes=[],seen=new Set();
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
-      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      if(key==="users.manage"||!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
-        env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
+        hasPermission(env,target,key),
         env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
       ]);
       if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
