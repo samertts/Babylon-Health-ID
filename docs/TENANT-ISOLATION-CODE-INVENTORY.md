@@ -109,3 +109,99 @@
 لا تنفذ migration tenant على قاعدة Staging القديمة ذات migration ledger غير المتطابق قبل reconciliation. لا تلمس Production D1 أو KV. اختبارات التنفيذ الأولية تكون على قاعدة Preview نظيفة وببيانات اصطناعية فقط.
 
 **الخلاصة:** يمكن البناء على صلاحيات HR الحالية، لكن لا يجوز اعتبارها عزل مؤسسات. الخطوة التالية بعد هذا الجرد هي إكمال route/SQL/storage inventory ثم بناء migration وخطة backfill متوافقة، مع اختبارات رفض cross-tenant قبل تفعيل أي مؤسسة إضافية.
+
+
+## 9. جرد مسارات الخادم ومواردها
+
+تم استخراج المسارات التالية من `src/index.js` على `main` (1740 سطراً وقت الجرد). هذا الجرد يحدد سطح الهجوم والموارد؛ ولا يعني أن كل المسارات خضعت بعد لاختبار cross-tenant فعلي.
+
+| المسار | الوظيفة | الجداول/الموارد الأساسية |
+|---|---|---|
+| `GET /api/health` | صحة الخدمة | readiness metadata |
+| `GET /api/public/push-config` | إعدادات push العامة | إعدادات runtime |
+| `GET /api/setup/status` | حالة التهيئة | users |
+| `POST /api/setup/bootstrap` | إنشاء المسؤول الأول | users, audit_logs |
+| `POST /api/auth/login` | تسجيل الدخول | users, sessions, audit_logs, login_attempts |
+| `POST /api/auth/logout` | إنهاء الجلسة | sessions |
+| `GET /api/auth/me` | هوية الحساب | sessions, users |
+| `GET /api/auth/permissions` | الصلاحيات | user_permissions |
+| `GET /api/public/badge-status` | تحقق عام من الباج | badge_requests |
+| `POST /api/employee/verify` | تحقق الموظف بالهوية | employees, verification_tokens, login_attempts |
+| `POST /api/employee/push/register` | تسجيل جهاز للإشعارات | verification_tokens, employees, badge_push_subscriptions |
+| `POST /api/employee/push/unregister` | إلغاء جهاز | badge_push_subscriptions |
+| `POST /api/employee/request` | طلب إصدار باج وصورة | badge_designs, settings, verification_tokens, badge_requests, employees, KV |
+| `POST /api/hr/employees` | إضافة موظف | employees, employee_unit_history, audit_logs |
+| `GET /api/admin/permissions/catalog` | كتالوج الصلاحيات | ثابت في التطبيق |
+| `GET /api/admin/users` | حسابات المستخدمين | users, user_permissions |
+| `/api/admin/users/:id/permissions` | استبدال منح الصلاحيات | users, user_permissions, audit_logs |
+| `/api/admin/users/:id/scopes` | إدارة نطاق HR | users, user_permissions, org_units, user_permission_scopes, audit_logs |
+| `/api/admin/users/:id` | تعديل حساب | users, audit_logs |
+| `POST /api/hr/imports/preview` | معاينة استيراد | import_batches, import_batch_rows, org_units, employees, audit_logs |
+| `/api/hr/imports/:id/finalize` | إنهاء تجهيز دفعة | import_batches, import_batch_rows, audit_logs |
+| `GET /api/hr/imports` | قائمة الدفعات | import_batches |
+| `GET /api/hr/imports/:id` | تفاصيل دفعة | import_batches, import_batch_rows |
+| `POST /api/hr/imports/:id/cancel` | إلغاء دفعة | import_batches, import_batch_rows, audit_logs |
+| `POST /api/hr/imports/:id/approve` | اعتماد تطبيق الدفعة | import_batches, employees, import_batch_rows, employee_unit_history, org_units, audit_logs |
+| `GET /api/hr/employees/unassigned` | موظفون بلا وحدة | employees, org_units |
+| `POST /api/hr/employees/:id/move` | نقل تنظيمي | employees, org_units, employee_unit_history, audit_logs |
+| `GET /api/hr/employees/:id/history` | تاريخ الوحدة | employees, user_permission_scopes, org_units, employee_unit_history, users |
+| `POST /api/hr/employees/bulk` | إدخال جماعي | مسار legacy/compatibility؛ يجب تأكيد سلوكه في مراجعة التنفيذ |
+| `GET /api/hr/employees` | قائمة الموظفين | user_permission_scopes, org_units, employees |
+| `POST /api/admin/users` | إنشاء مسؤول HR | users, audit_logs, user_permissions |
+| `PATCH /api/hr/employees/:id` | تعديل موظف | employees, audit_logs |
+| `POST /api/hr/employees/:id/status` | تفعيل/تعطيل موظف | employees, badge_push_subscriptions, audit_logs |
+| `POST /api/admin/users/:id/disable` | تعطيل HR | users, sessions, audit_logs |
+| `POST /api/admin/users/:id/enable` | إعادة تفعيل HR | users, audit_logs |
+| `GET /api/admin/requests` | قائمة طلبات الباج | badge_requests, employees, org_units |
+| `POST /api/admin/requests/:id/condition` | حالة الباج | badge_requests, audit_logs |
+| `POST /api/admin/requests/:id/replace` | طلب استبدال | badge_requests, employees, audit_logs |
+| `POST /api/admin/requests/:id/review` | اعتماد/رفض | badge_requests, employees, audit_logs |
+| `GET /api/admin/requests/:id/photo` | صورة الطلب | badge_requests, KV |
+| `POST /api/admin/requests/:id/printed` | تأكيد الطباعة | badge_requests, audit_logs |
+| `GET /api/admin/requests/:id/card` | بيانات بطاقة الطباعة | badge_requests, employees, org_units, badge_designs, settings, KV |
+| `GET /api/admin/designs/:id/:side` | ملف تصميم | badge_designs, KV |
+| `GET /api/admin/stats` | إحصاءات | employees, badge_requests, org_units, users |
+| `GET /api/admin/audit` | سجل التدقيق | audit_logs, users |
+| `GET /api/admin/settings` | إعدادات المؤسسة | settings |
+| `GET /api/org-units` | شجرة المؤسسة | user_permission_scopes, org_units |
+| `POST /api/admin/org-units` | إضافة وحدة | org_units, audit_logs |
+| `POST /api/admin/org-units/bulk` | إضافة وحدات جماعياً | org_units, audit_logs |
+| `PATCH /api/admin/org-units/:id` | تعديل وحدة | org_units, audit_logs |
+| `POST /api/admin/org-units/:id/deactivate` | تعطيل وحدة | org_units, employees, audit_logs |
+| `GET /api/public/logo` | شعار عام | settings, KV |
+| `POST /api/admin/logo` | رفع شعار | settings, audit_logs, KV |
+| `POST /api/admin/designs` | رفع تصميم | badge_designs, audit_logs, KV |
+| `GET /api/admin/designs` | قائمة التصاميم | badge_designs |
+| `POST /api/admin/designs/:id/approve` | اعتماد تصميم | badge_designs, audit_logs |
+
+**ملاحظة عدّ:** بعض المسارات أعلاه عُرضت بصيغة route family لتشمل أكثر من method، لذلك عدد صفوف الجدول ليس عدداً مستقلاً لطلبات HTTP. المسارات المستخرجة تشمل endpoints الثابتة والأنماط الديناميكية.
+
+## 10. حدود التخزين الخاص (KV)
+
+مفاتيح التخزين المستنتجة من الشيفرة الحالية:
+
+- صور الموظفين: `portraits/{employee_id}/{uuid}`.
+- ملفات التصاميم: `designs/{uuid}/front` و`designs/{uuid}/back` (تحقق من الصياغة الفعلية عند تغيير التخزين).
+- الشعار: مفتاح محفوظ في `settings.official_logo_key`.
+
+**المخاطر:** مفاتيح KV ليست tenant-scoped حالياً. حماية مسار الصورة تعتمد على التحقق من قاعدة البيانات قبل استرجاع المفتاح؛ لذلك يجب أن يتحقق المسار من tenant ownership للطلب والموظف والتصميم، لا من معرف UUID وحده. الشعار العام قد يكون public cache، ويجب تحديد ما إذا كان شعاراً عاماً للمنصة أو شعار tenant منفصل قبل التوسع.
+
+## 11. جداول البيانات التشغيلية المكتشفة
+
+الجداول الفعلية ذات الصلة التي ظهرت في SQL:
+
+`users`, `sessions`, `login_attempts`, `user_permissions`, `user_permission_scopes`, `org_units`, `employees`, `employee_unit_history`, `badge_designs`, `badge_requests`, `settings`, `audit_logs`, `verification_tokens`, `badge_push_subscriptions`, `badge_push_logs`, `import_batches`, `import_batch_rows`.
+
+لا يلزم أن تحمل كل هذه الجداول tenant_id بالطريقة نفسها: جداول المعدلات العامة قد تبقى platform-wide، بينما جداول ملكية المؤسسة يجب أن تحمل tenant context أو ترتبط بمالك مؤسسي لا يمكن تجاوزه. يحدد ذلك في تصميم migration النهائي.
+
+## 12. فجوات يجب حسمها قبل كتابة migration
+
+1. هل الحساب الواحد يمكن أن ينتمي إلى أكثر من مؤسسة؟ الافتراضي الآمن: لا، إلا بعضوية صريحة مستقلة لكل مؤسسة.
+2. هل رقم الموظف فريد داخل المؤسسة أم داخل الجهة المصدرة الأعلى؟ يلزم اعتماد سياسة موحدة.
+3. هل التحقق من الهوية الوطنية مركزي أم داخل tenant؟ يجب ألا يكشف نتيجة تطابق عابرة للمؤسسات؛ يلزم فصل معرف الشخص عن سجلات الخدمة.
+4. هل الشعار والتصميم خاصان بكل مؤسسة أم يوجد تصميم أعلى معتمد؟ يجب تعريف inheritance وoverride.
+5. هل مسؤول النظام الحالي يتحول إلى Platform Admin أم Tenant Admin؟ يجب فصل الدورين وعدم نقل صلاحية superuser الحالية تلقائياً.
+6. ما هي المؤسسة المالكة الحالية لسجلات Pilot؟ يجب تحديد tenant ID ثابت وموافق عليه قبل backfill.
+7. ما هي سياسة النقل/الإعارة والتكليف المشترك؟ لا يمكن حسمها برمجياً دون قواعد عمل معتمدة.
+
+**شرط الخروج من مرحلة الجرد:** توثيق إجابات هذه القرارات، ثم إعداد migration additive مع dry-run report يثبت عدد السجلات التي ستُسند إلى tenant التجريبي دون تعديل أي قاعدة بيانات فعلية.
