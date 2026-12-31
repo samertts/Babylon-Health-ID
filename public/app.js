@@ -175,7 +175,8 @@ function applyDelegatedDashboardAccess(grants){
   ["orgSection",grants.has("org.write")],
   ["brandingSection",grants.has("branding.write")],
   ["designsSection",grants.has("designs.read")||grants.has("designs.write")],
-  ["requestsSection",grants.has("requests.read")],["identityChangeRequestsSection",false]
+  ["requestsSection",grants.has("requests.read")],["identityChangeRequestsSection",false],
+  ["registrationCoverageSection",false],["registryQualitySection",false],["rolesManagementSection",false]
  ];
  for(const [id,allowed] of pages){
   const heading=$("#"+id);
@@ -1654,7 +1655,10 @@ function renderPermissionEditor(){
  managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
  $("#disableManagedAccount").disabled=!account.active;
- target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read","requests.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+ const dynamicRole=!!account.assigned_role_code;
+ const allowedKeys=dynamicRole?account.permissions:["employees.read","employees.write","org.read","requests.read"];
+ target.innerHTML=permissionCatalog.filter(p=>allowedKeys.includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+(dynamicRole?" disabled":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+(dynamicRole?" (ضمن الدور)":"")+"</label>").join("")+(dynamicRole?"<p class='muted'>صلاحيات هذا الحساب تأتي من الدور المسند، ولا تُعدّل كمنح فردية.</p>":"");
+ $("#saveAccountPermissions").disabled=false;
  $("#scopeEditor").hidden=account.role==="system_admin"||(!account.assigned_role_code&&account.role!=="hr_manager");
  if(!$("#scopeEditor").hidden)loadScopeEditor(account.id);
 }
@@ -1699,10 +1703,12 @@ $("#saveAccountPermissions").addEventListener("click",async()=>{
  try{
   const display_name=$("#managedDisplayName").value.trim();
   await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
-  await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
-  const scopes=managedScopes.filter(s=>permissions.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
+  const account=managedUsers.find(x=>x.id===id);
+  if(!account?.assigned_role_code)await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
+  const allowedScopes=account?.assigned_role_code?account.permissions:permissions;
+  const scopes=managedScopes.filter(s=>allowedScopes.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
   await api("/api/admin/users/"+encodeURIComponent(id)+"/scopes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({scopes})});
-  feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
+  feedback.textContent=account?.assigned_role_code?"تم حفظ الاسم ونطاقات الدور. صلاحيات الدور ثابتة.":"تم حفظ الصلاحيات والاسم الظاهر.";
   feedback.className="ok";
   await loadPermissionManagement();
  }catch(error){feedback.textContent="تعذر الحفظ: "+error.message;feedback.className="error";}
