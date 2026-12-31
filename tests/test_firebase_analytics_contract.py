@@ -13,8 +13,8 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
 
     def test_firebase_consent_uses_the_documented_single_argument_api(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
-        self.assertIn('setConsent({', analytics)
-        self.assertNotIn('setConsent(analyticsInstance,', analytics)
+        self.assertIn("setConsentFn(grantedConsent)", analytics)
+        self.assertNotIn("setConsentFn(analyticsInstance,", analytics)
         self.assertIn('analytics_storage: "granted"', analytics)
         self.assertIn('ad_storage: "denied"', analytics)
         self.assertIn('ad_user_data: "denied"', analytics)
