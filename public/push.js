@@ -99,15 +99,8 @@ import {
     return true;
   }
 
-  async function install() {
-    if (!window.__badgeInstallPrompt) throw new Error("من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية أو تثبيت التطبيق.");
-    const promptEvent = window.__badgeInstallPrompt;
-    window.__badgeInstallPrompt = null;
-    await promptEvent.prompt();
-    return promptEvent.userChoice;
-  }
-
-  window.BadgePush = { enable, disable, install, getRegistration };
+  // PWA installation is owned by app.js so it is available before this optional push module loads.
+  window.BadgePush = { enable, disable, getRegistration };
   getRegistration().catch(() => {});
   // Reattach the foreground message listener after reload without prompting for permission.
   if ("Notification" in window && Notification.permission === "granted") {
@@ -115,14 +108,4 @@ import {
       .then(([config, supported]) => supported && config.enabled ? getMessagingInstance(config) : null)
       .catch(() => {});
   }
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    window.__badgeInstallPrompt = event;
-    const button = document.querySelector("#installApp");
-    if (button) button.hidden = false;
-  });
-  window.addEventListener("appinstalled", () => {
-    const button = document.querySelector("#installApp");
-    if (button) button.hidden = true;
-  });
 })();
