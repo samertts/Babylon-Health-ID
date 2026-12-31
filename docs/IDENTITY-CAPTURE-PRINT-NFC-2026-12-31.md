@@ -27,7 +27,7 @@ Changing dimensions scales the approved design artwork. It does not automaticall
 
 The current web UI adds a capability check and an NDEF reader using Web NFC when the browser supports it (typically supported Android Chrome devices over HTTPS). It reads public NDEF text records only and appends them to the review area; it does not auto-verify identity.
 
-The Iraqi National ID is described in secondary public reporting as containing an RFID chip, but this does not establish the card's exact application protocol, access-control scheme, or authorized data groups. Web NFC NDEF does not expose generic ISO-DEP/APDU commands for secure smart-card applications. The present implementation is therefore not a national-card chip reader.
+The Iraqi National ID chip is explicitly covered by Iraqi Instruction No. 1 of 2017, Article 1(2): the electronic chip stores information that cannot be accessed or read except through a card reader ([official Iraqi legislation database](https://iraqld.msla.iq/legislations/showlegislation?lawbookid=37152)). Secondary country-information sources describe the chip as RFID and mention a printed access number, but they do not establish the exact application protocol, APDU sequence, cryptographic access-control scheme, or authorized data groups. Web NFC NDEF does not expose generic secure smart-card APDU access. The present implementation is therefore not a national-card chip reader.
 
 A genuine national-card NFC integration requires:
 1. Official card technical documentation from the issuing Iraqi authority.
