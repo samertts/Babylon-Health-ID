@@ -176,7 +176,7 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_hr_account_creation_is_atomic_with_audit(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("hr_account_transaction_failed", source)
+        self.assertIn("delegated_account_transaction_failed", source)
         self.assertIn("account_creation_temporarily_unavailable", source)
         self.assertIn("hr_account_created", source)
 
