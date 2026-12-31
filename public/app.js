@@ -725,15 +725,39 @@ function refreshOrgParentOptions(){
  $("#parentUnit").innerHTML="<option value=\"\">بدون</option>"+choices.map(x=>"<option value=\""+esc(x.id)+"\">"+esc(label(x))+"</option>").join("");
  if(kind==="sector")$("#parentUnit").value="";
 }
+function renderOrgTree(targetId,units){
+ const root=$(targetId);if(!root)return;
+ const byParent=new Map();
+ for(const unit of units){const key=unit.parent_id||"__root";if(!byParent.has(key))byParent.set(key,[]);byParent.get(key).push(unit);}
+ const render=(parent,depth,seen)=> (byParent.get(parent)||[]).sort((x,y)=>x.name.localeCompare(y.name,"ar")).map(unit=>{
+  if(seen.has(unit.id))return "";
+  const next=new Set(seen);next.add(unit.id);
+  const children=render(unit.id,depth+1,next);
+  return "<li><span class='org-tree-node'><b>"+esc(orgKindLabel(unit.kind))+"</b> — "+esc(unit.name)+"</span>"+(children?"<ul>"+children+"</ul>":"")+"</li>";
+ }).join("");
+ const markup=render("__root",0,new Set());
+ root.innerHTML=markup?"<ul>"+markup+"</ul>":"<p class='muted'>لا توجد وحدات ضمن النطاق المتاح.</p>";
+}
+function renderOrgDraftPreview(){
+ const current=window.orgUnitCache||[],draft=current.map(x=>({...x}));
+ const id=$("#orgEditId")?.value||"",name=$("#orgName")?.value.trim()||"",kind=$("#orgKind")?.value||"sector",parent=$("#parentUnit")?.value||null;
+ if(name.length>=2){
+  if(id){const item=draft.find(x=>x.id===id);if(item){item.name=name;item.parent_id=kind==="sector"?null:parent;}}
+  else draft.push({id:"__draft__",name,kind,parent_id:kind==="sector"?null:parent});
+ }
+ renderOrgTree("#orgTreeCurrent",current);
+ renderOrgTree("#orgTreeDraft",draft);
+}
 function renderOrgRows(){
  const units=window.orgUnitCache||[],byId=Object.fromEntries(units.map(x=>[x.id,x]));
  const q=($("#orgSearch")?.value||"").trim().toLocaleLowerCase();
  const rows=units.filter(x=>[x.name,x.kind,byId[x.parent_id]?.name].some(v=>String(v||"").toLocaleLowerCase().includes(q)));
+ renderOrgDraftPreview();
  $("#orgRows").innerHTML=rows.length?rows.map(x=>"<tr><td>"+esc(x.name)+"</td><td>"+esc(orgKindLabel(x.kind))+"</td><td>"+esc(byId[x.parent_id]?.name||"—")+"</td><td>فعال</td><td><button data-org-edit='"+esc(x.id)+"'>تعديل</button> <button class='secondary' data-org-disable='"+esc(x.id)+"'>إيقاف</button></td></tr>").join(""):"<tr><td colspan='5'>لا توجد وحدات مطابقة.</td></tr>";
  $("#orgRows").querySelectorAll("[data-org-edit]").forEach(b=>b.onclick=()=>{
   const x=units.find(y=>y.id===b.dataset.orgEdit);if(!x)return;
   $("#orgEditId").value=x.id;$("#orgName").value=x.name;$("#orgKind").value=x.kind;$("#orgKind").disabled=true;
-  refreshOrgParentOptions();$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;
+  refreshOrgParentOptions();$("#parentUnit").value=x.parent_id||"";$("#addOrgUnit").textContent="حفظ تعديل الوحدة";$("#cancelOrgEdit").hidden=false;renderOrgDraftPreview();
  });
  $("#orgRows").querySelectorAll("[data-org-disable]").forEach(b=>b.onclick=async()=>{
   if(!await adminDialog({title:"إيقاف الوحدة",message:"يجب معالجة الوحدات التابعة والموظفين أولاً."}))return;
@@ -751,8 +775,11 @@ async function loadUnits(){try{
  ["#empUnit","#moveEmployeeUnit"].forEach(sel=>{const node=$(sel);if(node)node.innerHTML=opts;});
  refreshOrgParentOptions();renderOrgRows();
  }catch(e){msg("تعذر تحميل الهيكل التنظيمي: "+e.message)}}
-$("#orgKind")?.addEventListener("change",refreshOrgParentOptions);
+$("#orgKind")?.addEventListener("change",()=>{refreshOrgParentOptions();renderOrgDraftPreview();});
+$("#orgName")?.addEventListener("input",renderOrgDraftPreview);
+$("#parentUnit")?.addEventListener("change",renderOrgDraftPreview);
 $("#orgSearch")?.addEventListener("input",renderOrgRows);
+$("#cancelOrgEdit")?.addEventListener("click",()=>{$("#orgEditId").value="";$("#orgName").value="";$("#orgKind").disabled=false;$("#addOrgUnit").textContent="إضافة إلى الهيكل";$("#cancelOrgEdit").hidden=true;refreshOrgParentOptions();renderOrgDraftPreview();});
 
 let employeeCursorStack=[null],employeePageIndex=0,employeeNextCursor=null,employeeTotal=0,employeeCounts={active:0,inactive:0},employeePageLoading=false;
 function filteredEmployeeRows(){return window.employeeCache||[];}
