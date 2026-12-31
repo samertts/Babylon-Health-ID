@@ -83,6 +83,18 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("مساحة علوية خالية 10 ملم", html)
 
 
+
+    def test_badge_request_routes_enforce_organizational_scope(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn("WITH RECURSIVE scoped_units(id)", source)
+        self.assertIn("WHERE e.org_unit_id IN (SELECT id FROM scoped_units)", source)
+        self.assertIn('hasScopedPermission(env,user,"badges.condition",current.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.review",original.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.review",target.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.read",row.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.print",existing.org_unit_id)', source)
+        self.assertIn('hasScopedPermission(env,user,"requests.print",row.org_unit_id)', source)
+
     def test_badge_download_is_self_contained_and_preserves_private_assets(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn("id='downloadBadge'", source)
@@ -114,3 +126,85 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrganizationalScopeSqlIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        import sqlite3
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript("""
+            CREATE TABLE org_units(id TEXT PRIMARY KEY, parent_id TEXT);
+            CREATE TABLE user_permission_scopes(
+                user_id TEXT NOT NULL,
+                permission_key TEXT NOT NULL,
+                org_unit_id TEXT NOT NULL
+            );
+            CREATE TABLE user_permissions(
+                user_id TEXT NOT NULL,
+                permission_key TEXT NOT NULL
+            );
+            CREATE TABLE employees(id TEXT PRIMARY KEY, org_unit_id TEXT);
+            CREATE TABLE badge_requests(id TEXT PRIMARY KEY, employee_id TEXT);
+            INSERT INTO org_units VALUES
+              ('sector-a', NULL), ('center-a', 'sector-a'),
+              ('unit-a', 'center-a'), ('sector-b', NULL),
+              ('center-b', 'sector-b');
+            INSERT INTO employees VALUES
+              ('emp-a', 'unit-a'), ('emp-b', 'center-b');
+            INSERT INTO badge_requests VALUES ('req-a', 'emp-a'), ('req-b', 'emp-b');
+            INSERT INTO user_permissions VALUES ('reviewer-a', 'requests.read');
+            INSERT INTO user_permission_scopes VALUES ('reviewer-a', 'requests.read', 'center-a');
+        """)
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_request_listing_excludes_other_organization_and_includes_descendants(self):
+        rows = self.db.execute("""
+            WITH RECURSIVE scoped_units(id) AS (
+              SELECT org_unit_id FROM user_permission_scopes
+              WHERE user_id=? AND permission_key='requests.read'
+              UNION
+              SELECT child.id FROM org_units child
+              JOIN scoped_units parent ON child.parent_id=parent.id
+            )
+            SELECT r.id FROM badge_requests r
+            JOIN employees e ON e.id=r.employee_id
+            WHERE e.org_unit_id IN (SELECT id FROM scoped_units)
+            ORDER BY r.id
+        """, ("reviewer-a",)).fetchall()
+        self.assertEqual([row[0] for row in rows], ["req-a"])
+
+    def test_parent_scope_covers_descendants_but_not_sibling_sector(self):
+        self.db.execute(
+            "UPDATE user_permission_scopes SET org_unit_id='sector-a' WHERE user_id='reviewer-a'"
+        )
+        rows = self.db.execute("""
+            WITH RECURSIVE scoped_units(id) AS (
+              SELECT org_unit_id FROM user_permission_scopes
+              WHERE user_id=? AND permission_key='requests.read'
+              UNION
+              SELECT child.id FROM org_units child
+              JOIN scoped_units parent ON child.parent_id=parent.id
+            )
+            SELECT r.id FROM badge_requests r
+            JOIN employees e ON e.id=r.employee_id
+            WHERE e.org_unit_id IN (SELECT id FROM scoped_units)
+            ORDER BY r.id
+        """, ("reviewer-a",)).fetchall()
+        self.assertEqual([row[0] for row in rows], ["req-a"])
+
+    def test_user_without_scope_sees_no_requests(self):
+        rows = self.db.execute("""
+            WITH RECURSIVE scoped_units(id) AS (
+              SELECT org_unit_id FROM user_permission_scopes
+              WHERE user_id=? AND permission_key='requests.read'
+              UNION
+              SELECT child.id FROM org_units child
+              JOIN scoped_units parent ON child.parent_id=parent.id
+            )
+            SELECT r.id FROM badge_requests r
+            JOIN employees e ON e.id=r.employee_id
+            WHERE e.org_unit_id IN (SELECT id FROM scoped_units)
+        """, ("reviewer-without-scope",)).fetchall()
+        self.assertEqual(rows, [])
