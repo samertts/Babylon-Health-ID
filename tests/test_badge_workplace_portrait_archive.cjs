@@ -29,6 +29,12 @@ assert.match(source, /\/archive\$\/i/);
 assert.match(source, /\/activate\$\/i/);
 assert.match(source, /employee_deactivation_reason_required/);
 assert.match(source, /files_retained_for_historical_badges/);
+assert.match(source, /employee_has_badge_history_archive_instead/);
+assert.match(source, /employee_has_unit_history_archive_instead/);
+assert.match(source, /system_admin_required_for_permanent_employee_delete/);
+assert.match(source, /design_has_historical_badge_references_archive_only/);
+assert.match(source, /design_must_be_archived_before_delete/);
+assert.match(source, /used_count/);
 
 assert.match(html, /id="verificationPurpose"/);
 assert.match(html, /id="verificationPhone"/);
@@ -37,6 +43,8 @@ assert.match(app, /workplace_org_unit_id/);
 assert.match(app, /portrait-update/);
 assert.match(app, /أرشفة التصميم/);
 assert.match(app, /سبب الإيقاف/);
+assert.match(app, /حذف نهائي/);
+assert.match(app, /data-delete-design/);
 
 assert.match(source, /@page\{size:53\.98mm 85\.60mm;margin:0\}/,
   "physical card geometry must remain exact CR80");
