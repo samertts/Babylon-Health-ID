@@ -447,7 +447,7 @@ const REQUIRED_DATABASE_COLUMNS={
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -648,8 +648,8 @@ async function route(req,env) {
       const recoveryHash=await digest(recoveryCode);
       const recovery=await env.DB.prepare("SELECT id FROM user_mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(challenge.user_id,recoveryHash).first();
       if(recovery) {
-        await env.DB.prepare("UPDATE user_mfa_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL").bind(recovery.id).run();
-        codeValid=true;mfaMethod="recovery_code";
+        const consumed=await env.DB.prepare("UPDATE user_mfa_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL").bind(recovery.id).run();
+        codeValid=Number(consumed?.meta?.changes||0)===1;if(codeValid)mfaMethod="recovery_code";
       }
     }
     if(!codeValid) {
@@ -658,9 +658,10 @@ async function route(req,env) {
       if(attempts>=5) await env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash).run();
       return json({error:"invalid_mfa_code"},401);
     }
+    const consumedChallenge=await env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=? AND expires_at>=? AND attempts<5").bind(challengeHash,Math.floor(Date.now()/1000)).run();
+    if(Number(consumedChallenge?.meta?.changes||0)!==1) return json({error:"mfa_challenge_expired"},401);
     const token=randomToken(),expires=Math.floor(Date.now()/1000)+SESSION_TTL;
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash),
       env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),challenge.user_id,expires),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),challenge.user_id,"login_mfa_verified","user",challenge.user_id,JSON.stringify({method:mfaMethod}))
     ]);
