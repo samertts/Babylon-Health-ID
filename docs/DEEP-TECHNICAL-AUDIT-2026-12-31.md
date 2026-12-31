@@ -106,7 +106,7 @@ Stable v1.0 should remain blocked until:
 - Cloudflare D1 Free currently lists a 500 MB maximum per database, 5 GB account storage, 5 million rows read/day, and 100,000 rows written/day. Each database serializes query execution, so throughput is constrained by query duration and queueing. See https://developers.cloudflare.com/d1/platform/limits/ and https://developers.cloudflare.com/d1/platform/pricing/.
 
 
-## 8. Preview and CI deployment findings — verified after the initial audit
+## 9. Preview and CI deployment findings — verified after the initial audit
 
 - The current `main` commit `cc4fc9429343eb5519344fc9238b9220e3214fe7` passed Worker validation and Security analysis; the static Pages deployment also passed.
 - The same commit's isolated Preview deployment workflow failed because the GitHub Actions environment supplied an empty `CLOUDFLARE_API_TOKEN`. The workflow log explicitly reports that Wrangler cannot authenticate in non-interactive mode. This is an infrastructure credential/configuration blocker, not a source-code test failure.
@@ -125,12 +125,13 @@ Stable v1.0 should remain blocked until:
 
 ### CI status interpretation
 
-- PR #90 has successful Worker validation and Security analysis on earlier commits; the current head must be checked again after its latest notification-navigation hardening commit.
-- PR #89 has successful Worker validation and Security analysis on commit `2a3d752e8e1eb2d0df5a9b5227e1eabee5de56ac`; the subsequent commit must be validated separately.
+- PR #89 current head c4a7700afcf739aa50fbe1dda29ff5b738b4f571: Worker validation and Security analysis passed.
+- PR #90 latest observed head 1c3bffdf33faed1ccc4a7b332a62b2575739c7cf: Worker validation passed; Security analysis was still running at the last check.
+- RC PR #92 head 055068bd4ee293dc2e5f51946f33841e20927c47: Worker validation passed, including JavaScript syntax, OCR runtime contract, D1 migration replay, 151 Python tests, and Wrangler Production/Preview dry-runs. Gitleaks passed; CodeQL was still running at the last check.
 - Never infer a current green state from an earlier successful commit.
 
 
-## 9. Additional verified release-candidate evidence
+## 10. Additional verified release-candidate evidence
 
 - Production D1's migration ledger contains 16 recorded entries. Two entries (0002_operational_indexes.sql and 0004_badge_number_and_print_requirements.sql) do not exist in the current repository migration directory. Production must not be reset or replayed from the repository's migration files.
 - The intended Preview D1 candidate has 13 recorded migrations (0001–0013), 19 tables, and no employee, badge request, active push subscription, or import-batch rows.
