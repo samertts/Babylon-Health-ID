@@ -50,8 +50,7 @@ assert.match(html, /id="employeeStatusFilter"/,
   "employee status filter must be present in the interface");
 assert.match(html, /id="employeeUnitFilter"/,
   "employee organizational filter must be present in the interface");
-assert.match(html, /id="exportEmployeeCsv"/,
-assert.match(app, /employeeNextPage/,
+assert.match(html, /id="exportEmployeeCsv"/,\n  "CSV export control must be present in the interface");\nassert.match(app, /employeeNextPage/,
   "employee directory must expose forward pagination");
 assert.match(app, /employeePrevPage/,
   "employee directory must expose backward pagination");
@@ -59,7 +58,6 @@ assert.match(app, /employeePageSize/,
   "employee directory must allow bounded page sizes");
 assert.match(html, /السجل يستخدم صفحات من الخادم/,
   "employee directory must explain server-side pagination and page-scoped export");
-  "employee directory must disclose the current server result cap");
 assert.match(html, /id="printEmployeeDirectory"/,
   "print control must be present in the interface");
 assert.match(html, /\.employee-metrics\{grid-template-columns:repeat\(2/,
