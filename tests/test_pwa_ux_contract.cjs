@@ -28,18 +28,24 @@ assert.match(html, /@media\(max-width:640px\)\{\.dashboard-nav-tools\{grid-templ
 
 assert.match(app, /navIcons=\{/,
   "admin and HR sections must receive consistent semantic navigation icons");
-assert.match(app, /function filteredEmployeeRows\(/,
-  "employee directory filters must run against the loaded employee dataset");
-assert.match(app, /employeeStatusFilter/,
-  "employee directory must filter active and inactive employees");
-assert.match(app, /employeeUnitFilter/,
-  "employee directory must filter by organizational unit");
+assert.match(app, /function filteredEmployeeRows\(\)\{return window\.employeeCache\|\|\[\];\}/,
+  "directory rendering must be limited to the current server-returned page");
+assert.match(app, /URLSearchParams\(\{limit:/,
+  "directory search and filters must be sent to the server");
+assert.match(app, /status:\$\("#employeeStatusFilter"\)\.value/,
+  "active status filter must be applied by the API");
+assert.match(app, /unit_id:\$\("#employeeUnitFilter"\)\.value/,
+  "organizational unit filter must be applied by the API");
 assert.match(app, /employeeTotal|employeeActive|employeeInactive/,
-  "employee directory must show staff summary metrics");
+  "employee directory must show server-calculated staff summary metrics");
 assert.match(app, /Babylon-Employee-Directory-Page-/,
   "employee directory must export filtered work data as CSV");
-assert.match(app, /includes\(text\[0\]\)/,
-  "CSV export must neutralize spreadsheet formula injection");
+assert.match(app, /text\[0\]==="\\\\t"\|\|text\[0\]==="\\\\r"/,
+  "CSV export must neutralize tab and carriage-return formula prefixes");
+assert.match(app, /const csv="\\\\uFEFF"/,
+  "CSV export must include a real UTF-8 BOM escape");
+assert.match(app, /join\("\\\\r\\\\n"\)/,
+  "CSV export must use CRLF line endings");
 assert.match(app, /win\.opener=null/,
   "employee print window must sever its opener before writing staff data");
 assert.match(app, /printEmployeeDirectory/,
