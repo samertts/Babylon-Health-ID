@@ -51,7 +51,7 @@ import {
       messaging = getMessaging(app);
       onMessage(messaging, (payload) => {
         if (Notification.permission !== "granted") return;
-        const title = payload.data?.title || "منصة الهويات الوظيفية";
+        const title = payload.data?.title || "قطاع الهاشمية للرعاية الصحية الأولية";
         const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
         const target = payload.data?.url || "/";
         navigator.serviceWorker.ready
