@@ -1,20 +1,8 @@
-import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
-import { getAnalytics, isSupported, setConsent } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-analytics.js";
-
 (() => {
   "use strict";
   const CONSENT_KEY = "babylon_analytics_consent_v1";
-  const firebaseConfig = {
-    apiKey: "AIzaSyBBxP9XpoqIPj1Yvx94SUXD5p4-SrMZtcc",
-    authDomain: "babylon-health-id.firebaseapp.com",
-    projectId: "babylon-health-id",
-    storageBucket: "babylon-health-id.firebasestorage.app",
-    messagingSenderId: "575751846531",
-    appId: "1:575751846531:web:a3782c80b6db09033639b6",
-    measurementId: "G-GHPE7L32HB"
-  };
-
   let analyticsInstance = null;
+
   function setStatus(message) {
     const status = document.querySelector("#analyticsConsentStatus");
     if (status) status.textContent = message;
@@ -22,11 +10,27 @@ import { getAnalytics, isSupported, setConsent } from "https://www.gstatic.com/f
 
   async function startAnalytics() {
     if (analyticsInstance) return true;
+    const response = await fetch("/api/public/push-config", {
+      method: "GET",
+      headers: { "Accept": "application/json" },
+      cache: "no-store",
+      credentials: "same-origin"
+    });
+    if (!response.ok) throw new Error("Firebase configuration is unavailable.");
+    const payload = await response.json();
+    if (!payload.firebase) {
+      setStatus("إعدادات Firebase العامة غير مكتملة. التحليلات متوقفة حالياً.");
+      return false;
+    }
+    const [{ initializeApp, getApps }, { getAnalytics, isSupported, setConsent }] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/13.0.0/firebase-analytics.js")
+    ]);
     if (!(await isSupported())) {
       setStatus("التحليلات غير مدعومة في هذا المتصفح.");
       return false;
     }
-    const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+    const app = getApps().length ? getApps()[0] : initializeApp(payload.firebase);
     analyticsInstance = getAnalytics(app);
     setConsent(analyticsInstance, {
       analytics_storage: "granted",
@@ -70,7 +74,10 @@ import { getAnalytics, isSupported, setConsent } from "https://www.gstatic.com/f
     accept.addEventListener("click", async () => {
       accept.disabled = true;
       try {
-        if (!(await startAnalytics())) return;
+        if (!(await startAnalytics())) {
+          accept.disabled = false;
+          return;
+        }
         localStorage.setItem(CONSENT_KEY, "granted");
         panel.remove();
       } catch {
