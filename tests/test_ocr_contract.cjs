@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const source = fs.readFileSync("public/app.js", "utf8");
+const serviceWorker = fs.readFileSync("public/sw.js", "utf8");
 const start = source.indexOf("function normalizeOcrDigits(");
 const end = source.indexOf("function prepareOcrImage(", start);
 assert.ok(start >= 0 && end > start, "OCR helper functions must exist");
@@ -29,5 +30,8 @@ assert.ok(source.includes("prepareOcrImage(cropIdCardRegion(canvas))"), "manual 
 assert.ok(source.includes("prepareOcrImage(cropIdCardRegion(frame))"), "live OCR must crop the card guide area");
 assert.ok(source.includes("liveOcrCandidateHits>=2"), "automatic number detection must be stable across two reads");
 assert.ok(!source.includes("text.split(/\\\\r?\\\\n/)"), "Arabic OCR line splitting must use actual newline regexes");
+assert.ok(serviceWorker.includes("OCR_CACHE_NAME"), "OCR assets must have a dedicated cache");
+assert.ok(serviceWorker.includes("tessdata.projectnaptha.com"), "Arabic/English language data host must be allowlisted");
+assert.ok(serviceWorker.includes("key !== OCR_CACHE_NAME"), "activation must preserve the OCR cache");
 
 process.stdout.write("OCR contract checks passed.\n");
