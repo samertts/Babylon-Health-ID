@@ -1,4 +1,3 @@
-import re
 import sqlite3
 from pathlib import Path
 import unittest
@@ -7,12 +6,10 @@ import unittest
 class CrossOrganizationScopeIntegrationTests(unittest.TestCase):
     def setUp(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        match = re.search(
-            r"async function hasScopedPermission\\(env,user,key,orgUnitId\\)\\s*\\{[\\s\\S]*?env\\.DB\\.prepare\\(`([\\s\\S]*?)`\\)\\.bind\\(orgUnitId,user\\.id,key\\)",
-            source,
-        )
-        self.assertIsNotNone(match, "the integration test must execute the actual Worker scoped-permission SQL")
-        self.scoped_permission_sql = match.group(1)
+        function_start = source.index("async function hasScopedPermission")
+        query_start = source.index("env.DB.prepare(`", function_start) + len("env.DB.prepare(`")
+        query_end = source.index("`).bind(orgUnitId,user.id,key)", query_start)
+        self.scoped_permission_sql = source[query_start:query_end]
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT,kind TEXT,name TEXT,active INTEGER);
