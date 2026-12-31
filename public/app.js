@@ -1589,7 +1589,7 @@ async function loadDynamicRoles(){
   select.innerHTML='<option value="">اختر الدور</option>'+dynamicRoles.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+' ('+esc(r.code)+')</option>').join("");
   if(dynamicRoles.some(r=>r.id===old))select.value=old;
   const accounts=users.users||[];
-  $("#roleAssignmentAccount").innerHTML='<option value="">اختر حساباً</option>'+accounts.filter(x=>x.role!=="system_admin").map(x=>'<option value="'+esc(x.id)+'">'+esc(x.display_name)+' – '+esc(x.username)+'</option>').join("");
+  $("#roleAssignmentAccount").innerHTML='<option value="">اختر حساباً</option>'+accounts.filter(x=>x.role!=="system_admin").map(x=>'<option value="'+esc(x.id)+'">'+esc(x.display_name)+' – '+esc(x.username)+(x.assigned_role_code?" ["+esc(x.assigned_role_code)+"]":"")+'</option>').join("");
   renderDynamicRolePermissions(data.permissions||[]);
  }catch(error){if(feedback)feedback.textContent="تعذر تحميل الأدوار: "+error.message;}
 }
@@ -1598,7 +1598,9 @@ function renderDynamicRolePermissions(grants){
  const id=$("#dynamicRoleSelect")?.value;
  dynamicRoleGrants=(grants||[]).filter(x=>x.role_id===id).map(x=>x.permission_key);
  const root=$("#dynamicRolePermissions");if(!root)return;
- root.innerHTML=dynamicRoleCatalog.map(p=>'<label class="card" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-role-permission="'+esc(p.key)+'" '+(dynamicRoleGrants.includes(p.key)?"checked":"")+' style="width:auto;min-height:auto">'+esc(p.label)+'</label>').join("");
+ const selectedRole=dynamicRoles.find(role=>role.id===id),locked=!!selectedRole?.system_managed;
+ root.innerHTML=dynamicRoleCatalog.map(p=>'<label class="card" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-role-permission="'+esc(p.key)+'" '+(dynamicRoleGrants.includes(p.key)?"checked":"")+(locked?" disabled":"")+' style="width:auto;min-height:auto">'+esc(p.label)+'</label>').join("");
+ const save=$("#saveDynamicRolePermissions");if(save)save.disabled=locked;
 }
 $("#dynamicRoleSelect")?.addEventListener("change",()=>{api("/api/admin/roles").then(d=>renderDynamicRolePermissions(d.permissions||[])).catch(e=>{$("#dynamicRoleFeedback").textContent=e.message;});});
 $("#createDynamicRole")?.addEventListener("click",async()=>{
