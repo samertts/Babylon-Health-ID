@@ -862,6 +862,7 @@ async function route(req,env) {
       }
 
       const existingNumbers=new Set(),existingNational=new Set(),existingNames=new Set();
+      const existingNumberOwners=new Map(),existingNationalOwners=new Map();
       const groups=[
         ["lower(employee_number)",employeeInputs.map(x=>x.noKey).filter(Boolean)],
         ["national_id_hash",employeeInputs.map(x=>x.nationalHash).filter(Boolean)],
@@ -869,11 +870,12 @@ async function route(req,env) {
       ].filter(x=>x[1].length);
       if(groups.length){
         const binds=[],where=groups.map(([column,values])=>{binds.push(...values);return column+" IN ("+values.map(()=>"?").join(",")+")";}).join(" OR ");
-        const existing=await env.DB.prepare("SELECT employee_number,normalized_name,national_id_hash FROM employees WHERE "+where).bind(...binds).all();
+        const existing=await env.DB.prepare("SELECT id,employee_number,normalized_name,national_id_hash FROM employees WHERE "+where).bind(...binds).all();
         for(const item of existing.results||[]){
-          existingNumbers.add(String(item.employee_number||"").toLowerCase());
+          const numberKey=String(item.employee_number||"").replace(/\\s+/g,"").toLowerCase();
+          if(numberKey){existingNumbers.add(numberKey);existingNumberOwners.set(numberKey,item.id);}
           if(item.normalized_name)existingNames.add(item.normalized_name);
-          if(item.national_id_hash)existingNational.add(item.national_id_hash);
+          if(item.national_id_hash){existingNational.add(item.national_id_hash);existingNationalOwners.set(item.national_id_hash,item.id);}
         }
       }
 
@@ -904,13 +906,24 @@ async function route(req,env) {
         if(noKey&&seenNumbers.has(noKey))errors.push("duplicate_employee_number_in_file");else if(noKey)seenNumbers.add(noKey);
         if(nationalHash&&seenNational.has(nationalHash))errors.push("duplicate_national_id_in_file");else if(nationalHash)seenNational.add(nationalHash);
         if(nameKey&&seenNames.has(nameKey))warnings.push("possible_duplicate_name_in_file");else if(nameKey)seenNames.add(nameKey);
-        if(noKey&&(existingNumbers.has(noKey)||priorNumbers.has(noKey)))errors.push("employee_number_already_exists_or_repeated_in_batch");
-        if(nationalHash&&(existingNational.has(nationalHash)||priorNational.has(nationalHash)))errors.push("national_id_already_exists_or_repeated_in_batch");
+        const existingNumberOwner=noKey?existingNumberOwners.get(noKey):null;
+        const existingNationalOwner=nationalHash?existingNationalOwners.get(nationalHash):null;
+        const numberExists=!!existingNumberOwner||existingNumbers.has(noKey);
+        const nationalExists=!!existingNationalOwner||existingNational.has(nationalHash);
+        let skipExisting=false;
+        if(numberExists||nationalExists){
+          if(numberExists&&nationalExists&&existingNumberOwner&&existingNationalOwner&&existingNumberOwner===existingNationalOwner){
+            skipExisting=true;
+            warnings.push("employee_already_registered_skipped");
+          }else errors.push("employee_identity_conflict_existing_number_or_national_id");
+        }
+        if(noKey&&priorNumbers.has(noKey))errors.push("employee_number_already_exists_or_repeated_in_batch");
+        if(nationalHash&&priorNational.has(nationalHash))errors.push("national_id_already_exists_or_repeated_in_batch");
         if(nameKey&&(existingNames.has(nameKey)||priorNames.has(nameKey)))warnings.push("possible_duplicate_name_in_registry_or_batch");
         if(unitPathInvalid)errors.push("org_unit_path_not_found_or_ambiguous");
         if(unitId&&!activeUnitIds.has(unitId))errors.push("org_unit_not_found_or_inactive");
         if(!unitId&&!unitPathInvalid)warnings.push("employee_without_org_unit");
-        const payload={id:batchId+"-"+rowNumber,employee_number:employeeNo,employee_number_key:noKey,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone};
+        const payload={id:batchId+"-"+rowNumber,employee_number:employeeNo,employee_number_key:noKey,full_name:fullName,normalized_name:nameKey,national_id_hash:nationalHash,job_title:jobTitle,org_unit_id:unitId,phone_number:phone,skip_existing:skipExisting};
         const payloadJson=JSON.stringify(payload),errorsJson=JSON.stringify(errors),warningsJson=JSON.stringify(warnings);
         const previous=existingRows.get(rowNumber);
         if(previous){
@@ -1071,7 +1084,7 @@ async function route(req,env) {
       env.DB.prepare("UPDATE import_batches SET status='approved',approved_by=?,approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='staged'").bind(user.id,batch.id)
     ];
     if(batch.import_type==="employees"){
-      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.employee_number'),json_extract(payload_json,'$.full_name'),json_extract(payload_json,'$.normalized_name'),json_extract(payload_json,'$.national_id_hash'),json_extract(payload_json,'$.org_unit_id'),json_extract(payload_json,'$.job_title'),json_extract(payload_json,'$.phone_number'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved') ORDER BY row_number").bind(batch.id,batch.id));
+      statements.push(env.DB.prepare("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash,org_unit_id,job_title,phone_number,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.employee_number'),json_extract(payload_json,'$.full_name'),json_extract(payload_json,'$.normalized_name'),json_extract(payload_json,'$.national_id_hash'),json_extract(payload_json,'$.org_unit_id'),json_extract(payload_json,'$.job_title'),json_extract(payload_json,'$.phone_number'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? AND COALESCE(json_extract(payload_json,'$.skip_existing'),0)=0 AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved') ORDER BY row_number").bind(batch.id,batch.id));
       statements.push(env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,source_import_id,changed_by) SELECT lower(hex(randomblob(16))),json_extract(payload_json,'$.id'),json_extract(payload_json,'$.org_unit_id'),CURRENT_TIMESTAMP,'استيراد سجل الموظفين',?,? FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved')").bind(batch.id,user.id,batch.id,batch.id));
     } else {
       statements.push(env.DB.prepare("INSERT INTO org_units(id,parent_id,kind,name,source_type,source_import_id,source_row_number) SELECT json_extract(payload_json,'$.id'),json_extract(payload_json,'$.parent_id'),json_extract(payload_json,'$.kind'),json_extract(payload_json,'$.name'),'excel',batch_id,row_number FROM import_batch_rows WHERE batch_id=? AND EXISTS (SELECT 1 FROM import_batches b WHERE b.id=? AND b.status='approved') ORDER BY row_number").bind(batch.id,batch.id));
@@ -1081,7 +1094,9 @@ async function route(req,env) {
       const results=await env.DB.batch(statements);
       if(!results?.[0]?.meta?.changes)return json({error:"import_not_pending"},409);
     }catch{return json({error:"import_commit_conflict_or_constraint_violation"},409);}
-    return json({approved:true,imported:batch.total_rows});
+    const imported=await env.DB.prepare("SELECT COUNT(*) AS total FROM employees WHERE source_import_id=?").bind(batch.id).first();
+    const skipped=await env.DB.prepare("SELECT COUNT(*) AS total FROM import_batch_rows WHERE batch_id=? AND COALESCE(json_extract(payload_json,'$.skip_existing'),0)=1").bind(batch.id).first();
+    return json({approved:true,imported:Number(imported?.total||0),skipped:Number(skipped?.total||0)});
   }
 
   if(path==="/api/hr/employees/unassigned"&&method==="GET") {
