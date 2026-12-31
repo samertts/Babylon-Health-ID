@@ -1485,6 +1485,94 @@ async function route(req,env) {
     return json({created:true,id},201);
   }
 
+  const identityChangeCreate=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/identity-change-requests$/i);
+  if(identityChangeCreate&&method==="POST") {
+    if(!await hasPermission(env,user,"employees.write"))return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    if(!data||typeof data!=="object"||Array.isArray(data))return json({error:"invalid_json"},400);
+    const reason=String(data.reason||"").trim();
+    const verificationMethod=String(data.verification_method||"");
+    const evidenceReference=String(data.evidence_reference||"").trim();
+    const proposedEmployeeNumber=data.employee_number===undefined||data.employee_number===null?"":String(data.employee_number).trim();
+    const national=normalizeNationalId(data.national_id);
+    if(reason.length<10||reason.length>500||!["in_person_document_review","official_hr_record"].includes(verificationMethod)||evidenceReference.length<3||evidenceReference.length>120)
+      return json({error:"identity_change_reason_verification_and_evidence_reference_required"},400);
+    if((data.employee_number!==undefined&&data.employee_number!==null&&(!/^[A-Za-z0-9/-]{2,40}$/.test(proposedEmployeeNumber)))||
+       (data.national_id!==undefined&&data.national_id!==null&&(national.length<8||national.length>20))||
+       (!proposedEmployeeNumber&&!national))return json({error:"invalid_identity_change_values"},400);
+    if(national&&(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32))return json({error:"identity_verification_not_configured"},503);
+    const employee=await env.DB.prepare("SELECT id,org_unit_id,employee_number,national_id_hash,full_name FROM employees WHERE id=? AND active=1").bind(identityChangeCreate[1]).first();
+    if(!employee||!await hasScopedPermission(env,user,"employees.write",employee.org_unit_id))return json({error:"employee_not_found"},404);
+    const proposedNationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
+    const nextEmployeeNumber=proposedEmployeeNumber||employee.employee_number;
+    const nextNationalHash=proposedNationalHash||employee.national_id_hash;
+    if(nextEmployeeNumber===employee.employee_number&&nextNationalHash===employee.national_id_hash)return json({error:"identity_values_unchanged"},409);
+    const pending=await env.DB.prepare("SELECT id FROM employee_identity_change_requests WHERE employee_id=? AND status='pending' LIMIT 1").bind(employee.id).first();
+    if(pending)return json({error:"identity_change_request_already_pending"},409);
+    if(proposedEmployeeNumber){
+      const duplicate=await env.DB.prepare("SELECT id FROM employees WHERE employee_number=? AND id<>? LIMIT 1").bind(proposedEmployeeNumber,employee.id).first();
+      if(duplicate)return json({error:"employee_number_already_in_use"},409);
+    }
+    if(proposedNationalHash){
+      const duplicate=await env.DB.prepare("SELECT id FROM employees WHERE national_id_hash=? AND id<>? LIMIT 1").bind(proposedNationalHash,employee.id).first();
+      if(duplicate)return json({error:"national_id_already_in_use"},409);
+    }
+    const requestId=crypto.randomUUID();
+    try{
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO employee_identity_change_requests(id,employee_id,org_unit_id,requested_by,current_employee_number,current_national_id_hash,proposed_employee_number,proposed_national_id_hash,reason,verification_method,evidence_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(requestId,employee.id,employee.org_unit_id,user.id,employee.employee_number,employee.national_id_hash,proposedEmployeeNumber||null,proposedNationalHash,reason,verificationMethod,evidenceReference),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"employee_identity_change_requested","employee",employee.id,JSON.stringify({request_id:requestId,verification_method:verificationMethod,evidence_reference:evidenceReference,reason}))
+      ]);
+    }catch(error){
+      const message=String(error?.message||"");
+      if(/unique|constraint/i.test(message))return json({error:"identity_change_request_conflict"},409);
+      console.error("identity_change_request_create_failed",{error_name:error?.name||"Error"});
+      return json({error:"identity_change_request_unavailable"},503);
+    }
+    return json({created:true,request_id:requestId,status:"pending",national_id_stored_as_hmac:true},201);
+  }
+
+  if(path==="/api/admin/identity-change-requests"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare("SELECT r.id,r.employee_id,r.org_unit_id,r.reason,r.verification_method,r.evidence_reference,r.proposed_employee_number,CASE WHEN r.proposed_national_id_hash IS NULL THEN 0 ELSE 1 END AS has_national_id_change,r.status,r.created_at,e.full_name,e.employee_number AS current_employee_number,u.display_name AS requested_by_name FROM employee_identity_change_requests r JOIN employees e ON e.id=r.employee_id JOIN users u ON u.id=r.requested_by WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 200").all();
+    return json({requests:rows.results||[]});
+  }
+
+  const identityChangeDecision=path.match(/^\/api\/admin\/identity-change-requests\/([0-9a-f-]+)\/decision$/i);
+  if(identityChangeDecision&&method==="POST") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const decision=String(data?.decision||"");
+    const reviewReason=String(data?.review_reason||"").trim();
+    if(!["approved","rejected"].includes(decision)||reviewReason.length<5||reviewReason.length>500)return json({error:"valid_decision_and_review_reason_required"},400);
+    const requestRow=await env.DB.prepare("SELECT * FROM employee_identity_change_requests WHERE id=? AND status='pending'").bind(identityChangeDecision[1]).first();
+    if(!requestRow)return json({error:"pending_identity_change_request_not_found"},404);
+    if(decision==="rejected"){
+      const result=await env.DB.batch([
+        env.DB.prepare("UPDATE employee_identity_change_requests SET status='rejected',reviewed_by=?,review_reason=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
+          .bind(user.id,reviewReason,identityChangeDecision[1]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_rejected','employee',?,?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='rejected' AND reviewed_by=?)")
+          .bind(crypto.randomUUID(),user.id,requestRow.employee_id,JSON.stringify({request_id:identityChangeDecision[1],review_reason:reviewReason}),identityChangeDecision[1],user.id)
+      ]);
+      if(!result[0]?.meta?.changes)return json({error:"identity_change_request_already_reviewed"},409);
+      return json({reviewed:true,status:"rejected"});
+    }
+    const proposedNumber=requestRow.proposed_employee_number||requestRow.current_employee_number;
+    const proposedNational=requestRow.proposed_national_id_hash||requestRow.current_national_id_hash;
+    const result=await env.DB.batch([
+      env.DB.prepare("UPDATE employees SET employee_number=?,national_id_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND employee_number=? AND national_id_hash IS ? AND EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='pending')")
+        .bind(proposedNumber,proposedNational,requestRow.employee_id,requestRow.current_employee_number,requestRow.current_national_id_hash,identityChangeDecision[1]),
+      env.DB.prepare("UPDATE employee_identity_change_requests SET status='approved',reviewed_by=?,review_reason=?,reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' AND EXISTS(SELECT 1 FROM employees WHERE id=? AND employee_number=? AND national_id_hash IS ?)")
+        .bind(user.id,reviewReason,identityChangeDecision[1],requestRow.employee_id,proposedNumber,proposedNational),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_identity_change_approved','employee',?,?,? WHERE EXISTS(SELECT 1 FROM employee_identity_change_requests WHERE id=? AND status='approved' AND reviewed_by=?)")
+        .bind(crypto.randomUUID(),user.id,requestRow.employee_id,JSON.stringify({request_id:identityChangeDecision[1],review_reason:reviewReason,employee_number_changed:!!requestRow.proposed_employee_number,national_id_changed:!!requestRow.proposed_national_id_hash}),identityChangeDecision[1],user.id)
+    ]);
+    if(!result[1]?.meta?.changes)return json({error:"employee_identity_changed_concurrently_or_request_already_reviewed"},409);
+    return json({reviewed:true,status:"approved",employee_updated:Number(result[0]?.meta?.changes||0)===1});
+  }
+
   const employeeEdit=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)$/i);
   if(employeeEdit&&method==="PUT") {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
