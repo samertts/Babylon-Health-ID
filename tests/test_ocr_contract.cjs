@@ -62,6 +62,8 @@ assert.ok(workerSource.includes("@page{size:53.98mm 85.60mm;margin:0}"), "print 
 assert.ok(workerSource.includes(".sheet{width:53.98mm;height:85.60mm"), "badge face must use exact portrait CR80 dimensions");
 assert.ok(!workerSource.includes("@page{size:54mm 86mm"), "nominal dimensions must not replace exact CR80 print geometry");
 assert.ok(workerSource.includes("markPrinted"), "printed status must require a separate explicit confirmation");
+assert.ok(workerSource.includes("id='markPrinted' disabled"), "printed confirmation must be disabled until print dialog is opened");
+assert.ok(workerSource.includes("document.getElementById('markPrinted').disabled=false"), "printed confirmation must be enabled only after the print dialog closes");
 assert.ok(workerSource.includes("setTimeout(finish,15000)"), "print asset waiting must have a bounded timeout");
 assert.ok(workerSource.includes("if(img.complete)finish()"), "print asset waiting must close the image-load race");
 assert.ok(workerSource.includes("naturalWidth===0"), "print must reject failed image assets instead of hanging");
