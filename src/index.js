@@ -374,7 +374,8 @@ async function route(req,env) {
       authDomain:env.FIREBASE_AUTH_DOMAIN||"",
       projectId:env.FIREBASE_PROJECT_ID||"",
       messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID||"",
-      appId:env.FIREBASE_APP_ID||""
+      appId:env.FIREBASE_APP_ID||"",
+      measurementId:env.FIREBASE_MEASUREMENT_ID||""
     };
     const publicReady=Object.values(firebase).every(Boolean)&&!!env.FIREBASE_VAPID_KEY;
     const enabled=publicReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
