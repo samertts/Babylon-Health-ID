@@ -15,8 +15,8 @@ class WorkerBindingIsolationTests(unittest.TestCase):
 
         self.assertEqual(production_d1["database_name"], "babylon-health-id-db")
         self.assertEqual(production_d1["database_id"], "ffe7861a-2293-4d7b-92e6-f234e5f69617")
-        self.assertEqual(preview_d1["database_name"], "babylon-health-id-preview-v1")
-        self.assertEqual(preview_d1["database_id"], "6cbec402-c018-4c2a-992c-e16942cf7a94")
+        self.assertEqual(preview_d1["database_name"], "babylon-health-id-phase4-test")
+        self.assertEqual(preview_d1["database_id"], "3e362eb2-c21f-409d-9e01-e269bc40db8f")
         self.assertNotEqual(production_d1["database_id"], preview_d1["database_id"])
         self.assertNotEqual(production_kv["id"], preview_kv["id"])
         self.assertEqual(preview_d1["database_id"], preview_alias_d1["database_id"])
