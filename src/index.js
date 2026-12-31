@@ -48,13 +48,91 @@ function checkOrigin(req) {
   const origin=req.headers.get("Origin");
   return !!origin && origin===new URL(req.url).origin;
 }
-async function validImage(file, allowed, maxBytes) {
-  if(!(file instanceof File) || file.size<1 || file.size>maxBytes || !allowed.includes(file.type)) return false;
-  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
-  const jpeg=bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
-  const png=bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47&&bytes[4]===0x0d&&bytes[5]===0x0a&&bytes[6]===0x1a&&bytes[7]===0x0a;
-  const webp=bytes.length>=12&&String.fromCharCode(...bytes.slice(0,4))==="RIFF"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP";
-  return (file.type==="image/jpeg"&&jpeg)||(file.type==="image/png"&&png)||(file.type==="image/webp"&&webp);
+function concatImageParts(parts) {
+  const size=parts.reduce((total,part)=>total+part.length,0);
+  const output=new Uint8Array(size);
+  let offset=0;
+  for(const part of parts){output.set(part,offset);offset+=part.length;}
+  return output;
+}
+function readImageU32BE(bytes,offset) {
+  return ((bytes[offset]<<24)|(bytes[offset+1]<<16)|(bytes[offset+2]<<8)|bytes[offset+3])>>>0;
+}
+function readImageU32LE(bytes,offset) {
+  return (bytes[offset]|(bytes[offset+1]<<8)|(bytes[offset+2]<<16)|(bytes[offset+3]<<24))>>>0;
+}
+function writeImageU32LE(bytes,offset,value) {
+  bytes[offset]=value&255;bytes[offset+1]=(value>>>8)&255;bytes[offset+2]=(value>>>16)&255;bytes[offset+3]=(value>>>24)&255;
+}
+function stripJpegMetadata(bytes) {
+  if(bytes.length<4||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[bytes.length-2]!==0xff||bytes[bytes.length-1]!==0xd9) return null;
+  const parts=[bytes.slice(0,2)];
+  let offset=2,foundScan=false;
+  while(offset<bytes.length){
+    const markerStart=offset;
+    if(bytes[offset]!==0xff)return null;
+    while(offset<bytes.length&&bytes[offset]===0xff)offset++;
+    if(offset>=bytes.length)return null;
+    const marker=bytes[offset++];
+    if(marker===0xda){parts.push(bytes.slice(markerStart));foundScan=true;break;}
+    if(marker===0xd9){parts.push(bytes.slice(markerStart));break;}
+    if(marker===0x01||(marker>=0xd0&&marker<=0xd7)){parts.push(bytes.slice(markerStart,offset));continue;}
+    if(offset+2>bytes.length)return null;
+    const segmentLength=(bytes[offset]<<8)|bytes[offset+1];
+    if(segmentLength<2||offset+segmentLength>bytes.length)return null;
+    const segmentEnd=offset+segmentLength;
+    const privateMetadata=marker===0xe1||marker===0xed||marker===0xfe;
+    if(!privateMetadata)parts.push(bytes.slice(markerStart,segmentEnd));
+    offset=segmentEnd;
+  }
+  return foundScan?concatImageParts(parts):null;
+}
+function stripPngMetadata(bytes) {
+  const signature=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
+  if(bytes.length<20||!signature.every((value,index)=>bytes[index]===value))return null;
+  const parts=[bytes.slice(0,8)],removed=new Set(["eXIf","tEXt","zTXt","iTXt","tIME"]);
+  let offset=8,foundEnd=false;
+  while(offset+12<=bytes.length){
+    const length=readImageU32BE(bytes,offset);
+    const end=offset+12+length;
+    if(end>bytes.length)return null;
+    const type=String.fromCharCode(...bytes.slice(offset+4,offset+8));
+    if(!removed.has(type))parts.push(bytes.slice(offset,end));
+    offset=end;
+    if(type==="IEND"){foundEnd=true;break;}
+  }
+  return foundEnd?concatImageParts(parts):null;
+}
+function stripWebpMetadata(bytes) {
+  if(bytes.length<20||String.fromCharCode(...bytes.slice(0,4))!=="RIFF"||String.fromCharCode(...bytes.slice(8,12))!=="WEBP")return null;
+  const parts=[bytes.slice(0,12)],removed=new Set(["EXIF","XMP ","IPTC"]);
+  let offset=12;
+  while(offset+8<=bytes.length){
+    const type=String.fromCharCode(...bytes.slice(offset,offset+4));
+    const size=readImageU32LE(bytes,offset+4);
+    const end=offset+8+size+(size%2);
+    if(end>bytes.length)return null;
+    if(!removed.has(type))parts.push(bytes.slice(offset,end));
+    offset=end;
+  }
+  if(offset!==bytes.length)return null;
+  const output=concatImageParts(parts);
+  if(output.length<20)return null;
+  writeImageU32LE(output,4,output.length-8);
+  return output;
+}
+function stripImageMetadata(type,bytes) {
+  if(type==="image/jpeg")return stripJpegMetadata(bytes);
+  if(type==="image/png")return stripPngMetadata(bytes);
+  if(type==="image/webp")return stripWebpMetadata(bytes);
+  return null;
+}
+async function sanitizeImageFile(file,allowed,maxBytes) {
+  if(!(file instanceof File)||file.size<1||file.size>maxBytes||!allowed.includes(file.type))return null;
+  const original=new Uint8Array(await file.arrayBuffer());
+  const clean=stripImageMetadata(file.type,original);
+  if(!clean||clean.length<1||clean.length>maxBytes)return null;
+  return new File([clean],file.name||"upload", {type:file.type,lastModified:file.lastModified});
 }
 
 async function putPrivateFile(env,key,file) {
@@ -585,7 +663,8 @@ async function route(req,env) {
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const token=String(form.get("verification_token")||""), photo=form.get("portrait"), phone=normalizePhone(form.get("phone_number"));
     if(!token||!(photo instanceof File)||!validPhone(phone)) return json({error:"verification_portrait_and_valid_phone_required"},400);
-    if(!await validImage(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES)) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
+    const sanitizedPhoto=await sanitizeImageFile(photo,["image/jpeg","image/png","image/webp"],MAX_PHOTO_BYTES);
+    if(!sanitizedPhoto) return json({error:"portrait_must_be_valid_jpeg_png_webp_under_5mb"},400);
     const activeDesign=await env.DB.prepare("SELECT id FROM badge_designs WHERE active=1 AND approved=1 LIMIT 1").first();
     if(!activeDesign) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
@@ -595,7 +674,7 @@ async function route(req,env) {
     const tokenHash=await digest(token), v=await env.DB.prepare("SELECT employee_id,expires_at,used_at FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!v||v.used_at||v.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
     const key="portraits/"+v.employee_id+"/"+crypto.randomUUID();
-    await putPrivateFile(env,key,photo);
+    await putPrivateFile(env,key,sanitizedPhoto);
     const requestId=crypto.randomUUID();
     try {
       const now=Math.floor(Date.now()/1000);
@@ -1643,9 +1722,10 @@ async function route(req,env) {
     const form=await boundedFormData(req,3*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const file=form.get("logo");
-    if(!await validImage(file,["image/jpeg","image/png","image/webp"],2*1024*1024)) return json({error:"logo_must_be_valid_image_under_2mb"},400);
+    const sanitizedLogo=await sanitizeImageFile(file,["image/jpeg","image/png","image/webp"],2*1024*1024);
+    if(!sanitizedLogo) return json({error:"logo_must_be_valid_image_under_2mb"},400);
     const key="official/logo/"+crypto.randomUUID();
-    await putPrivateFile(env,key,file);
+    await putPrivateFile(env,key,sanitizedLogo);
     const previous=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     try {
       await env.DB.batch([
@@ -1668,10 +1748,12 @@ async function route(req,env) {
     const form=await boundedFormData(req,11*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
     const name=String(form.get("name")||"").trim(), front=form.get("front"), back=form.get("back");
-    if(name.length<2||!await validImage(front,["image/jpeg","image/png","image/webp"],5*1024*1024)||!await validImage(back,["image/jpeg","image/png","image/webp"],5*1024*1024)) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
+    const sanitizedFront=await sanitizeImageFile(front,["image/jpeg","image/png","image/webp"],5*1024*1024);
+    const sanitizedBack=await sanitizeImageFile(back,["image/jpeg","image/png","image/webp"],5*1024*1024);
+    if(name.length<2||!sanitizedFront||!sanitizedBack) return json({error:"design_requires_valid_front_and_back_images_under_5mb"},400);
     const id=crypto.randomUUID(), frontKey="designs/"+id+"/front", backKey="designs/"+id+"/back";
-    await putPrivateFile(env,frontKey,front);
-    try { await putPrivateFile(env,backKey,back); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
+    await putPrivateFile(env,frontKey,sanitizedFront);
+    try { await putPrivateFile(env,backKey,sanitizedBack); } catch(e) { await deletePrivateFile(env,frontKey); throw e; }
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO badge_designs(id,name,front_key,back_key,approved,active,created_by) VALUES(?,?,?, ?,0,0,?)").bind(id,name,frontKey,backKey,user.id),
