@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
     def test_print_layout_reserves_punch_margin_and_uses_large_qr(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
-        self.assertIn("padding:10mm 2mm 1.5mm", source)
-        self.assertIn(".punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:10mm;background:#fff}", source)
-        self.assertIn("width:25mm!important;height:25mm!important", source)
+        self.assertIn("padding:7.5mm 2mm 1mm", source)
+        self.assertIn(".punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:7.5mm;background:#fff}", source)
+        self.assertIn("width:23.6mm!important;height:23.6mm!important", source)
         self.assertIn("id='badgeQr'", source)
         self.assertIn("/api/public/badge-status", source)
         self.assertIn("/vendor/qrcode.min.js", source)
