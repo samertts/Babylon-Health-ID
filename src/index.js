@@ -1496,7 +1496,7 @@ async function route(req,env) {
     const validUntil=String(row.valid_until||"2027-12-31").slice(0,10).split("-").reverse().join("/");
     const photoUrl="/api/admin/requests/"+row.id+"/photo";
     const verifyUrl=new URL("/api/public/badge-status",url.origin); verifyUrl.searchParams.set("number",row.badge_number);
-    const badgeSizeOptions={cr80:{label:"CR80 / ID-1",width:53.98,height:85.60},nominal:{label:"54 × 86 مم",width:54,height:86},60x90:{label:"60 × 90 مم",width:60,height:90},70x100:{label:"70 × 100 مم",width:70,height:100}};
+    const badgeSizeOptions={cr80:{label:"CR80 / ID-1",width:53.98,height:85.60},nominal:{label:"54 × 86 مم",width:54,height:86},"60x90":{label:"60 × 90 مم",width:60,height:90},"70x100":{label:"70 × 100 مم",width:70,height:100}};
     const badgeSizeKey=String(url.searchParams.get("size")||"cr80");
     const selectedBadgeSize=badgeSizeOptions[badgeSizeKey]||badgeSizeOptions.cr80;
     const badgeWidth=selectedBadgeSize.width,badgeHeight=selectedBadgeSize.height,badgeSizeLabel=selectedBadgeSize.label;
