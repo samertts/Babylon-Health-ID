@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/rc-candidate-2026-12-31
+      - feature/identity-quality-nfc-print-sizes-2027
   workflow_dispatch:
 
 permissions:
