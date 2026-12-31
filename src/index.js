@@ -624,6 +624,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/employee/portrait-update"&&method==="POST") {
+    if(!await rateLimit(env,req,"portrait_update",30))return json({error:"too_many_attempts"},429);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
     const form=await boundedFormData(req,6*1024*1024);
     if(!form) return json({error:"request_too_large_or_invalid_multipart"},413);
