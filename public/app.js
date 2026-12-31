@@ -219,7 +219,7 @@ async function refreshAuth(){
  }
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
-let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false;
+let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false,liveOcrCandidate="",liveOcrCandidateHits=0;
 async function stopLiveOcr(){liveOcrActive=false;if(liveOcrTimer!==null){clearTimeout(liveOcrTimer);liveOcrTimer=null;}const status=$("#ocrLiveStatus");if(status&&status.textContent.includes("جارٍ"))status.textContent="التعرف التلقائي: متوقف";}
 async function stopCamera(){await stopLiveOcr();if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});if(liveOcrBusy){const deadline=Date.now()+12000;while(liveOcrBusy&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100));}}
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopCamera();const status=$("#cameraStatus");if(status&&$("#idCamera")&&!$("#idCamera").hidden)status.textContent="توقفت الكاميرا عند مغادرة الصفحة؛ أعد تشغيلها.";$("#takeId").disabled=true;$("#takeIdInline").disabled=true;}});
@@ -301,6 +301,25 @@ let ocrWorkerPromise=null;
 function normalizeOcrDigits(value){
  return String(value||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c));
 }
+function cropIdCardRegion(source){
+ const width=source.width||source.videoWidth,height=source.height||source.videoHeight;
+ if(!width||!height)throw new Error("تعذر تحديد أبعاد صورة البطاقة.");
+ const x=Math.round(width*.08),y=Math.round(height*.12);
+ const cropWidth=Math.max(1,Math.round(width*.84)),cropHeight=Math.max(1,Math.round(height*.76));
+ const canvas=document.createElement("canvas");
+ canvas.width=cropWidth;canvas.height=cropHeight;
+ canvas.getContext("2d",{willReadFrequently:true}).drawImage(source,x,y,cropWidth,cropHeight,0,0,cropWidth,cropHeight);
+ return canvas;
+}
+function extractOcrName(text){
+ const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى","محافظة","مديرية"]);
+ return String(text||"").split(/\r?\n/).map(line=>line.replace(/[^\u0600-\u06FF\s]/g," ").replace(/\s+/g," ").trim())
+  .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));})||"";
+}
+function extractOcrNumberCandidates(text){
+ const normalized=normalizeOcrDigits(text);
+ return [...new Set((normalized.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(value=>value.replace(/\D/g,"")))];
+}
 function prepareOcrImage(source){
  const maxWidth=2400,scale=Math.min(1,maxWidth/source.width);
  const canvas=document.createElement("canvas");
@@ -337,30 +356,30 @@ async function ocrCanvas(canvas){
   try{Tesseract=await loadScript("https://unpkg.com/tesseract.js@5/dist/tesseract.min.js","Tesseract");}
   catch{throw new Error("تعذر تحميل محرك OCR. تحقق من الإنترنت ثم أعد المحاولة؛ الصورة لا تُرسل إلى الخادم.");}
  }
- const prepared=prepareOcrImage(canvas);
+ const prepared=prepareOcrImage(cropIdCardRegion(canvas));
  let result;
  const worker=await getOcrWorker(Tesseract);
  if(worker)result=await worker.recognize(prepared);
  else result=await Tesseract.recognize(prepared,"ara+eng",{logger:m=>{if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";}});
  const text=String(result?.data?.text||"").trim();
  $("#ocrText").value=text;
- // Suggest a likely Arabic name only when the field is empty; never treat OCR as verified identity.
- if(!$("#fullName").value.trim()){
-  const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]);
-  const nameLine=text.split(/\\r?\\n/).map(line=>line.replace(/[^\\u0600-\\u06FF\\s]/g," ").replace(/\\s+/g," ").trim())
-   .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));});
-  if(nameLine)$("#fullName").value=nameLine;
+ // OCR suggestions are never treated as verified identity.
+ const nameLine=extractOcrName(text);
+ if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
+ const candidates=extractOcrNumberCandidates(text);
+ if(candidates.length===1){
+  if(!$("#nationalId").value.trim())$("#nationalId").value=candidates[0];
+  $("#ocrProgress").textContent="تم استخراج رقم محتمل. راجعه يدوياً قبل التحقق.";
+ }else if(candidates.length>1){
+  $("#ocrProgress").textContent="تمت القراءة، لكن ظهرت عدة أرقام. أدخل الرقم الوطني الصحيح يدوياً.";
+ }else{
+  $("#ocrProgress").textContent=text?"تم استخراج النص دون تحديد رقم وطني موثوق. أدخل الرقم يدوياً.":"لم يتم استخراج نص واضح. حسّن الإضاءة وثبّت البطاقة ثم أعد الالتقاط.";
  }
- const digits=normalizeOcrDigits(text);
- const candidates=[...new Set((digits.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(x=>x.replace(/\D/g,"")))];
- if(candidates.length===1){$("#nationalId").value=candidates[0];$("#ocrProgress").textContent="تم استخراج رقم محتمل. راجعه يدوياً قبل التحقق.";}
- else if(candidates.length>1){$("#ocrProgress").textContent="تمت القراءة، لكن ظهرت عدة أرقام. أدخل الرقم الوطني الصحيح يدوياً.";}
- else{$("#ocrProgress").textContent=text?"تم استخراج النص دون تحديد رقم وطني موثوق. أدخل الرقم يدوياً.":"لم يتم استخراج نص واضح. حسّن الإضاءة وثبّت البطاقة ثم أعد الالتقاط.";}
  return text;
 }
 async function startLiveOcr(video){
  await stopLiveOcr();
- liveOcrActive=true;liveOcrLastText="";liveOcrStarted=false;
+ liveOcrActive=true;liveOcrLastText="";liveOcrStarted=false;liveOcrCandidate="";liveOcrCandidateHits=0;
  const status=$("#ocrLiveStatus");
  if(status)status.textContent="التعرف التلقائي: تهيئة محرك القراءة…";
  try{
@@ -382,26 +401,30 @@ async function startLiveOcr(video){
      frame.width=Math.max(1,Math.round(video.videoWidth*scale));
      frame.height=Math.max(1,Math.round(video.videoHeight*scale));
      frame.getContext("2d",{willReadFrequently:true}).drawImage(video,0,0,frame.width,frame.height);
-     const prepared=prepareOcrImage(frame);
+     const prepared=prepareOcrImage(cropIdCardRegion(frame));
      const result=await worker.recognize(prepared);
      if(!liveOcrActive||!cameraStream)return;
      const text=String(result?.data?.text||"").trim();
-     const normalized=normalizeOcrDigits(text);
-     const candidates=[...new Set((normalized.match(/(?:^|\D)(\d{8,20})(?=\D|$)/g)||[]).map(x=>x.replace(/\D/g,"")))];
-     const ignored=new Set(["جمهورية","العراق","البطاقة","الوطنية","الاسم","اللقب","وزارة","الداخلية","الجمهورية","العراقية","الجنسية","تاريخ","الميلاد","ذكر","انثى"]);
-     const nameLine=text.split(/\r?\n/).map(line=>line.replace(/[^\u0600-\u06FF\s]/g," ").replace(/\s+/g," ").trim())
-      .find(line=>{const words=line.split(" ").filter(Boolean);return words.length>=2&&words.length<=5&&words.every(word=>word.length>=2&&!ignored.has(word));});
+     const candidates=extractOcrNumberCandidates(text);
+     const nameLine=extractOcrName(text);
      if(text&&text!==liveOcrLastText){
       liveOcrLastText=text;$("#ocrText").value=text;
       if(nameLine&&!$("#fullName").value.trim())$("#fullName").value=nameLine;
      }
      if(candidates.length===1){
-      $("#nationalId").value=candidates[0];
-      if(status)status.textContent="التعرف التلقائي: تم رصد رقم محتمل. راجعه ثم التقط البطاقة لتثبيت القراءة.";
-      await stopLiveOcr();
-      return;
+      if(candidates[0]===liveOcrCandidate)liveOcrCandidateHits++;
+      else{liveOcrCandidate=candidates[0];liveOcrCandidateHits=1;}
+      if(liveOcrCandidateHits>=2){
+       if(!$("#nationalId").value.trim())$("#nationalId").value=candidates[0];
+       if(status)status.textContent="التعرف التلقائي: رُصد رقم متكرر في قراءتين. راجعه ثم التقط البطاقة لتثبيت القراءة.";
+       await stopLiveOcr();
+       return;
+      }
+      if(status)status.textContent="التعرف التلقائي: رُصد رقم محتمل؛ يجري التأكد من ثبات القراءة…";
+     }else{
+      liveOcrCandidate="";liveOcrCandidateHits=0;
+      if(status)status.textContent=candidates.length>1?"التعرف التلقائي: رُصدت أرقام متعددة؛ حسّن وضع البطاقة أو أدخل الرقم يدوياً.":"التعرف التلقائي: جارٍ البحث عن النص والرقم…";
      }
-     if(status)status.textContent=candidates.length>1?"التعرف التلقائي: رُصدت أرقام متعددة؛ حسّن وضع البطاقة أو أدخل الرقم يدوياً.":"التعرف التلقائي: جارٍ البحث عن النص والرقم…";
     }
    }catch(error){
     if(status)status.textContent="التعرف التلقائي: تعذرت القراءة مؤقتاً؛ ثبّت البطاقة وحسّن الإضاءة.";
