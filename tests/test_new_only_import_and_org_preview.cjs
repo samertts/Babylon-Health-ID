@@ -6,7 +6,7 @@ const html=fs.readFileSync("public/index.html","utf8");
 const migration=fs.readFileSync("migrations/0016_employee_number_casefold_unique.sql","utf8");
 
 assert.match(migration,/CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_number_casefold_unique/);
-assert.match(migration,/lower\\(replace\\(replace\\(replace\\(replace\\(trim\\(employee_number\\)/);
+assert.ok(migration.includes("lower(replace(replace(replace(replace(trim(employee_number)"));
 assert.match(source,/employee_already_registered_skipped/);
 assert.match(source,/identity_conflict_existing_number_or_national_id/);
 assert.match(source,/skip_existing:skipExisting/);
