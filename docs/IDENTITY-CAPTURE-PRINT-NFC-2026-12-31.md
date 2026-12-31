@@ -30,6 +30,8 @@ The current web UI adds a capability check and an NDEF reader using Web NFC when
 
 The Iraqi National ID chip is explicitly covered by Iraqi Instruction No. 1 of 2017, Article 1(2): the electronic chip stores information that cannot be accessed or read except through a card reader ([official Iraqi legislation database](https://iraqld.msla.iq/legislations/showlegislation?lawbookid=37152)). Secondary country-information sources describe the chip as RFID and mention a printed access number, but they do not establish the exact application protocol, APDU sequence, cryptographic access-control scheme, or authorized data groups. Web NFC NDEF does not expose generic secure smart-card APDU access. The present implementation is therefore not a national-card chip reader.
 
+A community proof-of-concept exists at [imadradhi/NI-Reader](https://github.com/imadradhi/NI-Reader); its README claims Android/JMRTD-based reading of Iraqi National ID chip data using PACE/BAC concepts. It is not an issuer-approved SDK, and no root LICENSE file was present when checked, so its source was not copied or integrated. Treat it only as an unverified research lead.
+
 A genuine national-card NFC integration requires:
 1. Official card technical documentation from the issuing Iraqi authority.
 2. The supported contactless protocol (for example ISO/IEC 14443 / ISO-DEP) and APDU/application specification.
