@@ -53,3 +53,6 @@ persist = true
 
 [observability.traces]
 enabled = false
+
+[observability.issues]
+enabled = true
