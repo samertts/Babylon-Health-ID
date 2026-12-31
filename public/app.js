@@ -205,9 +205,17 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
+ try{const d=await api("/api/auth/me");
+  if(d.user&&["system_admin","hr_manager"].includes(d.user.role)&&!d.user.mfa_enabled){
+   $("#mfaSetupPanel").hidden=false;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#requestPanel").hidden=true;$("#staff").hidden=true;$("#bootstrapPanel").hidden=true;
+   try{const mfa=await api("/api/admin/mfa/status");$("#mfaSetupStatus").textContent=mfa.encryption_configured?"فعّل تطبيق المصادقة ثم اضغط إنشاء مفتاح المصادقة.":"إعداد ADMIN_MFA_ENCRYPTION_KEY غير موجود في Cloudflare Preview؛ لا يمكن تفعيل MFA قبل إضافته.";
+   }catch{$("#mfaSetupStatus").textContent="تعذر فحص إعداد MFA. تحقق من إعداد Worker.";}
+   return;
+  }
+  $("#mfaSetupPanel").hidden=true;
+  if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
-   $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+   $("#mfaSetupPanel").hidden=true;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
   }
   $("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#requestPanel").hidden=true;$("#staff").hidden=true;
@@ -217,7 +225,7 @@ async function refreshAuth(){
   msg(reason+" لا تعِد إرسال أي طلب سابق قبل التحقق من حالته.",false);
   return;
  }
- $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+ $("#mfaSetupPanel").hidden=true;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false,liveOcrCandidate="",liveOcrCandidateHits=0;
 async function stopLiveOcr(){liveOcrActive=false;if(liveOcrTimer!==null){clearTimeout(liveOcrTimer);liveOcrTimer=null;}const status=$("#ocrLiveStatus");if(status&&status.textContent.includes("جارٍ"))status.textContent="التعرف التلقائي: متوقف";}
@@ -691,14 +699,50 @@ $("#bootstrapAdmin").onclick=async()=>{
   output.textContent=detail+trace;output.className="error";msg(detail+trace);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
+$("#beginMfaSetup").onclick=async()=>{
+ const button=$("#beginMfaSetup"),status=$("#mfaSetupStatus");
+ try{
+  button.disabled=true;status.textContent="جارٍ إنشاء مفتاح مصادقة مشفر…";
+  const result=await api("/api/admin/mfa/enroll",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  $("#mfaSecret").value=result.secret;$("#mfaOtpAuth").value=result.otpauth_url;$("#mfaEnrollDetails").hidden=false;
+  status.textContent="أضف الحساب إلى تطبيق المصادقة باستخدام المفتاح أعلاه، ثم أدخل الرمز الحالي لتأكيد التفعيل. احفظ المفتاح في مكان آمن.";
+ }catch(error){status.textContent=error.message==="admin_mfa_encryption_not_configured"?"أضف ADMIN_MFA_ENCRYPTION_KEY كـ Secret في Cloudflare Preview ثم أعد المحاولة.":error.message||"تعذر إنشاء مفتاح MFA.";}
+ finally{button.disabled=false;}
+};
+$("#confirmMfa").onclick=async()=>{
+ const button=$("#confirmMfa"),status=$("#mfaSetupStatus"),code=$("#mfaSetupCode").value.trim();
+ try{
+  button.disabled=true;status.textContent="جارٍ التحقق من رمز المصادقة…";
+  await api("/api/admin/mfa/confirm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+  $("#mfaSecret").value="";$("#mfaOtpAuth").value="";$("#mfaSetupCode").value="";$("#mfaEnrollDetails").hidden=true;
+  status.textContent="تم تفعيل المصادقة الثنائية. سيُطلب الرمز في كل تسجيل دخول جديد.";
+  status.className="ok";await refreshAuth();
+ }catch(error){status.textContent=error.message==="invalid_mfa_code"?"الرمز غير صحيح أو انتهت صلاحيته. أدخل الرمز الحالي من التطبيق.":error.message||"تعذر تفعيل MFA.";status.className="error";}
+ finally{button.disabled=false;}
+};
+$("#verifyMfaLogin").onclick=async()=>{
+ const button=$("#verifyMfaLogin"),status=$("#mfaLoginStatus"),code=$("#mfaLoginCode").value.trim();
+ try{
+  if(!window.mfaChallengeToken)throw Error("انتهت جلسة التحقق. أعد تسجيل الدخول.");
+  button.disabled=true;status.textContent="جارٍ التحقق من الرمز…";
+  await api("/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({challenge_token:window.mfaChallengeToken,code})});
+  window.mfaChallengeToken=null;$("#mfaLoginCode").value="";$("#mfaVerifyPanel").hidden=true;
+  msg("تم التحقق بخطوتين وتسجيل الدخول.",true);await refreshAuth();
+ }catch(error){status.textContent=error.message==="invalid_mfa_code"?"رمز المصادقة غير صحيح. حاول مجدداً.":error.message==="mfa_challenge_expired"?"انتهت صلاحية طلب المصادقة. أعد تسجيل الدخول.":error.message||"تعذر التحقق من MFA.";status.className="error";}
+ finally{button.disabled=false;}
+};
 $("#login").onclick=async()=>{
  const button=$("#login"),name=$("#username").value.trim(),secret=$("#password").value;
  if(!name||!secret){msg("أدخل اسم المستخدم وكلمة المرور أولاً.");(!name?$("#username"):$("#password")).focus();return;}
  setButtonBusy(button,true,"جارٍ التحقق…");
  try{
-  await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:name,password:secret})});
+  const result=await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:name,password:secret})});
   $("#password").value="";
-  msg("تم تسجيل الدخول.",true);
+  if(result.mfa_required){
+   window.mfaChallengeToken=result.challenge_token;$("#loginBox").hidden=true;$("#mfaVerifyPanel").hidden=false;$("#mfaLoginCode").value="";$("#mfaLoginCode").focus();$("#mfaLoginStatus").textContent="تم التحقق من كلمة المرور. أكمل رمز المصادقة للدخول.";
+   return;
+  }
+  msg("تم تسجيل الدخول. إذا كان هذا حساباً إدارياً، فعّل المصادقة الثنائية أولاً.",true);
   await refreshAuth();
  }catch(e){
   msg(e.message==="network_error"?"تعذر الاتصال بالخادم. لم يتم تأكيد تسجيل الدخول؛ تحقق من الاتصال ثم أعد المحاولة.":e.message==="request_timeout"?"انتهت مهلة تسجيل الدخول. تحقق من حالة الجلسة قبل إعادة المحاولة.":"تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.");
