@@ -785,9 +785,12 @@ function renderEmployeeDirectory(){
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
-  if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
-  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empToggle)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
-  catch(e){msg(e.message);}
+  const activating=b.dataset.active==="1";
+  const reason=activating?null:await adminDialog({title:"أرشفة / إيقاف الموظف",message:"اكتب سبب الإيقاف: نقل خارج الدائرة، تقاعد، وفاة، استقالة، أو سبب إداري آخر. سيبقى السجل محفوظاً للتدقيق.",mode:"text"});
+  if(!activating&&!reason)return;
+  if(activating&&!await adminDialog({title:"إعادة تفعيل الموظف",message:"هل تريد إعادة تفعيل هذا الموظف؟"}))return;
+  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empToggle)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:activating,...(!activating?{reason:reason.trim()}:{})})});msg(activating?"تمت إعادة تفعيل الموظف.":"تم إيقاف الموظف وحفظ سبب الإجراء.",true);await loadEmployees();await loadAudit();}
+  catch(e){msg(e.message==="employee_deactivation_reason_required"?"سبب الإيقاف إلزامي.":e.message);}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
   const e=rows.find(x=>x.id===b.dataset.empMove);if(!e)return;
@@ -1266,7 +1269,25 @@ async function loadOrgImports(){
 $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
-async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadDesigns(){try{
+ const d=await api("/api/admin/designs");
+ $("#designRows").innerHTML=d.designs.map(x=>{
+  const action=x.active?"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة التصميم</button>":(x.approved?"<button data-activate-design='"+esc(x.id)+"'>إعادة تفعيل</button>":"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة نهائية من الاستخدام</button>");
+  return "<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"مؤرشف / غير فعال")+"</td><td>"+(!x.approved&&x.active?"<button data-design='"+esc(x.id)+"'>اعتماد</button> ":"")+action+"</td></tr>";
+ }).join("");
+ $("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));
+ $("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));
+ $("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});
+ $("#designRows").querySelectorAll("[data-archive-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"أرشفة التصميم",message:"سيُمنع استخدام التصميم في إصدار باجات جديدة، مع الاحتفاظ بملفاته حتى تبقى الباجات التاريخية قابلة للمعاينة وإعادة الطباعة."}))return;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.archiveDesign)+"/archive",{method:"POST"});msg("تمت أرشفة التصميم مع الاحتفاظ بملفاته التاريخية.",true);await loadDesigns();await loadAudit();}catch(e){msg(e.message);}
+ });
+ $("#designRows").querySelectorAll("[data-activate-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"تفعيل التصميم",message:"سيصبح هذا التصميم هو التصميم النشط للطلبات الجديدة، وسيتم إيقاف التصميم النشط الحالي."}))return;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.activateDesign)+"/activate",{method:"POST"});msg("تم تفعيل التصميم.",true);await loadDesigns();await loadAudit();}catch(e){msg(e.message);}
+ });
+ }catch(e){msg(e.message)}}
+
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
