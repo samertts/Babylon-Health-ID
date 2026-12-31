@@ -79,13 +79,13 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         print_end = source.index('const designFile=', print_start)
         print_route = source[print_start:print_end]
         self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", print_route)
-        self.assertNotIn("وزارة الصحة", print_route)
-        self.assertNotIn("دائرة صحة بابل", print_route)
+        self.assertNotIn("\u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u0635\u062d\u0629", print_route)
+        self.assertNotIn("\u062f\u0627\u0626\u0631\u0629 \u0635\u062d\u0629 \u0628\u0627\u0628\u0644", print_route)
         self.assertNotIn("qr-fallback", print_route)
         self.assertIn("منظومة الباج التعريفي", html)
         self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", html)
-        self.assertNotIn("وزارة الصحة", html)
-        self.assertNotIn("دائرة صحة بابل", html)
+        self.assertNotIn("\u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u0635\u062d\u0629", html)
+        self.assertNotIn("\u062f\u0627\u0626\u0631\u0629 \u0635\u062d\u0629 \u0628\u0627\u0628\u0644", html)
 
     def test_admin_page_navigation_is_initialized_and_accessible(self):
         app = (ROOT / "public/app.js").read_text(encoding="utf-8")
