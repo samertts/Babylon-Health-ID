@@ -7,7 +7,7 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         app = Path("public/app.js").read_text(encoding="utf-8")
         self.assertIn('addEventListener("beforeinstallprompt"', app)
         self.assertIn('addEventListener("appinstalled"', app)
-        self.assertIn("deferredInstallPrompt.prompt()", app)
+        self.assertIn("Reflect.apply(promptEvent.prompt,promptEvent,[])", app)
         self.assertNotIn("window.BadgePush.install()", app)
 
     def test_existing_push_permission_restores_foreground_listener_after_reload(self):
