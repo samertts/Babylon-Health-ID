@@ -1503,10 +1503,12 @@ async function route(req,env) {
     if(national&&(!env.NATIONAL_ID_PEPPER||env.NATIONAL_ID_PEPPER.length<32))return json({error:"identity_verification_not_configured"},503);
     const employee=await env.DB.prepare("SELECT id,org_unit_id,employee_number,national_id_hash,full_name FROM employees WHERE id=? AND active=1").bind(identityChangeCreate[1]).first();
     if(!employee||!await hasScopedPermission(env,user,"employees.write",employee.org_unit_id))return json({error:"employee_not_found"},404);
-    const proposedNationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
-    const nextEmployeeNumber=proposedEmployeeNumber||employee.employee_number;
+    const calculatedNationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
+    const changedEmployeeNumber=proposedEmployeeNumber&&proposedEmployeeNumber!==employee.employee_number?proposedEmployeeNumber:null;
+    const proposedNationalHash=calculatedNationalHash&&calculatedNationalHash!==employee.national_id_hash?calculatedNationalHash:null;
+    const nextEmployeeNumber=changedEmployeeNumber||employee.employee_number;
     const nextNationalHash=proposedNationalHash||employee.national_id_hash;
-    if(nextEmployeeNumber===employee.employee_number&&nextNationalHash===employee.national_id_hash)return json({error:"identity_values_unchanged"},409);
+    if(!changedEmployeeNumber&&!proposedNationalHash)return json({error:"identity_values_unchanged"},409);
     const pending=await env.DB.prepare("SELECT id FROM employee_identity_change_requests WHERE employee_id=? AND status='pending' LIMIT 1").bind(employee.id).first();
     if(pending)return json({error:"identity_change_request_already_pending"},409);
     if(proposedEmployeeNumber){
@@ -1521,7 +1523,7 @@ async function route(req,env) {
     try{
       await env.DB.batch([
         env.DB.prepare("INSERT INTO employee_identity_change_requests(id,employee_id,org_unit_id,requested_by,current_employee_number,current_national_id_hash,proposed_employee_number,proposed_national_id_hash,reason,verification_method,evidence_reference) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(requestId,employee.id,employee.org_unit_id,user.id,employee.employee_number,employee.national_id_hash,proposedEmployeeNumber||null,proposedNationalHash,reason,verificationMethod,evidenceReference),
+          .bind(requestId,employee.id,employee.org_unit_id,user.id,employee.employee_number,employee.national_id_hash,changedEmployeeNumber,proposedNationalHash,reason,verificationMethod,evidenceReference),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"employee_identity_change_requested","employee",employee.id,JSON.stringify({request_id:requestId,verification_method:verificationMethod,evidence_reference:evidenceReference,reason}))
       ]);
