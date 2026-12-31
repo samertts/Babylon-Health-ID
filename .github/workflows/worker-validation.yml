@@ -26,6 +26,7 @@ jobs:
           node --check public/sw.js
           node tests/test_ocr_contract.cjs
           node tests/test_data_quality_runtime.cjs
+          node tests/test_pwa_ux_contract.cjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
