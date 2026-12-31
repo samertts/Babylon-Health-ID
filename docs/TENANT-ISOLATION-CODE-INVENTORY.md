@@ -283,3 +283,32 @@
 بيانات النسخة لا تكشف Git commit SHA؛ لذلك لا يمكن نسبة النشر إلى branch أو commit محدد اعتماداً على هذه الاستجابة. تأكد فقط أن Worker المنشور مربوط بموارد Preview المنفصلة كما هو متوقع.
 
 **القرار:** لا ننفذ tenant migration ولا ننشر Worker جديداً حتى يتم تثبيت مصدر الشيفرة الفعلي للنسخة النشطة، ومطابقة الشيفرة مع migrations 0014–0020 وسجل D1. 
+
+
+## 16. بيانات Preview ونتائج PR #94
+
+### حالة البيانات في Preview
+
+قراءات COUNT فقط على قاعدة Preview أثبتت أن الجداول التالية فارغة وقت الفحص:
+- users
+- employees
+- org_units
+- badge_requests
+- import_batches
+- badge_designs
+- user_permission_scopes
+
+لم تُقرأ أسماء أو أرقام أو صور أي موظف. هذه النتيجة تعني أن Preview الحالية لا تحتاج backfill لسجلات موظفين، لكنها لا تثبت شيئاً عن Production ولا تسمح بافتراض أن Production فارغة.
+
+### مصدر migrations المتقدمة
+
+- PR #94 مفتوح كـ Draft وغير مدمج.
+- Head: `feature/identity-quality-nfc-print-sizes-2027`، SHA `6dde64c93d6ba37e36a234295b5273a5ce66e5b5`.
+- Base: `release/rc-candidate-2026-12-31`.
+- يتضمن migrations 0015–0020 فوق migration 0014 الموجودة في base.
+- Worker Validation على head أعلاه: PASS، run `52975360079`.
+- Security analysis: PASS، run `52975360034`.
+- RC Preview workflow: FAIL في خطوة التحقق من السر `CLOUDFLARE_API_TOKEN`؛ خطوات apply migration وdeploy وruntime smoke test تم تخطيها. لم تُحاول هذه الوظيفة النشر ولم تلمس Production.
+- فشل deploy-preview سببه غياب secret في GitHub Actions، وليس فشل الاختبارات أو فشل Wrangler dry-run.
+
+**قرار baseline المقترح:** يجب أن تكون تغييرات Multi-Tenant مبنية على PR #94 head/فرعه أو على commit موحد لاحق يجمعه مع main، لا على main وحده. لا يتم دمج PR #94 أو إعادة توجيه قواعده ضمن هذا الجرد؛ يظل PR منفصلاً للمراجعة.
