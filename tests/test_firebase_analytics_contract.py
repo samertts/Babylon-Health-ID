@@ -33,6 +33,19 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn("https://analytics.google.com", worker)
         self.assertIn("https://firebase.googleapis.com", worker)
 
+    def test_firebase_config_is_available_for_analytics_without_vapid_push(self):
+        worker = Path("src/index.js").read_text(encoding="utf-8")
+        self.assertIn("const firebaseReady=", worker)
+        self.assertIn("const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY", worker)
+        self.assertIn("firebase:firebaseReady?firebase:null", worker)
+
+    def test_analytics_consent_can_be_withdrawn_and_changed_later(self):
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        self.assertIn('id = "analyticsPrivacySettings"', analytics)
+        self.assertIn("setAnalyticsCollectionEnabled", analytics)
+        self.assertIn('setStoredConsent("denied")', analytics)
+        self.assertIn("سحب الموافقة وإيقاف التحليلات", analytics)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
