@@ -33,5 +33,19 @@ assert.ok(!source.includes("text.split(/\\\\r?\\\\n/)"), "Arabic OCR line splitt
 assert.ok(serviceWorker.includes("OCR_CACHE_NAME"), "OCR assets must have a dedicated cache");
 assert.ok(serviceWorker.includes("tessdata.projectnaptha.com"), "Arabic/English language data host must be allowlisted");
 assert.ok(serviceWorker.includes("key !== OCR_CACHE_NAME"), "activation must preserve the OCR cache");
+const swStart = serviceWorker.indexOf("const OCR_CACHE_NAME");
+const swEnd = serviceWorker.indexOf("const SHELL", swStart);
+assert.ok(swStart >= 0 && swEnd > swStart, "OCR cache allowlist must exist");
+const swContext = {};
+vm.runInNewContext(
+  serviceWorker.slice(swStart, swEnd) + "\\nglobalThis.__isOcrAsset = isOcrAsset;",
+  swContext
+);
+assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/tesseract.js-core@5.0.0/tesseract-core.wasm.js")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://tessdata.projectnaptha.com/4.0.0/ara.traineddata.gz")), true);
+assert.equal(swContext.__isOcrAsset(new URL("https://example.com/ara.traineddata.gz")), false);
+assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/other-package/index.js")), false);
+
 
 process.stdout.write("OCR contract checks passed.\n");
