@@ -24,6 +24,16 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         self.assertIn("registration.showNotification", push)
         self.assertNotIn("new Notification(", push)
 
+    def test_fcm_device_cap_is_enforced_atomically_with_insert(self):
+        worker = Path("src/index.js").read_text(encoding="utf-8")
+        route = worker.split('if(path==="/api/employee/push/register"', 1)[1].split(
+            'if(path==="/api/employee/push/unregister"', 1
+        )[0]
+        self.assertIn("INSERT INTO badge_push_subscriptions", route)
+        self.assertIn("SELECT COUNT(*) FROM badge_push_subscriptions active", route)
+        self.assertIn("ON CONFLICT(token_hash) DO UPDATE", route)
+        self.assertNotIn("const count=await env.DB.prepare", route)
+
     def test_notification_click_rejects_cross_origin_targets(self):
         worker = Path("public/sw.js").read_text(encoding="utf-8")
         self.assertIn("requestedTarget.origin === self.location.origin", worker)
