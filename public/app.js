@@ -150,6 +150,7 @@ function loadAdminPageData(panelSelector,pageId){
  const tasks={
   statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
   requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
+  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},
   auditSection:()=>{if(isSystemAdmin||grants.has("audit.read"))loadAudit();},
   designsSection:()=>{if(isSystemAdmin||grants.has("designs.read")||grants.has("designs.write"))loadDesigns();},
   employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}},
@@ -1356,6 +1357,31 @@ $("#copyDeviceDiagnostics").onclick=async()=>{
  try{await navigator.clipboard.writeText(lastDeviceReport);msg("تم نسخ التقرير محلياً. لم يُرسل إلى الخادم.",true);}
  catch{msg("تعذر النسخ؛ استخدم أدوات المتصفح لنسخ التقرير يدوياً.");}
 };
+
+let registrationCoverageCache=[];
+async function loadRegistrationCoverage(){
+ const body=$("#registrationCoverageRows"),summary=$("#registrationCoverageSummary");
+ if(!body||!summary)return;
+ body.innerHTML='<tr><td colspan="6">جارٍ تحميل سجل التسجيل…</td></tr>';
+ try{
+  const data=await api("/api/admin/registration-coverage");
+  registrationCoverageCache=data.employees||[];
+  const c=data.counts||{};
+  const cards=[["إجمالي الموظفين",c.total||0],["لم يسجلوا",c.not_registered||0],["طلبات قيد الانتظار",c.pending||0],["معتمد",c.approved||0],["مرفوض",c.rejected||0],["مطبوعة",c.printed||0],["غير نشط",c.inactive||0]];
+  summary.innerHTML=cards.map(([label,value])=>'<div class="card"><div class="muted">'+esc(label)+'</div><strong>'+Number(value).toLocaleString("ar-IQ")+'</strong></div>').join("");
+  renderRegistrationCoverage();
+ }catch(error){body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message||"تعذر تحميل حالة التسجيل")+'</td></tr>';}
+}
+function renderRegistrationCoverage(){
+ const body=$("#registrationCoverageRows");if(!body)return;
+ const query=($("#registrationCoverageSearch")?.value||"").trim().toLocaleLowerCase("ar");
+ const statusLabel=row=>!row.active?"غير نشط":!row.request_status?"لم يسجل":({pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"}[row.request_status]||row.request_status);
+ const icon=row=>!row.active?"⏸":!row.request_status?"⊕":row.request_status==="pending"?"◷":row.request_status==="approved"?"✓":row.request_status==="rejected"?"×":"▣";
+ const filtered=registrationCoverageCache.filter(row=>[row.employee_number,row.full_name,row.org_unit,row.job_title].some(value=>String(value||"").toLocaleLowerCase("ar").includes(query)));
+ body.innerHTML=filtered.map(row=>'<tr><td><span aria-label="'+esc(statusLabel(row))+'" title="'+esc(statusLabel(row))+'">'+icon(row)+' '+esc(statusLabel(row))+'</span></td><td>'+esc(row.employee_number)+'</td><td>'+esc(row.full_name)+'</td><td>'+esc(row.org_unit||"غير مرتبط بمؤسسة")+'</td><td>'+esc(row.submitted_at||"—")+'</td><td>'+ (row.active?"فعال":"موقوف")+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نتائج مطابقة.</td></tr>';
+}
+$("#refreshRegistrationCoverage")?.addEventListener("click",loadRegistrationCoverage);
+$("#registrationCoverageSearch")?.addEventListener("input",renderRegistrationCoverage);
 
 async function loadStats(){try{
  const d=await api("/api/admin/stats");
