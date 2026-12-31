@@ -38,6 +38,8 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn('descendants(id)', self.worker)
         self.assertIn("permission_key='org.read'", self.worker)
         self.assertIn("permission_key='employees.read'", self.worker)
+        self.assertIn("allowed_units(id)", self.worker)
+        self.assertGreaterEqual(self.worker.count("scoped_import_workflow_not_enabled"), 6)
 
     def test_scope_management_ui_is_present(self):
         for marker in ("scopeEditor", "scopePermission", "scopeOrgUnit", "addScopeGrant", "scopeRows"):
