@@ -164,3 +164,56 @@ Stable v1.0 should remain blocked until:
 - Cloudflare's current D1 data-location documentation lists only EU, US, and FedRAMP jurisdictions. Its primary-location hints do not include the Middle East. A jurisdiction is immutable after database creation. Workers KV is globally cached and is not a data-residency guarantee; R2 jurisdiction options also do not include Iraq.
 - Therefore the existing Cloudflare deployment is not an in-Iraq data-residency deployment. This is a Critical release blocker if Iraqi government policy or the Directorate requires employee identity data, portraits, audit records, or badge records to remain within Iraq.
 - Do not load additional real employee records or national-ID-derived data until the Directorate's legal/security data owner formally approves this hosting arrangement or a migration plan moves sensitive data to an approved Iraqi/government data center. A preferred target is an Iraq-hosted PostgreSQL + object storage stack with local encrypted backups; Cloudflare may remain limited to non-sensitive static delivery/public verification only if approved.
+
+
+## 13. Superseding RC Preview verification — 2026-12-31 09:46 UTC
+
+This addendum supersedes the earlier Preview-specific statements in Sections 2, 9, 10, and 12 where those statements say the RC was not deployed, the Preview runtime could not be reached, migration 0014 was not applied to Preview, or Preview isolation was not yet confirmed. Production observations and Production safety restrictions remain unchanged.
+
+### Verified Cloudflare Preview identity and resource isolation
+
+Cloudflare Workers Preview API confirms:
+- Preview name: `release/rc-candidate-2026-12-31`
+- Preview ID: `a78ce5c161124faaa56ef43affd563ed`
+- Preview deployment ID: `116ada9f-6794-426d-aec3-db4c7cd44c9b`
+- Preview URL: `https://release-rc-candidate-2026-12-31-babylon-health-id.fetphash.workers.dev`
+- Deployment tag: `2df06ee`
+- D1 binding: `babylon-health-id-preview-v1`, ID `6cbec402-c018-4c2a-992c-e16942cf7a94`
+- KV binding: ID `0abe74f1ebeb48cc8dc5b6734891a381`
+
+The Preview's D1 and KV bindings are distinct from Production. Required secret binding names were visible, but secret values were not read.
+
+### Runtime smoke checks
+
+The deployed Preview returned:
+- `/api/health`: HTTP 200; status `ok`, database connected, schema ready, private storage ready.
+- `/api/setup/status`: HTTP 200; bootstrap available/configured, schema ready, identity verification configured, private storage configured.
+- `/manifest.webmanifest`: HTTP 200; valid Arabic RTL PWA manifest with standalone display metadata.
+
+A browser-rendering rate limit prevented reliable homepage DOM capture. The successful API and manifest checks do not certify the full interactive user journey.
+
+### Preview migration 0014 applied and verified
+
+Before the update, the isolated Preview D1 ledger contained migrations 0001–0013. The two badge-expiry triggers used UTC `date('now')`.
+
+The exact SQL from `migrations/0014_baghdad_badge_expiry_triggers.sql` was applied only to Preview D1, and its migration-ledger entry was recorded. Read-only verification confirmed:
+- `trg_badge_request_no_existing_active_badge` now compares against `date('now','+3 hours')`.
+- `trg_badge_approval_no_duplicate_active_badge` now compares against `date('now','+3 hours')`.
+- `0014_baghdad_badge_expiry_triggers.sql` exists in `d1_migrations` with applied timestamp `2026-12-31 09:45:06`.
+
+No employee, badge, import, or push-subscription test records were inserted. No Production resources or data were changed.
+
+### Hosting decision update
+
+The project owner explicitly confirmed that hosting location is not a project release blocker. The earlier Iraq data-residency analysis remains a factual infrastructure observation, but it is no longer a project-level blocker under the owner's current decision. This is not a claim that the employing Directorate or any regulator has granted formal legal/security approval.
+
+### Remaining acceptance gaps
+
+- Full browser E2E for employee, HR, and system-admin workflows, including cross-scope denial.
+- Camera permission and OCR accuracy on physical devices.
+- 54×86 mm PVC and office-printer calibration, duplex alignment, and printed QR scanning.
+- Real-device FCM delivery and revocation.
+- Encrypted backup/restore drill with measured RPO/RTO.
+- Administrator MFA and versioned push-token encryption-key rotation before Production use.
+
+See `docs/RC-RUNTIME-VALIDATION-2026-12-31.md` for the focused runtime evidence.
