@@ -18,8 +18,8 @@
     });
     if (!response.ok) throw new Error("Firebase configuration is unavailable.");
     const payload = await response.json();
-    if (!payload.firebase) {
-      setStatus("إعدادات Firebase العامة غير مكتملة. التحليلات متوقفة حالياً.");
+    if (!payload.firebase || !payload.firebase.measurementId) {
+      setStatus("إعدادات Firebase Analytics غير مكتملة. التحليلات متوقفة حالياً.");
       return false;
     }
     const [{ initializeApp, getApps }, { getAnalytics, isSupported, setConsent }] = await Promise.all([
