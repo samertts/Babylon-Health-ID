@@ -296,5 +296,43 @@ class PrivateFileAccessContractTests(unittest.TestCase):
         self.assertIn('"X-Content-Type-Options":"nosniff"', helper)
 
 
+class FcmTokenKeyRotationTests(unittest.TestCase):
+    def test_existing_push_subscriptions_are_marked_as_legacy_v1(self):
+        columns = {
+            row["name"]: row
+            for row in self.db.execute("PRAGMA table_info(badge_push_subscriptions)")
+        }
+        self.assertIn("token_key_version", columns)
+        self.assertEqual(columns["token_key_version"]["dflt_value"], "'v1'")
+
+        self.db.execute(
+            "INSERT INTO badge_push_subscriptions("
+            "id,employee_id,token_hash,token_ciphertext,token_iv"
+            ") VALUES('push-1','employee-1','hash-1','cipher-1','iv-1')"
+        )
+        row = self.db.execute(
+            "SELECT token_key_version FROM badge_push_subscriptions WHERE id='push-1'"
+        ).fetchone()
+        self.assertEqual(row["token_key_version"], "v1")
+
+    def test_push_key_version_constraint_rejects_unknown_versions(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "INSERT INTO badge_push_subscriptions("
+                "id,employee_id,token_hash,token_ciphertext,token_iv,token_key_version"
+                ") VALUES('push-invalid','employee-1','hash-invalid','cipher','iv','v3')"
+            )
+
+    def test_runtime_supports_versioned_keys_and_safe_lazy_rotation(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('PUSH_TOKEN_ACTIVE_KEY_VERSION', source)
+        self.assertIn('PUSH_TOKEN_ENCRYPTION_KEY_V2', source)
+        self.assertIn('token_key_version', source)
+        self.assertIn('storedKeyVersion==="v1"&&activePushKeyVersion(env)==="v2"', source)
+        self.assertIn("AND token_key_version='v1' AND token_ciphertext=?", source)
+        self.assertIn('decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,storedKeyVersion)', source)
+        self.assertIn('token_key_version=excluded.token_key_version', source)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
