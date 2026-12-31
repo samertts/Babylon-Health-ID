@@ -1,7 +1,11 @@
 /* PWA shell + native Push API handling. API and private responses are never cached. */
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  const requestedTarget = new URL(event.notification.data?.url || "/", self.location.origin);
+  // Push payloads are untrusted input; never let a notification navigate users off-origin.
+  const target = requestedTarget.origin === self.location.origin
+    ? requestedTarget.href
+    : self.location.origin + "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       const existing = clients.find((client) => client.url.startsWith(self.location.origin));
@@ -15,7 +19,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v4";
+const CACHE_NAME = "babylon-health-id-shell-v5";
 const OCR_CACHE_NAME = "babylon-health-id-ocr-v1";
 const OCR_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com", "tessdata.projectnaptha.com"]);
 function isOcrAsset(url) {
@@ -25,7 +29,7 @@ function isOcrAsset(url) {
   }
   return /\/npm\/tesseract\.js@5\.1\.1\//i.test(url.pathname) || /\/npm\/tesseract\.js-core@5\.0\.0\//i.test(url.pathname) || /\/tesseract\.js@5\.1\.1\//i.test(url.pathname);
 }
-const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
+const SHELL = ["/", "/index.html", "/app.js", "/image-worker.js", "/push.js", "/analytics.js", "/manifest.webmanifest", "/icons/icon.svg", "/offline.html"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
