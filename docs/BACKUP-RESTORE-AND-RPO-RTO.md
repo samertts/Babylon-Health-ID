@@ -1,7 +1,7 @@
 # Backup, Restore and Recovery Objectives
 
 ## Scope
-This runbook defines the recovery design for Babylon Health ID. It is not evidence that a backup/restore drill has already passed. No Production backup or restore was performed during the current release-candidate work.
+This runbook defines the recovery design for Al-Hashimiyah Health Sector ID. It is not evidence that a backup/restore drill has already passed. No Production backup or restore was performed during the current release-candidate work.
 
 ## Recovery layers
 
