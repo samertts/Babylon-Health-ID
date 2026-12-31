@@ -65,7 +65,7 @@ class FullPortalRedesignTests(unittest.TestCase):
 
     def test_assistant_prefers_specific_intents_over_overlapping_keywords(self):
         start = self.app.index("const routes=[")
-        end = self.app.index("\\n ];", start)
+        end = self.app.index("\n ];", start)
         routes = self.app[start:end]
         self.assertLess(routes.index('id:"importSection"'), routes.index('id:"employeesSection"'))
         self.assertLess(routes.index('id:"requestsSection"'), routes.index('id:"designsSection"'))
