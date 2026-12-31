@@ -1204,8 +1204,9 @@ function initializePlatformAssistant(){
   messages.append(p);messages.scrollTop=messages.scrollHeight;
  }
  function navigate(id){
-  const panel=$("#adminPanel"),target=panel?.querySelector(".dashboard-nav a[href='#"+id+"']");
-  if(!panel||panel.hidden||!target||target.hidden){append("هذه الصفحة غير متاحة في صلاحيات الحساب الحالي. إذا كنت تحتاجها، اطلب من مسؤول النظام مراجعة التفويض.");return false;}
+  const targets=["#adminPanel","#hrPanel"].map(selector=>$(selector)?.querySelector(".dashboard-nav a[href='#"+id+"']")).filter(Boolean);
+  const target=targets.find(link=>!link.hidden&&!link.closest("[hidden]"));
+  if(!target){append("هذه الصفحة غير متاحة في صلاحيات الحساب الحالي. إذا كنت تحتاجها، اطلب من مسؤول النظام مراجعة التفويض.");return false;}
   target.click();return true;
  }
  function answer(raw){
@@ -1248,6 +1249,6 @@ function initializePlatformAssistant(){
  dialog.addEventListener("click",event=>{const link=event.target.closest("[data-assistant-route]");if(link){event.preventDefault();if(navigate(link.dataset.assistantRoute))dialog.hidden=true;}});
  document.querySelectorAll("[data-assistant-prompt]").forEach(button=>button.addEventListener("click",()=>answer(button.dataset.assistantPrompt)));
  document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){event.preventDefault();dialog.hidden=false;input.focus();}if(event.key==="Escape"&&!dialog.hidden){dialog.hidden=true;launcher.focus();}});
- document.querySelectorAll(".workspace-tile[href^='#']").forEach(tile=>tile.addEventListener("click",event=>{const id=tile.getAttribute("href").slice(1);const nav=$("#adminPanel .dashboard-nav a[href='#"+id+"']");if(nav&&!nav.hidden){event.preventDefault();nav.click();}}));
+ document.querySelectorAll(".workspace-tile[href^='#']").forEach(tile=>tile.addEventListener("click",event=>{const id=tile.getAttribute("href").slice(1);const navs=["#adminPanel","#hrPanel"].map(selector=>$(selector)?.querySelector(".dashboard-nav a[href='#"+id+"']")).filter(Boolean);const nav=navs.find(link=>!link.hidden&&!link.closest("[hidden]"));if(nav){event.preventDefault();nav.click();}}));
 }
 initializePlatformAssistant();
