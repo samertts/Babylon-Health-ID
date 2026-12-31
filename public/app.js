@@ -1454,10 +1454,10 @@ async function loadPermissionManagement(){
 function renderPermissionEditor(){
  const account=managedUsers.find(x=>x.id===$("#managedAccount").value);
  const target=$("#permissionChoices");
- if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;$("#scopeEditor").hidden=true;managedScopes=[];return;}
+ if(!account){target.innerHTML="<p class='muted'>اختر حساباً لتعديل صلاحياته.</p>";$("#managedDisplayName").value="";$("#disableManagedAccount").disabled=true;$("#deleteManagedAccount").disabled=true;$("#scopeEditor").hidden=true;managedScopes=[];return;}
  managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
- $("#disableManagedAccount").disabled=!account.active;
+ $("#disableManagedAccount").disabled=!account.active;$("#deleteManagedAccount").disabled=account.active||account.role!=="hr_manager";
  target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
  $("#scopeEditor").hidden=account.role!=="hr_manager";
  if(account.role==="hr_manager")loadScopeEditor(account.id);
@@ -1523,6 +1523,25 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
   await loadPermissionManagement();await loadHrUsers();
  }catch(error){$("#permissionFeedback").textContent=error.message;$("#permissionFeedback").className="error";}
 });
+$("#deleteManagedAccount").addEventListener("click",async()=>{
+ const id=$("#managedAccount").value;
+ const account=managedUsers.find(x=>x.id===id);
+ if(!account||account.active||account.role!=="hr_manager")return;
+ if(!await adminDialog({title:"حذف نهائي لحساب الموارد البشرية",message:"سيُحذف الحساب المعطّل نهائياً فقط إذا لم تكن له سجلات تدقيق كمنفذ أو صلاحيات منحها. الحسابات ذات التاريخ الإداري تبقى محفوظة ويجب أرشفتها. هل تريد المتابعة؟"}))return;
+ const button=$("#deleteManagedAccount");button.disabled=true;
+ try{
+  await api("/api/admin/users/"+encodeURIComponent(id)+"/delete",{method:"POST"});
+  $("#permissionFeedback").textContent="تم حذف الحساب غير المرتبط بتاريخ تدقيق أو منح صلاحيات.";
+  $("#permissionFeedback").className="ok";
+  $("#managedAccount").value="";
+  await loadPermissionManagement();await loadHrUsers();await loadAudit();
+ }catch(error){
+  const labels={user_must_be_disabled_before_delete:"أوقف الحساب أولاً قبل الحذف.",user_has_audit_or_grant_history_archive_only:"للحساب تاريخ تدقيق أو منح صلاحيات؛ لا يمكن حذفه حفاظاً على السجل الإداري.",cannot_delete_current_admin:"لا يمكن حذف حسابك الحالي."};
+  $("#permissionFeedback").textContent=labels[error.message]||error.message;
+  $("#permissionFeedback").className="error";
+ }finally{button.disabled=false;}
+});
+
 async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"' aria-label='حذف أو إيقاف المستخدم'>🗑 إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
 $("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
