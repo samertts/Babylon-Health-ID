@@ -34,6 +34,11 @@ assert.match(source, /employee_has_unit_history_archive_instead/);
 assert.match(source, /system_admin_required_for_permanent_employee_delete/);
 assert.match(source, /design_has_historical_badge_references_archive_only/);
 assert.match(source, /design_must_be_archived_before_delete/);
+assert.match(source, /hr_account_permanently_deleted/);
+assert.match(source, /user_has_audit_or_grant_history_archive_only/);
+assert.match(source, /user_must_be_disabled_before_delete/);
+assert.match(html, /id="deleteManagedAccount"/);
+assert.match(app, /deleteManagedAccount/);
 assert.match(source, /used_count/);
 assert.ok(source.includes('"replaced"].includes(data?.condition)'));
 
