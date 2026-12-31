@@ -15,7 +15,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v4";
+const CACHE_NAME = "babylon-health-id-shell-v5";
 const OCR_CACHE_NAME = "babylon-health-id-ocr-v1";
 const OCR_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com", "tessdata.projectnaptha.com"]);
 function isOcrAsset(url) {
