@@ -72,7 +72,7 @@ Production schema inspection found the expected application tables and integrity
 - FCM sender credentials and token-encryption bindings exist, but real-device delivery has not been demonstrated.
 - The Analytics implementation is in PR #89 and is not part of Production main. The PR branch includes the corrected Firebase consent API, consent withdrawal control, consent-safe page-view initialization, separate Analytics/FCM readiness, CSP allowances for gtag and Analytics endpoints, and regression tests.
 - The Auth Domain value was configured using the conventional project default but is not a readiness dependency because this integration does not use Firebase Auth. Verify it only before adding Firebase Authentication.
-- The Analytics UI still needs a clear consent-withdrawal path.
+- The RC candidate now includes a persistent Analytics privacy control with consent withdrawal and collection disable. Browser network inspection and Firebase DebugView remain unverified; the feature is not deployed.
 - Do not send employee names, national IDs, job numbers, phone numbers, portraits, badge numbers, request IDs, or verification tokens to Analytics.
 
 ## 6. Data and operational safety
@@ -128,3 +128,14 @@ Stable v1.0 should remain blocked until:
 - PR #90 has successful Worker validation and Security analysis on earlier commits; the current head must be checked again after its latest notification-navigation hardening commit.
 - PR #89 has successful Worker validation and Security analysis on commit `2a3d752e8e1eb2d0df5a9b5227e1eabee5de56ac`; the subsequent commit must be validated separately.
 - Never infer a current green state from an earlier successful commit.
+
+
+## 9. Additional verified release-candidate evidence
+
+- Production D1's migration ledger contains 16 recorded entries. Two entries (0002_operational_indexes.sql and 0004_badge_number_and_print_requirements.sql) do not exist in the current repository migration directory. Production must not be reset or replayed from the repository's migration files.
+- The intended Preview D1 candidate has 13 recorded migrations (0001–0013), 19 tables, and no employee, badge request, active push subscription, or import-batch rows.
+- The production D1 read-only inventory returned 37 named indexes. At least three named unique indexes duplicate uniqueness already declared in table definitions (employee_number, national_id_hash, and the renamed FCM token column). Do not drop them until schema provenance is reconciled and a backup/restore drill succeeds.
+- R2 is not enabled on the Cloudflare account; the R2 bucket-list API returned the explicit platform response that R2 must first be enabled in the Dashboard. No independent object backup target is therefore available in the inspected account.
+- Attempts to run D1 PRAGMA integrity_check and the table-valued integrity-check function were rejected by the available D1 query interface. Schema metadata and aggregate counts were read successfully, but physical SQLite integrity and full foreign-key integrity are not certified.
+- The Preview Worker runtime could not be reached through the available browser/web path, so /api/health and /api/setup/status were not executed against the deployed Preview hostname. The D1 candidate's schema and ledger were checked directly through Cloudflare's D1 read-only interface.
+- The RC branch's current automated Worker validation passed 151 Python tests plus the OCR Node contract test and both Wrangler dry-runs. Gitleaks passed. CodeQL was still running when this report was updated.
