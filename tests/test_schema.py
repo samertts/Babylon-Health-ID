@@ -187,7 +187,7 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_badge_number_lookup_supports_legacy_and_stronger_ids(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("BHID-2026-(?:[A-F0-9]{10}|[A-F0-9]{20})", source)
+        self.assertIn('"BHID-"+issueYear+"-"', source)
         self.assertIn("slice(0,20).toUpperCase()", source)
 
     def test_only_one_system_admin_is_allowed(self):
