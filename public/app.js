@@ -1447,6 +1447,7 @@ async function loadIdentityChangeRequests(){
 $("#reloadIdentityChangeRequests")?.addEventListener("click",loadIdentityChangeRequests);
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
+ const grants=window.employeePermissions||new Set();
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
  const conditionLabels={active:"✓ سليم",damaged:"⚠ تالف",lost:"⛔ مفقود",replaced:"↻ مستبدل"};
  $("#requestRows").innerHTML=d.requests.map(x=>{
@@ -1456,11 +1457,16 @@ async function loadRequests(){try{
   const requestLabel=(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
   let actions="—";
   if(x.status==="pending") {
-   actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
+   const controls=[];
+   if(grants.has("requests.read"))controls.push("<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button>");
+   if(grants.has("requests.review"))controls.push("<button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>");
+   actions=controls.join(" ")||"—";
   } else if(issued) {
-   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
-   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
-   if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
+   const controls=[];
+   if(grants.has("requests.print"))controls.push(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button>":"<span class='error'>الطباعة موقوفة</span>");
+   if(grants.has("badges.condition")&&condition!=="replaced"&&!x.replacement_pending)controls.push("<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button>");
+   if(grants.has("requests.review")&&["damaged","lost"].includes(condition))controls.push(x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>");
+   actions=controls.join(" ")||"—";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
