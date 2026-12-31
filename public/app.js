@@ -265,7 +265,7 @@ $("#checkBadgeStatus").onclick=async()=>{
  try{
   const response=await fetch("/api/public/badge-status?number="+encodeURIComponent(number),{headers:{"Accept":"application/json"},cache:"no-store"});
   const data=await response.json();
-  const labels={active:"الباج صالح وسليم.",lost:"الباج مفقود وموقوف.",damaged:"الباج تالف وموقوف.",replaced:"الباج مستبدل وغير صالح.",expired:"انتهت صلاحية الباج.",not_issued:"لم يتم إصدار الباج بعد.",not_found:"رقم الباج غير موجود.",inactive:"الباج غير فعال.",invalid_number:"صيغة رقم الباج غير صحيحة."};
+  const labels={active:"الباج صالح وسليم.",lost:"الباج مفقود وموقوف.",damaged:"الباج تالف وموقوف.",replaced:"الباج مستبدل وغير صالح.",revoked:"تم إلغاء صلاحية الباج.",expired:"انتهت صلاحية الباج.",not_issued:"لم يتم إصدار الباج بعد.",not_found:"رقم الباج غير موجود.",inactive:"الباج غير فعال.",invalid_number:"صيغة رقم الباج غير صحيحة."};
   output.textContent=labels[data.status]||"تعذر التحقق من حالة الباج.";
   output.className=data.valid?"ok":"error";
   if(data.valid_until)output.textContent+=" تاريخ النفاذ: "+data.valid_until;
@@ -588,9 +588,9 @@ async function openEmployeeNotification(item){
    const conditions={active:"فعال",damaged:"تالف",lost:"مفقود",replaced:"مستبدل"};
    body.innerHTML="<p><strong>حالة الطلب:</strong> "+esc(states[badge.status]||badge.status)+"</p>"+
     "<p><strong>رقم الباج:</strong> "+esc(badge.badge_number||"لم يصدر بعد")+"</p>"+
-    "<p><strong>حالة الباج:</strong> "+esc(conditions[badge.badge_condition]||"غير محددة")+"</p>"+
+    "<p><strong>حالة الباج:</strong> "+esc(badge.revoked_at?"ملغى":conditions[badge.badge_condition]||"غير محددة")+"</p>"+
     "<p><strong>تاريخ الانتهاء:</strong> "+esc(badge.valid_until||"—")+"</p>"+
-    (badge.review_note?"<p><strong>ملاحظة الإدارة:</strong> "+esc(badge.review_note)+"</p>":"");
+    (badge.revocation_reason?"<p><strong>سبب الإلغاء:</strong> "+esc(badge.revocation_reason)+"</p>":"")+(badge.review_note?"<p><strong>ملاحظة الإدارة:</strong> "+esc(badge.review_note)+"</p>":"");
   }
   panel.scrollIntoView({behavior:"smooth",block:"start"});await loadEmployeeNotifications();
  }catch(error){msg("تعذر فتح الإشعار: "+error.message);}
