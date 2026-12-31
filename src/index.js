@@ -274,19 +274,30 @@ function unb64url(value) {
   for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
   return out;
 }
-async function pushEncryptionKey(env) {
-  const secret=String(env.PUSH_TOKEN_ENCRYPTION_KEY||"");
-  if(secret.length<32) throw new Error("push_token_encryption_not_configured");
+function pushEncryptionVersion(env) {
+  const version=String(env.PUSH_TOKEN_ENCRYPTION_ACTIVE_VERSION||"legacy");
+  return version==="legacy"||/^v[1-9][0-9]*$/.test(version)?version:"legacy";
+}
+function pushEncryptionSecret(env,version) {
+  return String(version==="legacy"?env.PUSH_TOKEN_ENCRYPTION_KEY:env["PUSH_TOKEN_ENCRYPTION_KEY_"+version.toUpperCase()]||"");
+}
+function pushEncryptionConfigured(env) {
+  const active=pushEncryptionVersion(env);
+  return pushEncryptionSecret(env,active).length>=32;
+}
+async function pushEncryptionKey(env,version="legacy") {
+  const secret=pushEncryptionSecret(env,version);
+  if(secret.length<32) throw new Error("push_token_encryption_key_unavailable:"+version);
   const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
   return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
-async function encryptPushIdentifier(env,token) {
+async function encryptPushIdentifier(env,token,version=pushEncryptionVersion(env)) {
   const iv=crypto.getRandomValues(new Uint8Array(12));
-  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env),new TextEncoder().encode(token));
-  return {iv:b64url(iv),ciphertext:b64url(cipher)};
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env,version),new TextEncoder().encode(token));
+  return {iv:b64url(iv),ciphertext:b64url(cipher),keyVersion:version};
 }
-async function decryptPushIdentifier(env,iv,ciphertext) {
-  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env),unb64url(ciphertext));
+async function decryptPushIdentifier(env,iv,ciphertext,version="legacy") {
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env,version||"legacy"),unb64url(ciphertext));
   return new TextDecoder().decode(plain);
 }
 let fcmAccessTokenCache=null;
@@ -327,10 +338,10 @@ async function logPush(env,employeeId,eventType,status,errorCode=null) {
 }
 async function sendBadgePush(env,employeeId,eventType,title,body) {
   try {
-    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
+    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext,token_key_version FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
       .bind(employeeId).all();
     if(!rows.results?.length) return {sent:0};
-    if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!env.PUSH_TOKEN_ENCRYPTION_KEY) {
+    if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!pushEncryptionConfigured(env)) {
       await logPush(env,employeeId,eventType,"skipped","sender_not_configured");
       return {sent:0,skipped:true};
     }
@@ -338,7 +349,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
     let sent=0;
     for(const row of rows.results) {
       try {
-        const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext);
+        const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,row.token_key_version||"legacy");
         const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/messages:send",{
           method:"POST",
           headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
@@ -378,7 +389,7 @@ const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
-  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"],
+  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","token_key_version","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
@@ -467,7 +478,7 @@ async function route(req,env) {
     const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"];
     const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
     const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
-    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
+    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&pushEncryptionConfigured(env);
     return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
@@ -630,7 +641,7 @@ async function route(req,env) {
     const verificationToken=String(data?.verification_token||"");
     const token=String(data?.token||"").trim();
     if(verificationToken.length<32||token.length<40||token.length>4096) return json({error:"invalid_push_registration"},400);
-    if(!env.PUSH_TOKEN_ENCRYPTION_KEY||String(env.PUSH_TOKEN_ENCRYPTION_KEY).length<32) return json({error:"push_storage_not_configured"},503);
+    if(!pushEncryptionConfigured(env)) return json({error:"push_storage_not_configured"},503);
     const verificationHash=await digest(verificationToken);
     const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
