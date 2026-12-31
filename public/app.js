@@ -782,8 +782,8 @@ $("#clearEmployeeFilters")?.addEventListener("click",()=>{
 $("#exportEmployeeCsv")?.addEventListener("click",()=>{
  const rows=filteredEmployeeRows();if(!rows.length){msg("لا توجد سجلات لتصديرها.");return;}
  const columns=[["employee_number","الرقم الوظيفي"],["full_name","الاسم الكامل"],["job_title","العنوان الوظيفي"],["org_unit","الوحدة"],["active","الحالة"]];
- const quote=value=>{let text=String(value??"");if(["=","+","-","@"].includes(text[0])||text[0]==="\\t"||text[0]==="\\r")text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
- const csv="\\uFEFF"+[columns.map(x=>quote(x[1])).join(","),...rows.map(row=>columns.map(([key])=>quote(key==="active"?(row.active?"فعال":"موقوف"):row[key])).join(","))].join("\\r\\n");
+ const quote=value=>{let text=String(value??"");if(["=","+","-","@"].includes(text[0])||text[0]==="\t"||text[0]==="\r")text="'"+text;return '"'+text.replace(/"/g,'""')+'"';};
+ const csv="\uFEFF"+[columns.map(x=>quote(x[1])).join(","),...rows.map(row=>columns.map(([key])=>quote(key==="active"?(row.active?"فعال":"موقوف"):row[key])).join(","))].join("\r\n");
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),link=document.createElement("a");
  link.href=url;link.download="Babylon-Employee-Directory-Page-"+(employeePageIndex+1)+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  msg("تم تصدير الصفحة الحالية فقط ("+rows.length+" سجل)، دون الرقم الوطني أو الهاتف.",true);
