@@ -102,6 +102,15 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("next.searchParams.set('size'", source)
         self.assertIn("id='badgeSize'", source)
 
+    def test_custom_badge_dimensions_are_bounded_and_applied_to_both_sides(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('const customValid=badgeSizeKey==="custom"', source)
+        self.assertIn("customWidth>=45&&customWidth<=100", source)
+        self.assertIn("customHeight>=60&&customHeight<=140", source)
+        self.assertIn("id='badgeWidth'", source)
+        self.assertIn("id='badgeHeight'", source)
+        self.assertIn("sizeSelect.onchange=()=>{showCustom();applySize();}", source)
+
     def test_badge_download_is_self_contained_and_preserves_private_assets(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn("id='downloadBadge'", source)
