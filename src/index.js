@@ -1307,6 +1307,7 @@ async function route(req,env) {
   }
 
   if(path==="/api/assistant/chat"&&method==="POST") {
+    if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"unauthorized"},401);
     const data=await bodyJson(req,12*1024);
     const question=String(data?.message||"").trim();
     if(question.length<2||question.length>3000) return json({error:"message_length_must_be_2_to_3000"},400);
