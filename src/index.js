@@ -192,6 +192,15 @@ function activePushKeyVersion(env) {
   if(version!=="v1"&&version!=="v2") throw new Error("invalid_push_token_active_key_version");
   return version;
 }
+function pushEncryptionConfigured(env) {
+  try {
+    const active=activePushKeyVersion(env);
+    const activeSecret=active==="v1"?env.PUSH_TOKEN_ENCRYPTION_KEY:env.PUSH_TOKEN_ENCRYPTION_KEY_V2;
+    return String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32&&String(activeSecret||"").length>=32;
+  } catch {
+    return false;
+  }
+}
 async function pushEncryptionKey(env,version="v1") {
   const secret=version==="v1"
     ? String(env.PUSH_TOKEN_ENCRYPTION_KEY||"")
@@ -252,7 +261,7 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
     const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext,token_key_version FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
       .bind(employeeId).all();
     if(!rows.results?.length) return {sent:0};
-    if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!env.PUSH_TOKEN_ENCRYPTION_KEY) {
+    if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!pushEncryptionConfigured(env)) {
       await logPush(env,employeeId,eventType,"skipped","sender_not_configured");
       return {sent:0,skipped:true};
     }
@@ -313,7 +322,7 @@ const REQUIRED_DATABASE_COLUMNS={
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_push_key_version","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -541,7 +550,7 @@ async function route(req,env) {
     const verificationToken=String(data?.verification_token||"");
     const token=String(data?.token||"").trim();
     if(verificationToken.length<32||token.length<40||token.length>4096) return json({error:"invalid_push_registration"},400);
-    if(!env.PUSH_TOKEN_ENCRYPTION_KEY||String(env.PUSH_TOKEN_ENCRYPTION_KEY).length<32) return json({error:"push_storage_not_configured"},503);
+    if(!pushEncryptionConfigured(env)) return json({error:"push_storage_not_configured"},503);
     const verificationHash=await digest(verificationToken);
     const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
     if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
