@@ -22,7 +22,7 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         status_start = source.index('if(path==="/api/public/badge-status"&&method==="GET")')
         status_end = source.index('if(path==="/api/employee/verify"&&method==="POST")', status_start)
         status_route = source[status_start:status_end]
-        self.assertIn('timeZone:"Asia/Baghdad"', status_route)
+        self.assertIn("baghdadToday()", status_route)
         self.assertNotIn('new Date().toISOString().slice(0,10)', status_route)
         self.assertIn('if(String(row.valid_until||"")<todayIraq) return json({error:"badge_expired"},409)', source)
         self.assertIn("const unitLabels={sector:", source)
