@@ -104,3 +104,27 @@ Stable v1.0 should remain blocked until:
 - Cloudflare Workers KV Free currently lists 1 GB storage per account/namespace, 100,000 reads/day, and 1,000 writes/day; KV is eventually consistent and may expose stale values across locations. See https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/concepts/how-kv-works/.
 - Cloudflare R2 Standard currently includes a monthly free tier of 10 GB-month storage, 1 million Class A operations, 10 million Class B operations, and free egress. It is the more suitable object store for private portraits and badge artwork, subject to the included quotas and any overage charges. See https://developers.cloudflare.com/r2/pricing/.
 - Cloudflare D1 Free currently lists a 500 MB maximum per database, 5 GB account storage, 5 million rows read/day, and 100,000 rows written/day. Each database serializes query execution, so throughput is constrained by query duration and queueing. See https://developers.cloudflare.com/d1/platform/limits/ and https://developers.cloudflare.com/d1/platform/pricing/.
+
+
+## 8. Preview and CI deployment findings — verified after the initial audit
+
+- The current `main` commit `cc4fc9429343eb5519344fc9238b9220e3214fe7` passed Worker validation and Security analysis; the static Pages deployment also passed.
+- The same commit's isolated Preview deployment workflow failed because the GitHub Actions environment supplied an empty `CLOUDFLARE_API_TOKEN`. The workflow log explicitly reports that Wrangler cannot authenticate in non-interactive mode. This is an infrastructure credential/configuration blocker, not a source-code test failure.
+- The deployed `babylon-health-id-preview` Worker currently has its `DB` binding pointed at `babylon-health-id-phase4-test` (`3e362eb2-c21f-409d-9e01-e269bc40db8f`). The checked-in `wrangler.toml` Preview environment instead specifies `babylon-health-id-preview-v1` (`6cbec402-c018-4c2a-992c-e16942cf7a94`). This live binding drift means the deployed Preview Worker is not using the configured Preview candidate database.
+- The intended Preview candidate D1 database has all 13 migrations recorded (0001–0013), 19 application tables, and zero employee records, badge requests, push subscriptions, or import batches. The candidate database is therefore schema-initialized and contains no employee test data.
+- The Preview Worker has no Firebase web config or FCM sender bindings. This is acceptable for the core portal Preview only if push is explicitly treated as disabled; push acceptance must use a separately configured, authorized test environment.
+- The Preview Worker settings currently expose only the existing secret *binding names*; no secret values were read. Do not copy Production secrets to Preview.
+
+### Required Preview correction
+
+1. Restore a dedicated GitHub Actions Cloudflare API token as the repository secret `CLOUDFLARE_API_TOKEN`, restricted to the minimum Workers Scripts Write and read permissions needed for Preview deployment and the relevant account.
+2. Deploy from a commit whose Worker validation and security checks passed.
+3. Ensure the deployment uses the checked-in Preview environment and binds D1 to `6cbec402-c018-4c2a-992c-e16942cf7a94` and KV to `0abe74f1ebeb48cc8dc5b6734891a381`.
+4. Run read-only `/api/health` and `/api/setup/status` smoke checks and verify the response indicates schema readiness and private storage availability.
+5. Keep Preview deployment separate from Production; do not run Production migrations or change Production bindings.
+
+### CI status interpretation
+
+- PR #90 has successful Worker validation and Security analysis on earlier commits; the current head must be checked again after its latest notification-navigation hardening commit.
+- PR #89 has successful Worker validation and Security analysis on commit `2a3d752e8e1eb2d0df5a9b5227e1eabee5de56ac`; the subsequent commit must be validated separately.
+- Never infer a current green state from an earlier successful commit.
