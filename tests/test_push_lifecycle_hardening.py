@@ -11,6 +11,9 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         self.assertIn("button.hidden=true", app)
         self.assertIn("babylon-health-id-shell-v5", Path("public/sw.js").read_text(encoding="utf-8"))
         self.assertNotIn("window.BadgePush.install()", app)
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        self.assertNotIn('addEventListener("beforeinstallprompt"', push)
+        self.assertNotIn("async function install()", push)
 
     def test_existing_push_permission_restores_foreground_listener_after_reload(self):
         app = Path("public/app.js").read_text(encoding="utf-8")
