@@ -396,3 +396,4 @@ class BadgeOperatorProfileMigrationTests(unittest.TestCase):
         self.assertIn('requestedRole==="badge_operator"', source)
         self.assertIn('allowedRolePermissions=target.role==="hr_manager"', source)
         self.assertIn('allowedScopeKeys=target.role==="hr_manager"', source)
+        self.assertIn('"trg_user_role_profiles_insert_guard"', source)
