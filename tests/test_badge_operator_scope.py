@@ -125,6 +125,7 @@ class BadgeOperatorRoleTests(unittest.TestCase):
         self.assertIn('"employee_identity_change_requests"', source)
         self.assertIn('"user_role_assignments"', source)
         self.assertIn('role.code==="badge_operator"', source)
+        self.assertIn('SELECT id,role,active FROM users WHERE id=?', source)
         self.assertIn('assigned_role_code:user.assigned_role_code||null', source)
         self.assertIn('p.permission_key FROM user_role_assignments', source)
         self.assertIn('Number(role.system_managed)', source)
