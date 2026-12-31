@@ -608,6 +608,22 @@ async function route(req,env) {
   }
 
 
+  if(path==="/api/employee/push/test"&&method==="POST") {
+    if(!await rateLimit(env,req,"push_test")) return json({error:"too_many_attempts"},429);
+    const data=await bodyJson(req);
+    const verificationToken=String(data?.verification_token||"");
+    if(verificationToken.length<32) return json({error:"verification_required"},400);
+    const verificationHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
+    if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
+    const devices=await env.DB.prepare("SELECT COUNT(*) AS n FROM badge_push_subscriptions WHERE employee_id=? AND active=1").bind(verified.employee_id).first();
+    if(!devices?.n) return json({error:"no_active_push_device"},409);
+    const result=await sendBadgePush(env,verified.employee_id,"push.test","اختبار إشعارات الباج","إذا وصل هذا التنبيه، فإن اتصال Firebase Cloud Messaging يعمل لهذا الجهاز.");
+    if(!result.sent) return json({error:result.skipped?"firebase_sender_not_configured":"push_delivery_failed"},503);
+    return json({sent:result.sent,test:true});
+  }
+
   if(path==="/api/employee/push/register"&&method==="POST") {
     if(!await rateLimit(env,req,"push_register")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
