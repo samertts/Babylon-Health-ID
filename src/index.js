@@ -617,7 +617,7 @@ async function route(req,env) {
         ).bind(v.employee_id,baghdadToday()).first();
         const activeBadge=await env.DB.prepare(
           "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1"
-        ).bind(v.employee_id).first();
+        ).bind(v.employee_id,baghdadToday()).first();
         await deletePrivateFile(env,key);
         return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
       }
@@ -637,7 +637,7 @@ async function route(req,env) {
     const tokenHash=await digest(token),now=Math.floor(Date.now()/1000);
     const verified=await env.DB.prepare("SELECT employee_id,expires_at,used_at,purpose FROM verification_tokens WHERE token_hash=?").bind(tokenHash).first();
     if(!verified||verified.purpose!=="portrait_update"||verified.used_at||verified.expires_at<now) return json({error:"verification_expired"},401);
-    const badge=await env.DB.prepare("SELECT id,portrait_key FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(verified.employee_id).first();
+    const badge=await env.DB.prepare("SELECT id,portrait_key FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? ORDER BY reviewed_at DESC LIMIT 1").bind(verified.employee_id,baghdadToday()).first();
     if(!badge) return json({error:"active_badge_required_for_portrait_update"},409);
     const newKey="portraits/"+verified.employee_id+"/"+crypto.randomUUID();
     await putPrivateFile(env,newKey,photo);
