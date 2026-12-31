@@ -412,7 +412,16 @@ $("#login").onclick=async()=>{
 $("#logout").onclick=async()=>{await api("/api/auth/logout",{method:"POST"});await refreshAuth();};
 function clearEmployeeForm(){["#empNo","#empName","#empNational","#empTitle","#empPhone"].forEach(s=>$(s).value="");$("#empUnit").value="";$("#empUnit").disabled=false;$("#employeeEditId").value="";$("#addEmployee").textContent="إضافة موظف";$("#cancelEmployeeEdit").hidden=true;}
 $("#cancelEmployeeEdit").onclick=clearEmployeeForm;
-$("#addEmployee").onclick=async()=>{try{const id=$("#employeeEditId").value;const payload={employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,phone_number:$("#empPhone").value,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();}catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
+$("#addEmployee").onclick=async()=>{try{
+ const id=$("#employeeEditId").value;
+ const candidate=inspectEmployeeImportRows([{line:1,employee_number:$("#empNo").value,full_name:$("#empName").value,national_id:$("#empNational").value,phone_number:$("#empPhone").value,job_title:$("#empTitle").value,org_unit_path:"manual"}])[0];
+ if(!candidate.valid)throw Error(candidate.error);
+ const current=window.employeeCache||[];
+ if(!id&&current.some(item=>normalizeEmployeeNumberKey(item.employee_number)===normalizeEmployeeNumberKey(candidate.employee_number)))throw Error("الرقم الوظيفي موجود مسبقاً في سجل الموظفين.");
+ const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};
+ await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+ msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();
+ }catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
 
 function orgKindLabel(kind){return ({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[kind]||kind;}
 function refreshOrgParentOptions(){
@@ -534,7 +543,35 @@ function bindTableSearch(inputId,bodyId){
 ["employeeSearch","auditSearch","hrSearch","designSearch","requestSearch"].forEach((id,i)=>bindTableSearch(id,["employeeRows","auditRows","hrRows","designRows","requestRows"][i]));
 function esc(s){return String(s??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","\'":"&#39;"}[c]));}
 let stagedExcelRows=[];
-function normalizeDigits(value){return String(value??"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
+function normalizeDigits(value){return String(value??"").normalize("NFKC").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
+function normalizeEmployeeNumberKey(value){return normalizeDigits(value).replace(/\\s+/g,"").toLocaleLowerCase("en-US");}
+function normalizeImportPhone(value){const compact=normalizeDigits(value).replace(/[\\s().-]/g,"");return compact.replace(/^00964/,"+964").replace(/^0(7\\d{9})$/,"+964$1");}
+function normalizeImportName(value){return String(value||"").normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase();}
+function inspectEmployeeImportRows(rows){
+ const seenNumbers=new Map(),seenNational=new Map(),seenNames=new Map(),seenPhones=new Map();
+ return rows.map(row=>{
+  const employee_number=String(row.employee_number||"").normalize("NFKC").trim();
+  const full_name=String(row.full_name||"").normalize("NFKC").trim();
+  const national_id=normalizeDigits(row.national_id).replace(/\\D/g,"");
+  const phone_number=normalizeImportPhone(row.phone_number);
+  const noKey=normalizeEmployeeNumberKey(employee_number),nameKey=normalizeImportName(full_name);
+  const errors=[],warnings=[];
+  if(employee_number.length<2||employee_number.length>40)errors.push("الرقم الوظيفي مفقود أو غير صالح");
+  if(full_name.length<5||full_name.length>160)errors.push("الاسم الكامل مفقود أو غير صالح");
+  if(national_id.length<8||national_id.length>20)errors.push("الرقم الوطني يجب أن يكون 8–20 رقماً");
+  if(!/^\\+9647[0-9]{9}$/.test(phone_number))errors.push("رقم الهاتف العراقي مطلوب وبصيغة صحيحة");
+  if(noKey&&seenNumbers.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف (السطر "+seenNumbers.get(noKey)+")");
+  else if(noKey)seenNumbers.set(noKey,row.line);
+  if(national_id&&seenNational.has(national_id))errors.push("رقم وطني مكرر داخل الملف (السطر "+seenNational.get(national_id)+")");
+  else if(national_id)seenNational.set(national_id,row.line);
+  if(nameKey&&seenNames.has(nameKey))warnings.push("اسم مشابه مكرر؛ تحقق من احتمال تكرار الموظف");
+  else if(nameKey)seenNames.set(nameKey,row.line);
+  if(phone_number&&seenPhones.has(phone_number))warnings.push("رقم الهاتف مستخدم في سجل آخر داخل الملف؛ تحقق من صحته");
+  else if(phone_number)seenPhones.set(phone_number,row.line);
+  if(!String(row.org_unit_path||"").trim())warnings.push("لم يُحدد مسار تنظيمي؛ يلزم تعيين الموظف إلى وحدة لاحقاً");
+  return {...row,employee_number,full_name,national_id,phone_number,valid:errors.length===0,error:errors.join(" / "),warning:warnings.join(" / ")};
+ });
+}
 function readExcelField(row,keys){const entries=Object.entries(row);for(const key of keys){const hit=entries.find(([k])=>String(k).trim().toLowerCase()===key.toLowerCase());if(hit&&String(hit[1]).trim()!=="")return String(hit[1]).trim();}return "";}
 function renderExcelPreview(){
  const valid=stagedExcelRows.filter(x=>x.valid).length,invalid=stagedExcelRows.length-valid,warnings=stagedExcelRows.filter(x=>x.warning).length;
@@ -551,22 +588,16 @@ $("#excelFile").onchange=async e=>{try{
  const wb=XLSX.read(await file.arrayBuffer(),{type:"array"}),sheet=wb.Sheets[wb.SheetNames[0]];
  const rows=XLSX.utils.sheet_to_json(sheet,{defval:"",raw:false});
  if(!rows.length)throw Error("الملف فارغ أو لا يحتوي صفوف بيانات.");if(rows.length>1000)throw Error("الحد الأقصى للملف 1000 سجل في الدفعة الواحدة.");
- const seenNo=new Set(),seenId=new Set();
- stagedExcelRows=rows.map((row,index)=>{
-  const employee_number=readExcelField(row,["employee_number","الرقم الوظيفي","رقم الموظف"]);
-  const full_name=readExcelField(row,["full_name","الاسم الكامل","اسم الموظف"]);
-  const national_id=normalizeDigits(readExcelField(row,["national_id","الرقم الوطني","رقم البطاقة الوطنية"])).replace(/[^0-9]/g,"");
-  const job_title=readExcelField(row,["job_title","العنوان الوظيفي","الوظيفة"]),phone_number=readExcelField(row,["phone_number","رقم الهاتف","الهاتف"]),org_unit_path=readExcelField(row,["org_unit_path","المسار التنظيمي","الوحدة التنظيمية"]);
-  let error="";
-  if(employee_number.length<2)error="الرقم الوظيفي مفقود أو قصير";
-  else if(full_name.length<5)error="الاسم الكامل مفقود أو قصير";
-  else if(national_id.length<8||national_id.length>20)error="الرقم الوطني يجب أن يكون 8–20 رقماً";
-  else if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone_number.replace(/[\s().-]/g,"")))error="رقم الهاتف العراقي مطلوب وبصيغة صحيحة";
-  else if(seenNo.has(employee_number))error="رقم وظيفي مكرر داخل الملف";
-  else if(seenId.has(national_id))error="رقم وطني مكرر داخل الملف";
-  if(!error){seenNo.add(employee_number);seenId.add(national_id);}
-  return {line:index+2,employee_number,full_name,national_id,job_title,phone_number,org_unit_path,valid:!error,error};
- });
+ const mappedRows=rows.map((row,index)=>({
+  line:index+2,
+  employee_number:readExcelField(row,["employee_number","الرقم الوظيفي","رقم الموظف"]),
+  full_name:readExcelField(row,["full_name","الاسم الكامل","اسم الموظف"]),
+  national_id:readExcelField(row,["national_id","الرقم الوطني","رقم البطاقة الوطنية"]),
+  job_title:readExcelField(row,["job_title","العنوان الوظيفي","الوظيفة"]),
+  phone_number:readExcelField(row,["phone_number","رقم الهاتف","الهاتف"]),
+  org_unit_path:readExcelField(row,["org_unit_path","المسار التنظيمي","الوحدة التنظيمية"])
+ }));
+ stagedExcelRows=inspectEmployeeImportRows(mappedRows);
  renderExcelPreview();
  msg("تمت قراءة الملف محلياً. راجع المعاينة؛ لم تُرسل البيانات إلى الخادم بعد.",true);
  }catch(err){stagedExcelRows=[];renderExcelPreview();msg(err.message)}};

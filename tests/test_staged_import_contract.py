@@ -47,6 +47,24 @@ class StagedImportContractTests(unittest.TestCase):
         self.assertIn('continueOrgImportUpload', self.client)
         self.assertIn('orgImportChunkRow', self.client)
 
+    def test_local_employee_preflight_normalizes_and_detects_duplicates(self):
+        self.assertIn("function normalizeEmployeeNumberKey(value)", self.client)
+        self.assertIn("function normalizeImportPhone(value)", self.client)
+        self.assertIn("function normalizeImportName(value)", self.client)
+        self.assertIn("function inspectEmployeeImportRows(rows)", self.client)
+        self.assertIn("رقم وظيفي مكرر داخل الملف", self.client)
+        self.assertIn("رقم وطني مكرر داخل الملف", self.client)
+        self.assertIn("رقم الهاتف مستخدم في سجل آخر داخل الملف", self.client)
+        self.assertIn("stagedExcelRows=inspectEmployeeImportRows(mappedRows)", self.client)
+
+    def test_manual_employee_save_runs_local_preflight_before_api(self):
+        start = self.client.index('$("#addEmployee").onclick=async()=>')
+        end = self.client.index("\n\nfunction orgKindLabel", start)
+        block = self.client[start:end]
+        self.assertIn("inspectEmployeeImportRows", block)
+        self.assertLess(block.index("candidate.valid"), block.index("await api("))
+        self.assertIn("candidate.phone_number", block)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
