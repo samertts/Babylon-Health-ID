@@ -544,22 +544,22 @@ function bindTableSearch(inputId,bodyId){
 function esc(s){return String(s??"").replace(/[&<>"\']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","\'":"&#39;"}[c]));}
 let stagedExcelRows=[];
 function normalizeDigits(value){return String(value??"").normalize("NFKC").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).trim();}
-function normalizeEmployeeNumberKey(value){return normalizeDigits(value).replace(/\\s+/g,"").toLocaleLowerCase("en-US");}
-function normalizeImportPhone(value){const compact=normalizeDigits(value).replace(/[\\s().-]/g,"");return compact.replace(/^00964/,"+964").replace(/^0(7\\d{9})$/,"+964$1");}
-function normalizeImportName(value){return String(value||"").normalize("NFKC").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\\p{L}\\p{N}]/gu,"").toLowerCase();}
+function normalizeEmployeeNumberKey(value){return normalizeDigits(value).replace(/\s+/g,"").toLocaleLowerCase("en-US");}
+function normalizeImportPhone(value){const compact=normalizeDigits(value).replace(/[\s().-]/g,"");return compact.replace(/^00964/,"+964").replace(/^0(7\d{9})$/,"+964$1");}
+function normalizeImportName(value){return String(value||"").normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[^\p{L}\p{N}]/gu,"").toLowerCase();}
 function inspectEmployeeImportRows(rows){
  const seenNumbers=new Map(),seenNational=new Map(),seenNames=new Map(),seenPhones=new Map();
  return rows.map(row=>{
-  const employee_number=String(row.employee_number||"").normalize("NFKC").trim();
+  const employee_number=normalizeDigits(row.employee_number).replace(/\s+/g,"");
   const full_name=String(row.full_name||"").normalize("NFKC").trim();
-  const national_id=normalizeDigits(row.national_id).replace(/\\D/g,"");
+  const national_id=normalizeDigits(row.national_id).replace(/\D/g,"");
   const phone_number=normalizeImportPhone(row.phone_number);
   const noKey=normalizeEmployeeNumberKey(employee_number),nameKey=normalizeImportName(full_name);
   const errors=[],warnings=[];
   if(employee_number.length<2||employee_number.length>40)errors.push("الرقم الوظيفي مفقود أو غير صالح");
   if(full_name.length<5||full_name.length>160)errors.push("الاسم الكامل مفقود أو غير صالح");
   if(national_id.length<8||national_id.length>20)errors.push("الرقم الوطني يجب أن يكون 8–20 رقماً");
-  if(!/^\\+9647[0-9]{9}$/.test(phone_number))errors.push("رقم الهاتف العراقي مطلوب وبصيغة صحيحة");
+  if(!/^\+9647[0-9]{9}$/.test(phone_number))errors.push("رقم الهاتف العراقي مطلوب وبصيغة صحيحة");
   if(noKey&&seenNumbers.has(noKey))errors.push("رقم وظيفي مكرر داخل الملف (السطر "+seenNumbers.get(noKey)+")");
   else if(noKey)seenNumbers.set(noKey,row.line);
   if(national_id&&seenNational.has(national_id))errors.push("رقم وطني مكرر داخل الملف (السطر "+seenNational.get(national_id)+")");
