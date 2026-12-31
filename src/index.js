@@ -187,19 +187,28 @@ function unb64url(value) {
   for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
   return out;
 }
-async function pushEncryptionKey(env) {
-  const secret=String(env.PUSH_TOKEN_ENCRYPTION_KEY||"");
-  if(secret.length<32) throw new Error("push_token_encryption_not_configured");
+function activePushKeyVersion(env) {
+  const version=String(env.PUSH_TOKEN_ACTIVE_KEY_VERSION||"v1");
+  if(version!=="v1"&&version!=="v2") throw new Error("invalid_push_token_active_key_version");
+  return version;
+}
+async function pushEncryptionKey(env,version="v1") {
+  const secret=version==="v1"
+    ? String(env.PUSH_TOKEN_ENCRYPTION_KEY||"")
+    : version==="v2" ? String(env.PUSH_TOKEN_ENCRYPTION_KEY_V2||"") : "";
+  if(secret.length<32) throw new Error("push_token_encryption_key_unavailable_"+version);
   const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
   return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
 async function encryptPushIdentifier(env,token) {
+  const keyVersion=activePushKeyVersion(env);
   const iv=crypto.getRandomValues(new Uint8Array(12));
-  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env),new TextEncoder().encode(token));
-  return {iv:b64url(iv),ciphertext:b64url(cipher)};
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await pushEncryptionKey(env,keyVersion),new TextEncoder().encode(token));
+  return {iv:b64url(iv),ciphertext:b64url(cipher),keyVersion};
 }
-async function decryptPushIdentifier(env,iv,ciphertext) {
-  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env),unb64url(ciphertext));
+async function decryptPushIdentifier(env,iv,ciphertext,keyVersion="v1") {
+  const version=keyVersion||"v1";
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64url(iv)},await pushEncryptionKey(env,version),unb64url(ciphertext));
   return new TextDecoder().decode(plain);
 }
 let fcmAccessTokenCache=null;
@@ -240,7 +249,7 @@ async function logPush(env,employeeId,eventType,status,errorCode=null) {
 }
 async function sendBadgePush(env,employeeId,eventType,title,body) {
   try {
-    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
+    const rows=await env.DB.prepare("SELECT id,token_iv,token_ciphertext,token_key_version FROM badge_push_subscriptions WHERE employee_id=? AND active=1")
       .bind(employeeId).all();
     if(!rows.results?.length) return {sent:0};
     if(!env.FCM_SERVICE_ACCOUNT_JSON||!env.FIREBASE_PROJECT_ID||!env.PUSH_TOKEN_ENCRYPTION_KEY) {
@@ -251,7 +260,15 @@ async function sendBadgePush(env,employeeId,eventType,title,body) {
     let sent=0;
     for(const row of rows.results) {
       try {
-        const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext);
+        const storedKeyVersion=row.token_key_version||"v1";
+        const token=await decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,storedKeyVersion);
+        // Opportunistically migrate legacy ciphertext after successful decryption.
+        // Conditional update prevents overwriting a concurrent device re-registration.
+        if(storedKeyVersion==="v1"&&activePushKeyVersion(env)==="v2") {
+          const rotated=await encryptPushIdentifier(env,token);
+          await env.DB.prepare("UPDATE badge_push_subscriptions SET token_ciphertext=?,token_iv=?,token_key_version=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND token_key_version='v1' AND token_ciphertext=?")
+            .bind(rotated.ciphertext,rotated.iv,rotated.keyVersion,row.id,row.token_ciphertext).run();
+        }
         const response=await fetch("https://fcm.googleapis.com/v1/projects/"+encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/messages:send",{
           method:"POST",
           headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
@@ -291,7 +308,7 @@ const REQUIRED_DATABASE_COLUMNS={
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
   badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
-  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","active"],
+  badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","token_key_version","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
   employee_unit_history:["id","employee_id","org_unit_id","valid_from","valid_to","reason","source_import_id","changed_by"]
@@ -537,8 +554,8 @@ async function route(req,env) {
     }
     const encrypted=await encryptPushIdentifier(env,token);
     const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) VALUES(?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP")
-      .bind(id,verified.employee_id,tokenHash,encrypted.ciphertext,encrypted.iv).run();
+    await env.DB.prepare("INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,token_key_version,active) VALUES(?,?,?,?,?,?,1) ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,token_key_version=excluded.token_key_version,active=1,updated_at=CURRENT_TIMESTAMP")
+      .bind(id,verified.employee_id,tokenHash,encrypted.ciphertext,encrypted.iv,encrypted.keyVersion).run();
     return json({registered:true,channel:"fcm_registration_token"},201);
   }
 
