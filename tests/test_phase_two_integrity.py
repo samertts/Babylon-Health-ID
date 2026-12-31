@@ -271,7 +271,8 @@ class PrivateFileAccessContractTests(unittest.TestCase):
         end = source.index('const cardMatch=path.match(', start)
         route = source[start:end]
         self.assertIn('if(!await hasPermission(env,user,"requests.read"))', route)
-        self.assertIn('SELECT portrait_key FROM badge_requests WHERE id=?', route)
+        self.assertIn('SELECT r.portrait_key,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?', route)
+        self.assertIn('hasScopedPermission(env,user,"requests.read",row.org_unit_id)', route)
         self.assertIn('getPrivateFileResponse(env,row.portrait_key)', route)
         self.assertIn('Content-Disposition","inline; filename=portrait', route)
         self.assertNotIn('publicCache:true', route)
