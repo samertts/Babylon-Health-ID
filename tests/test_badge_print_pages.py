@@ -93,6 +93,15 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("مساحة علوية خالية 10 ملم", html)
 
 
+    def test_badge_print_supports_allowlisted_size_presets(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('badgeSizeOptions={cr80:', source)
+        self.assertIn('"60x90":{label:', source)
+        self.assertIn('"70x100":{label:', source)
+        self.assertIn('url.searchParams.get("size")||"cr80"', source)
+        self.assertIn("next.searchParams.set('size'", source)
+        self.assertIn("id='badgeSize'", source)
+
     def test_badge_download_is_self_contained_and_preserves_private_assets(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn("id='downloadBadge'", source)
@@ -112,8 +121,8 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("id='printBadge'", source)
         self.assertIn("window.print()", source)
         self.assertIn("طباعة الوجهين / حفظ PDF", source)
-        self.assertIn("@page{size:53.98mm 85.60mm;margin:0}", source)
-        self.assertIn(".sheet{width:53.98mm;height:85.60mm", source)
+        self.assertIn("@page{size:\\\"+badgeWidth+\\\"mm \\"+badgeHeight+\\\"mm;margin:0}", source)
+        self.assertIn(".sheet{width:\\\"+badgeWidth+\\\"mm;height:\\\"+badgeHeight+\\\"mm", source)
         self.assertIn("معاينة الباج قبل الطباعة", source)
         self.assertIn("preview-stage", source)
         self.assertIn("setTimeout(finish,15000)", source)
