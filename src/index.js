@@ -1223,7 +1223,7 @@ async function route(req,env) {
       env.DB.prepare("DELETE FROM employees WHERE id=? AND active=0 AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE employee_id=?) AND NOT EXISTS (SELECT 1 FROM employee_unit_history WHERE employee_id=?)").bind(target.id,target.id,target.id),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'employee_permanently_deleted','employee',?,? WHERE NOT EXISTS (SELECT 1 FROM employees WHERE id=?)").bind(crypto.randomUUID(),user.id,target.id,JSON.stringify({permanent:true,reason:"unreferenced_inactive_record"}),target.id)
     ]);
-    if(!results[1]?.meta?.changes)return json({error:"employee_delete_conflict"},409);
+    if(!results[0]?.meta?.changes)return json({error:"employee_delete_conflict"},409);
     return json({deleted:true});
   }
   const employeeEdit=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)$/i);
