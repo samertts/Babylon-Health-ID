@@ -1198,6 +1198,20 @@ function initializePlatformAssistant(){
   {keys:["حسابات الموارد","مدير الموارد"],id:"hrAccountsSection",label:"حسابات الموارد البشرية"}
  ];
  const normalize=value=>String(value||"").toLocaleLowerCase("ar").replace(/[أإآ]/g,"ا").replace(/[ًٌٍَُِّْ]/g,"").trim();
+ const pageLabels={
+  homeSection:"الرئيسية",statsSection:"الإحصائيات",employeesSection:"سجل الموظفين",
+  importSection:"استيراد Excel",directorySection:"دليل الموظفين",usersSection:"الحسابات والصلاحيات",
+  auditSection:"سجل التدقيق",designsSection:"التصاميم والطباعة",requestsSection:"طلبات الباج",
+  orgSection:"الهيكل التنظيمي",brandingSection:"الشعار",hrAccountsSection:"حسابات الموارد البشرية"
+ };
+ function currentPage(){
+  const hash=location.hash.replace(/^#/,"");
+  if(hash&&pageLabels[hash])return {id:hash,label:pageLabels[hash]};
+  const visible=[...document.querySelectorAll("#adminPanel .dashboard-section,#hrPanel .dashboard-section")]
+   .filter(node=>!node.closest("[hidden]")&&node.getBoundingClientRect().height>0);
+  const active=visible.find(node=>node.id&&pageLabels[node.id]);
+  return active?{id:active.id,label:pageLabels[active.id]}:null;
+ }
  function append(text,kind="assistant",link=null){
   const p=document.createElement("p");p.className="assistant-message"+(kind==="user"?" user":"");p.textContent=text;
   if(link){const a=document.createElement("a");a.href="#"+link.id;a.textContent="فتح "+link.label;a.dataset.assistantRoute=link.id;p.append(document.createTextNode(" "),a);}
@@ -1213,6 +1227,19 @@ function initializePlatformAssistant(){
   const q=normalize(raw);
   if(!q)return;
   append(raw,"user");
+  const page=currentPage();
+  if(/هذه الصفحة|هنا|ماذا.*(افعل|اسوي|يمكنني)|كيف استخدم/.test(q)&&page){
+   const guidance={
+    requestsSection:"راجع الطلبات، افتح تفاصيل كل طلب، ثم نفّذ الاعتماد أو الرفض وفق الصلاحية والإجراءات الرسمية.",
+    employeesSection:"أضف سجلاً بعد التحقق من الرقم الوظيفي والهوية والارتباط التنظيمي. راجع التكرار قبل الحفظ.",
+    importSection:"ابدأ بملف Excel تجريبي، راجع المعاينة والأخطاء والتحذيرات، ولا تعتمد الدفعة قبل مطابقة المصدر.",
+    designsSection:"ارفع الوجهين، راجع القياسات ومناطق الأمان، ثم اختبر QR والطباعة الفعلية قبل اعتماد التصميم.",
+    orgSection:"حافظ على التسلسل القطاع ثم الشعبة ثم المركز ثم الوحدة، ولا تنقل وحدة قبل مراجعة تبعياتها.",
+    usersSection:"امنح أقل مجموعة صلاحيات لازمة، وتحقق من نطاق العمل قبل تفعيل الحساب."
+   };
+   append("أنت الآن في صفحة "+page.label+". "+(guidance[page.id]||"استخدم أدوات الصفحة الظاهرة، وتحقق من نتيجة العملية قبل الانتقال."));
+   return;
+  }
   if(/نسيت|مشكلة.*دخول|تسجيل الدخول|كلمة المرور|دخول/.test(q)){
    append("تحقق من اسم المستخدم وكلمة المرور واتصال الإنترنت. إذا استمر الرفض، اطلب من مسؤول النظام فحص حالة الحساب. لا تشارك كلمة المرور أو رمز التهيئة مع أي شخص.");
    return;
@@ -1243,7 +1270,7 @@ function initializePlatformAssistant(){
   }
   append("لم أحدد المهمة بدقة. جرّب ذكر اسم الصفحة أو العملية، مثل: طلبات الباج، سجل الموظفين، استيراد Excel، الصلاحيات، أو الطباعة.");
  }
- launcher.addEventListener("click",()=>{dialog.hidden=false;input.focus();});
+ launcher.addEventListener("click",()=>{dialog.hidden=false;const page=currentPage();if(page&&messages.dataset.contextPage!==page.id){append("سياق الصفحة الحالية: "+page.label+". يمكنك أن تسأل: ماذا يمكنني أن أفعل هنا؟");messages.dataset.contextPage=page.id;}input.focus();});
  close.addEventListener("click",()=>{dialog.hidden=true;launcher.focus();});
  form.addEventListener("submit",event=>{event.preventDefault();const value=input.value.trim();if(!value)return;input.value="";answer(value);});
  dialog.addEventListener("click",event=>{const link=event.target.closest("[data-assistant-route]");if(link){event.preventDefault();if(navigate(link.dataset.assistantRoute))dialog.hidden=true;}});
