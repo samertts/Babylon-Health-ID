@@ -201,6 +201,12 @@ footer{background:#08294d;color:#d4e3f1;border:0;margin-top:0}
 #employeeFilterStatus{min-height:1.5em}
 @media(max-width:760px){.employee-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.employee-tools{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.nav-icon{transition:none}}
+
+.org-tree{border:1px solid var(--border,#d7dde5);border-radius:10px;padding:10px;min-height:120px;max-height:420px;overflow:auto;background:var(--surface,#fff)}
+.org-tree ul{list-style:none;margin:0;padding-inline-start:18px;border-inline-start:1px solid #cbd5e1}
+.org-tree li{position:relative;margin:5px 0;padding:3px 8px}
+.org-tree-node{display:inline-block;padding:5px 8px;border-radius:7px;background:var(--surface-muted,#f1f5f9);font-size:.92rem}
+#orgTreeDraft .org-tree-node{border:1px dashed #64748b}
 </style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
