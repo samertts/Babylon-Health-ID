@@ -1,0 +1,26 @@
+name: Deploy isolated Preview
+
+on:
+  push:
+    branches: [deploy/preview-current-main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: babylon-health-id-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy isolated Preview Worker
+        run: npx --yes wrangler@4.177.0 deploy --env preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 83d2ce82c97f4df0a026442a83fa3776
