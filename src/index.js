@@ -244,7 +244,7 @@ async function verifyTotp(secret,code,now=Date.now()) {
 async function session(req,env) {
   const raw=cookieValue(req,COOKIE); if(!raw) return null;
   const hash=await digest(raw);
-  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,u.mfa_enabled,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?").bind(hash).first();
+  const row=await env.DB.prepare("SELECT u.id,u.username,u.display_name,u.role,u.active,u.mfa_enabled,r.code AS assigned_role_code,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_role_assignments a ON a.user_id=u.id LEFT JOIN roles r ON r.id=a.role_id WHERE s.token_hash=?").bind(hash).first();
   if(!row||!row.active||row.expires_at<Math.floor(Date.now()/1000)) return null;
   return row;
 }
@@ -685,11 +685,11 @@ async function route(req,env) {
   const user=await session(req,env);
   const mfaSetupAllowed=["/api/auth/me","/api/auth/logout","/api/admin/mfa/status","/api/admin/mfa/enroll","/api/admin/mfa/confirm"];
   if(user&&["system_admin","hr_manager"].includes(user.role)&&!Number(user.mfa_enabled)&&!mfaSetupAllowed.includes(path)) return json({error:"mfa_enrollment_required"},428);
-  if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role,mfa_enabled:!!Number(user.mfa_enabled)}}):json({user:null});
+  if(path==="/api/auth/me"&&method==="GET") return user?json({user:{username:user.username,display_name:user.display_name,role:user.role,assigned_role_code:user.assigned_role_code||null,mfa_enabled:!!Number(user.mfa_enabled)}}):json({user:null});
   if(path==="/api/auth/permissions"&&method==="GET") {
     if(!user) return json({error:"unauthorized"},401);
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
-    const rows=await env.DB.prepare("SELECT permission_key FROM user_permissions WHERE user_id=?").bind(user.id).all();
+    const rows=await env.DB.prepare("SELECT permission_key FROM user_permissions WHERE user_id=? UNION SELECT p.permission_key FROM user_role_assignments a JOIN roles r ON r.id=a.role_id AND r.active=1 JOIN role_permissions p ON p.role_id=r.id WHERE a.user_id=?").bind(user.id,user.id).all();
     return json({permissions:(rows.results||[]).map(row=>row.permission_key)});
   }
 
@@ -1027,6 +1027,7 @@ async function route(req,env) {
     if(permissions.includes("users.manage"))return json({error:"users_manage_reserved_for_system_admin"},403);
     const role=await env.DB.prepare("SELECT id,code,system_managed FROM roles WHERE id=? AND active=1").bind(rolePermissions[1]).first();
     if(!role)return json({error:"role_not_found"},404);
+    if(role.code==="badge_operator")return json({error:"badge_operator_permissions_are_fixed"},403);
     try{await env.DB.batch([
       env.DB.prepare("DELETE FROM role_permissions WHERE role_id=?").bind(role.id),
       ...permissions.map(key=>env.DB.prepare("INSERT INTO role_permissions(role_id,permission_key,granted_by) VALUES(?,?,?)").bind(role.id,key,user.id)),
@@ -1046,8 +1047,10 @@ async function route(req,env) {
     if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
     if(!role)return json({error:"role_not_found"},404);
     await env.DB.batch([
+      env.DB.prepare("DELETE FROM user_permissions WHERE user_id=?").bind(target.id),
+      env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
       env.DB.prepare("INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id,assigned_by=excluded.assigned_by,assigned_at=CURRENT_TIMESTAMP").bind(target.id,role.id,user.id),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:role.code}))
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:role.code,legacy_permissions_cleared:true,scopes_cleared:true}))
     ]);
     return json({assigned:true,role_code:role.code});
   }
@@ -1076,8 +1079,9 @@ async function route(req,env) {
     // Defense in depth: even if this endpoint is later refactored, no
     // delegated account may receive platform-wide user-management rights.
     if(permissions.includes("users.manage")) return json({error:"users_manage_reserved_for_system_admin"},403);
-    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(permissionTarget[1]).first();
+    const target=await env.DB.prepare("SELECT u.id,u.role,u.active,r.code AS assigned_role_code FROM users u LEFT JOIN user_role_assignments a ON a.user_id=u.id LEFT JOIN roles r ON r.id=a.role_id WHERE u.id=?").bind(permissionTarget[1]).first();
     if(!target||target.role==="system_admin") return json({error:"account_not_delegable"},404);
+    if(target.assigned_role_code)return json({error:"dynamic_role_permissions_managed_by_role"},409);
     if(target.role==="hr_manager"&&permissions.some(key=>!["employees.read","employees.write","org.read"].includes(key)))return json({error:"hr_permission_outside_allowed_set"},403);
     try {
       const statements=[
@@ -1519,23 +1523,31 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     const data=await bodyJson(req); if(!data||typeof data!=="object"||Array.isArray(data)) return json({error:"invalid_json"},400);
     const username=String(data.username||"").trim(), displayName=String(data.display_name||"").trim(), password=String(data.password||"");
-    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||data.role!=="hr_manager") return json({error:"invalid_hr_account"},400);
+    const requestedRole=String(data.role||"hr_manager");
+    if(!/^[a-zA-Z0-9._-]{4,40}$/.test(username)||password.length<14||password.length>256||new TextEncoder().encode(password).length>1024||displayName.length<3||displayName.length>120||!["hr_manager","badge_operator"].includes(requestedRole)) return json({error:"invalid_delegated_account"},400);
     const id=crypto.randomUUID(),salt=randomToken();
     let hash;
     try { hash=await passwordHash(password,salt); }
-    catch(e) { console.error("[admin] hr_password_hash_failed",e?.name||"Error"); return json({error:"account_creation_temporarily_unavailable"},503); }
+    catch(e) { console.error("[admin] delegated_password_hash_failed",e?.name||"Error"); return json({error:"account_creation_temporarily_unavailable"},503); }
+    const badgeRole=requestedRole==="badge_operator"?await env.DB.prepare("SELECT id FROM roles WHERE code='badge_operator' AND active=1").first():null;
+    if(requestedRole==="badge_operator"&&!badgeRole)return json({error:"badge_operator_role_not_migrated"},503);
     try {
-      await env.DB.batch([
+      const statements=[
         env.DB.prepare("INSERT INTO users(id,username,display_name,password_hash,password_salt,role) VALUES(?,?,?,?,?,'hr_manager')").bind(id,username,displayName,hash,salt),
-        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"hr_account_created","user",id,"{}"),
-        ...["employees.read","employees.write","org.read"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id))
-      ]);
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,requestedRole==="badge_operator"?"badge_operator_account_created":"hr_account_created","user",id,JSON.stringify({role:requestedRole}))
+      ];
+      if(requestedRole==="badge_operator") {
+        statements.push(env.DB.prepare("INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at) VALUES(?,?,?,CURRENT_TIMESTAMP)").bind(id,badgeRole.id,user.id));
+      } else {
+        statements.push(...["employees.read","employees.write","org.read"].map(key=>env.DB.prepare("INSERT INTO user_permissions(user_id,permission_key,granted_by) VALUES(?,?,?)").bind(id,key,user.id)));
+      }
+      await env.DB.batch(statements);
     } catch(e) {
-      console.error("[admin] hr_account_transaction_failed",e?.name||"Error");
+      console.error("[admin] delegated_account_transaction_failed",e?.name||"Error");
       if(/unique|constraint/i.test(String(e?.message||""))) return json({error:"username_already_exists"},409);
       return json({error:"account_creation_temporarily_unavailable"},503);
     }
-    return json({created:true,id},201);
+    return json({created:true,id,role:requestedRole},201);
   }
 
   const identityChangeCreate=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/identity-change-requests$/i);
@@ -1755,16 +1767,19 @@ async function route(req,env) {
 
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
-    return json({requests:rows.results});
+    const sql=user.role==="system_admin"
+      ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
+      : "WITH RECURSIVE scoped_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN scoped_units parent ON child.parent_id=parent.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IN (SELECT id FROM scoped_units) ORDER BY r.submitted_at DESC LIMIT 500";
+    const rows=user.role==="system_admin"?await env.DB.prepare(sql).all():await env.DB.prepare(sql).bind(user.id).all();
+    return json({requests:rows.results||[]});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
   if(conditionMatch&&method==="POST") {
     if(!await hasPermission(env,user,"badges.condition")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
-    const current=await env.DB.prepare("SELECT status,badge_condition FROM badge_requests WHERE id=?").bind(conditionMatch[1]).first();
-    if(!current) return json({error:"badge_not_found"},404);
+    const current=await env.DB.prepare("SELECT r.status,r.badge_condition,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(conditionMatch[1]).first();
+    if(!current||!await hasScopedPermission(env,user,"badges.condition",current.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
     const results=await env.DB.batch([
@@ -1784,10 +1799,10 @@ async function route(req,env) {
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
     const original=await env.DB.prepare(
-      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active " +
+      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
-    if(!original) return json({error:"badge_not_found"},404);
+    if(!original||!await hasScopedPermission(env,user,"requests.review",original.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
@@ -1841,10 +1856,10 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
-      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active " +
+      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=? AND r.status='pending'"
     ).bind(review[1]).first();
-    if(!target) return json({error:"request_not_pending"},409);
+    if(!target||!await hasScopedPermission(env,user,"requests.review",target.org_unit_id)) return json({error:"request_not_found_or_out_of_scope"},404);
     if(data.status==="approved"&&!target.employee_active) return json({error:"employee_inactive"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
@@ -1906,8 +1921,8 @@ async function route(req,env) {
   if(photoMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
-    if(!row) return json({error:"not_found"},404);
+    const row=await env.DB.prepare("SELECT r.portrait_key,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(photoMatch[1]).first();
+    if(!row||!await hasScopedPermission(env,user,"requests.read",row.org_unit_id)) return json({error:"not_found"},404);
     const response=await getPrivateFileResponse(env,row.portrait_key);
     if(!response) return json({error:"photo_not_found"},404);
     const headers=new Headers(response.headers);headers.set("Content-Disposition","inline; filename=portrait");
@@ -1917,8 +1932,8 @@ async function route(req,env) {
   const printedMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/printed$","i"));
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until,employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
-    if(!existing) return json({error:"request_not_found"},404);
+    const existing=await env.DB.prepare("SELECT r.status,r.badge_condition,r.valid_until,r.employee_id,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
+    if(!existing||!await hasScopedPermission(env,user,"requests.print",existing.org_unit_id)) return json({error:"request_not_found"},404);
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -1953,7 +1968,8 @@ async function route(req,env) {
   if(cardMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
-    if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(!row||!await hasScopedPermission(env,user,"requests.print",row.org_unit_id)) return json({error:"badge_not_found"},404);
+    if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!row.design_id) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
