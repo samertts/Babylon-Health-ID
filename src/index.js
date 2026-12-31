@@ -631,8 +631,9 @@ async function route(req,env) {
   }
   if(path==="/api/auth/mfa/verify"&&method==="POST") {
     if(!await rateLimit(env,req,"mfa_verify",30)) return json({error:"too_many_attempts"},429);
-    const data=await bodyJson(req),challengeToken=String(data?.challenge_token||""),code=String(data?.code||"");
-    if(challengeToken.length<32||!/^\\d{6}$/.test(code)) return json({error:"invalid_mfa_challenge"},400);
+    const data=await bodyJson(req),challengeToken=String(data?.challenge_token||""),code=String(data?.code||"").trim();
+    const recoveryCode=code.toUpperCase().replace(/-/g,"");
+    if(challengeToken.length<32||(!/^\\d{6}$/.test(code)&&! /^[A-Z2-7]{16}$/.test(recoveryCode))) return json({error:"invalid_mfa_challenge"},400);
     const challengeHash=await digest(challengeToken);
     const challenge=await env.DB.prepare("SELECT c.token_hash,c.user_id,c.expires_at,c.attempts,u.username,u.display_name,u.role,u.active,u.mfa_enabled,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM auth_mfa_challenges c JOIN users u ON u.id=c.user_id WHERE c.token_hash=?").bind(challengeHash).first();
     if(!challenge||!challenge.active||!challenge.mfa_enabled||challenge.expires_at<Math.floor(Date.now()/1000)||challenge.attempts>=5) {
@@ -642,7 +643,16 @@ async function route(req,env) {
     let secret="";
     try{secret=await decryptAdminMfaSecret(env,challenge.mfa_secret_iv,challenge.mfa_secret_ciphertext);}
     catch{return json({error:"mfa_verification_unavailable"},503);}
-    if(!await verifyTotp(secret,code)) {
+    let mfaMethod="totp",codeValid=await verifyTotp(secret,code);
+    if(!codeValid&&/^[A-Z2-7]{16}$/.test(recoveryCode)) {
+      const recoveryHash=await digest(recoveryCode);
+      const recovery=await env.DB.prepare("SELECT id FROM user_mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(challenge.user_id,recoveryHash).first();
+      if(recovery) {
+        await env.DB.prepare("UPDATE user_mfa_recovery_codes SET used_at=CURRENT_TIMESTAMP WHERE id=? AND used_at IS NULL").bind(recovery.id).run();
+        codeValid=true;mfaMethod="recovery_code";
+      }
+    }
+    if(!codeValid) {
       const attempts=Number(challenge.attempts||0)+1;
       await env.DB.prepare("UPDATE auth_mfa_challenges SET attempts=? WHERE token_hash=?").bind(attempts,challengeHash).run();
       if(attempts>=5) await env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash).run();
@@ -652,7 +662,7 @@ async function route(req,env) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM auth_mfa_challenges WHERE token_hash=?").bind(challengeHash),
       env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)").bind(await digest(token),challenge.user_id,expires),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),challenge.user_id,"login_mfa_verified","user",challenge.user_id,"{}")
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),challenge.user_id,"login_mfa_verified","user",challenge.user_id,JSON.stringify({method:mfaMethod}))
     ]);
     return json({user:{username:challenge.username,display_name:challenge.display_name,role:challenge.role,mfa_enabled:true}},200,{"Set-Cookie":COOKIE+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+SESSION_TTL});
   }
@@ -892,13 +902,17 @@ async function route(req,env) {
     if(String(env.ADMIN_MFA_ENCRYPTION_KEY||"").length<32) return json({error:"admin_mfa_encryption_not_configured"},503);
     const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
     const encrypted=await encryptAdminMfaSecret(env,secret);
-    await env.DB.prepare("UPDATE users SET mfa_secret_ciphertext=?,mfa_secret_iv=?,mfa_enabled=0,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-      .bind(encrypted.ciphertext,encrypted.iv,user.id).run();
+    const recoveryCodes=Array.from({length:10},()=>base32Encode(crypto.getRandomValues(new Uint8Array(10))).match(/.{1,4}/g).join("-"));
+    const statements=[
+      env.DB.prepare("UPDATE users SET mfa_secret_ciphertext=?,mfa_secret_iv=?,mfa_enabled=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(encrypted.ciphertext,encrypted.iv,user.id),
+      env.DB.prepare("DELETE FROM user_mfa_recovery_codes WHERE user_id=?").bind(user.id),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"mfa_enrollment_started","user",user.id,"{}")
+    ];
+    for(const code of recoveryCodes) statements.push(env.DB.prepare("INSERT INTO user_mfa_recovery_codes(id,user_id,code_hash) VALUES(?,?,?)").bind(crypto.randomUUID(),user.id,await digest(code.replace(/-/g,""))));
+    await env.DB.batch(statements);
     const issuer=encodeURIComponent("Babylon Health ID"),label=encodeURIComponent(user.username);
     const otpauthUrl="otpauth://totp/"+issuer+":"+label+"?secret="+secret+"&issuer="+issuer+"&algorithm=SHA1&digits=6&period=30";
-    await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
-      .bind(crypto.randomUUID(),user.id,"mfa_enrollment_started","user",user.id,"{}").run();
-    return json({secret,otpauth_url:otpauthUrl,issuer:"Babylon Health ID",account:user.username});
+    return json({secret,otpauth_url:otpauthUrl,recovery_codes:recoveryCodes,issuer:"Babylon Health ID",account:user.username});
   }
   if(path==="/api/admin/mfa/confirm"&&method==="POST") {
     if(!user||!["system_admin","hr_manager"].includes(user.role)) return json({error:"forbidden"},403);
