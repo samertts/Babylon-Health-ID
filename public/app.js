@@ -846,14 +846,15 @@ async function loadEmployees(){try{
  });
  $("#employeeRows").querySelectorAll("[data-identity-change]").forEach(b=>b.onclick=async()=>{
   const employee=window.employeeCache.find(x=>x.id===b.dataset.identityChange);if(!employee)return;
-  const employeeNumber=await adminDialog({title:"الرقم الوظيفي الجديد",message:"اتركه فارغاً إذا لم يكن ضمن التغيير.",mode:"text"});if(employeeNumber===null)return;
-  const nationalId=await adminDialog({title:"الرقم الوطني الجديد",message:"اتركه فارغاً إذا لم يكن ضمن التغيير. لا يُخزن الرقم الخام.",mode:"text"});if(nationalId===null)return;
-  if(!employeeNumber.trim()&&!nationalId.trim()){msg("أدخل قيمة واحدة على الأقل.");return;}
+  const employeeNumber=await adminDialog({title:"الرقم الوظيفي الجديد",message:"أدخل - إذا لم يكن الرقم الوظيفي ضمن التغيير.",mode:"text"});if(employeeNumber===null)return;
+  const nationalId=await adminDialog({title:"الرقم الوطني الجديد",message:"أدخل - إذا لم يكن الرقم الوطني ضمن التغيير. لا يُخزن الرقم الخام.",mode:"text"});if(nationalId===null)return;
+  const requestedEmployeeNumber=employeeNumber.trim()==="-"?"":employeeNumber.trim();const requestedNationalId=nationalId.trim()==="-"?"":nationalId.trim();
+  if(!requestedEmployeeNumber&&!requestedNationalId){msg("أدخل قيمة واحدة على الأقل.");return;}
   const method=await adminDialog({title:"طريقة التحقق",message:"حدد طريقة مراجعة الإثبات.",mode:"choice",options:[{value:"in_person_document_review",label:"مطابقة البطاقة حضورياً"},{value:"official_hr_record",label:"سجل موارد بشرية رسمي"}]});if(!method)return;
   const evidence=await adminDialog({title:"مرجع الإثبات الرسمي",message:"أدخل رقم كتاب أو سجل داخلي، دون إدخال بيانات وطنية أو سرية.",mode:"text"});if(!evidence)return;
   const reason=await adminDialog({title:"سبب تغيير الهوية",message:"اكتب سبباً إدارياً واضحاً (10 أحرف على الأقل).",mode:"text"});if(!reason)return;
   try{
-   await api("/api/hr/employees/"+encodeURIComponent(employee.id)+"/identity-change-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:employeeNumber.trim()||undefined,national_id:nationalId.trim()||undefined,verification_method:method,evidence_reference:evidence.trim(),reason:reason.trim()})});
+   await api("/api/hr/employees/"+encodeURIComponent(employee.id)+"/identity-change-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:requestedEmployeeNumber||undefined,national_id:requestedNationalId||undefined,verification_method:method,evidence_reference:evidence.trim(),reason:reason.trim()})});
    msg("تم تسجيل الطلب بانتظار مراجعة مسؤول النظام. لم تتغير بيانات الموظف بعد.",true);
   }catch(error){const labels={identity_change_request_already_pending:"يوجد طلب معلق لهذا الموظف.",employee_number_already_in_use:"الرقم الوظيفي المقترح مستخدم.",national_id_already_in_use:"الرقم الوطني المقترح مرتبط بموظف آخر.",identity_values_unchanged:"القيم الجديدة مطابقة للحالية."};msg(labels[error.message]||error.message);}
  });
