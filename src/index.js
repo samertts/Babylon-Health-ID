@@ -294,7 +294,7 @@ async function hasScopedPermission(env,user,key,orgUnitId){
  )
  SELECT 1 AS allowed
  FROM user_permission_scopes scope
- JOIN user_permissions permission ON permission.user_id=scope.user_id AND permission.permission_key=scope.permission_key
+
  WHERE scope.user_id=? AND scope.permission_key=? AND scope.org_unit_id IN (SELECT id FROM ancestors)
  LIMIT 1`).bind(orgUnitId,user.id,key).first();
  return !!row;
@@ -956,7 +956,7 @@ async function route(req,env) {
     ]);}catch{return json({error:"role_code_already_exists_or_database_error"},409);}
     return json({created:true,id},201);
   }
-  const rolePermissions=path.match(/^\\/api\\/admin\\/roles\\/([0-9a-f-]+)\\/permissions$/i);
+  const rolePermissions=path.match(/^\/api\/admin\/roles\/([0-9a-f-]+)\/permissions$/i);
   if(rolePermissions&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
     const data=await bodyJson(req);
@@ -973,7 +973,7 @@ async function route(req,env) {
     ]);}catch{return json({error:"role_permission_update_failed"},503);}
     return json({updated:true,permissions});
   }
-  const userRole=path.match(/^\\/api\\/admin\\/users\\/([0-9a-f-]+)\\/role$/i);
+  const userRole=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/role$/i);
   if(userRole&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
     if(userRole[1]===user.id)return json({error:"system_admin_assignment_is_immutable"},409);
