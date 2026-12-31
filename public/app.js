@@ -186,6 +186,7 @@ function applyDelegatedDashboardAccess(grants){
  }
  const hasAdminPages=pages.some(([id,allowed])=>allowed&&id!=="usersSection"&&id!=="hrAccountsSection");
  $("#adminPanel").hidden=!hasAdminPages;
+ if(window.currentUserRole==="badge_operator"&&grants.has("requests.read"))$("#adminPanel")._activatePage?.("requestsSection");
 }
 window.addEventListener("popstate",()=>{
  const visiblePanel=$("#adminPanel:not([hidden])")||$("#hrPanel:not([hidden])");
