@@ -205,7 +205,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,true);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
    $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
@@ -1179,3 +1179,103 @@ function initializeLoginExperience(){
  [username,password].forEach(field=>field.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();submit();}}));
 }
 initializeLoginExperience();
+
+/* Local platform assistant: task guidance and navigation without transmitting user data. */
+function initializePlatformAssistant(){
+ const launcher=$("#assistantLauncher"),dialog=$("#assistantDialog"),close=$("#assistantClose"),form=$("#assistantForm"),input=$("#assistantInput"),messages=$("#assistantMessages");
+ if(!launcher||!dialog||launcher.dataset.ready==="1")return;
+ launcher.dataset.ready="1";
+ const routes=[
+  {keys:["الرئيسية","لوحة","dashboard"],id:"homeSection",label:"الرئيسية"},
+  {keys:["احصائ","إحصائ","مؤشر"],id:"statsSection",label:"الإحصائيات"},
+  {keys:["موظف","سجل الموظف","الموظفين"],id:"employeesSection",label:"سجل الموظفين"},
+  {keys:["استيراد","اكسل","excel"],id:"importSection",label:"استيراد Excel"},
+  {keys:["هيكل","مركز صحي","شعبة","وحدة تنظيم"],id:"orgSection",label:"الهيكل التنظيمي"},
+  {keys:["حساب","صلاح","تفويض"],id:"usersSection",label:"الحسابات والصلاحيات"},
+  {keys:["تدقيق","audit"],id:"auditSection",label:"سجل التدقيق"},
+  {keys:["تصميم","طباعة","باج"],id:"designsSection",label:"التصاميم والطباعة"},
+  {keys:["طلب","طلبات"],id:"requestsSection",label:"طلبات الباج"},
+  {keys:["حسابات الموارد","مدير الموارد"],id:"hrAccountsSection",label:"حسابات الموارد البشرية"}
+ ];
+ const normalize=value=>String(value||"").toLocaleLowerCase("ar").replace(/[أإآ]/g,"ا").replace(/[ًٌٍَُِّْ]/g,"").trim();
+ const pageLabels={
+  homeSection:"الرئيسية",statsSection:"الإحصائيات",employeesSection:"سجل الموظفين",
+  importSection:"استيراد Excel",directorySection:"دليل الموظفين",usersSection:"الحسابات والصلاحيات",
+  auditSection:"سجل التدقيق",designsSection:"التصاميم والطباعة",requestsSection:"طلبات الباج",
+  orgSection:"الهيكل التنظيمي",brandingSection:"الشعار",hrAccountsSection:"حسابات الموارد البشرية"
+ };
+ function currentPage(){
+  const hash=location.hash.replace(/^#/,"");
+  if(hash&&pageLabels[hash])return {id:hash,label:pageLabels[hash]};
+  const visible=[...document.querySelectorAll("#adminPanel .dashboard-section,#hrPanel .dashboard-section")]
+   .filter(node=>!node.closest("[hidden]")&&node.getBoundingClientRect().height>0);
+  const active=visible.find(node=>node.id&&pageLabels[node.id]);
+  return active?{id:active.id,label:pageLabels[active.id]}:null;
+ }
+ function append(text,kind="assistant",link=null){
+  const p=document.createElement("p");p.className="assistant-message"+(kind==="user"?" user":"");p.textContent=text;
+  if(link){const a=document.createElement("a");a.href="#"+link.id;a.textContent="فتح "+link.label;a.dataset.assistantRoute=link.id;p.append(document.createTextNode(" "),a);}
+  messages.append(p);messages.scrollTop=messages.scrollHeight;
+ }
+ function navigate(id){
+  const targets=["#adminPanel","#hrPanel"].map(selector=>$(selector)?.querySelector(".dashboard-nav a[href='#"+id+"']")).filter(Boolean);
+  const target=targets.find(link=>!link.hidden&&!link.closest("[hidden]"));
+  if(!target){append("هذه الصفحة غير متاحة في صلاحيات الحساب الحالي. إذا كنت تحتاجها، اطلب من مسؤول النظام مراجعة التفويض.");return false;}
+  target.click();return true;
+ }
+ function answer(raw){
+  const q=normalize(raw);
+  if(!q)return;
+  append(raw,"user");
+  const page=currentPage();
+  if(/هذه الصفحة|هنا|ماذا.*(افعل|اسوي|يمكنني)|كيف استخدم/.test(q)&&page){
+   const guidance={
+    requestsSection:"راجع الطلبات، افتح تفاصيل كل طلب، ثم نفّذ الاعتماد أو الرفض وفق الصلاحية والإجراءات الرسمية.",
+    employeesSection:"أضف سجلاً بعد التحقق من الرقم الوظيفي والهوية والارتباط التنظيمي. راجع التكرار قبل الحفظ.",
+    importSection:"ابدأ بملف Excel تجريبي، راجع المعاينة والأخطاء والتحذيرات، ولا تعتمد الدفعة قبل مطابقة المصدر.",
+    designsSection:"ارفع الوجهين، راجع القياسات ومناطق الأمان، ثم اختبر QR والطباعة الفعلية قبل اعتماد التصميم.",
+    orgSection:"حافظ على التسلسل القطاع ثم الشعبة ثم المركز ثم الوحدة، ولا تنقل وحدة قبل مراجعة تبعياتها.",
+    usersSection:"امنح أقل مجموعة صلاحيات لازمة، وتحقق من نطاق العمل قبل تفعيل الحساب."
+   };
+   append("أنت الآن في صفحة "+page.label+". "+(guidance[page.id]||"استخدم أدوات الصفحة الظاهرة، وتحقق من نتيجة العملية قبل الانتقال."));
+   return;
+  }
+  if(/نسيت|مشكلة.*دخول|تسجيل الدخول|كلمة المرور|دخول/.test(q)){
+   append("تحقق من اسم المستخدم وكلمة المرور واتصال الإنترنت. إذا استمر الرفض، اطلب من مسؤول النظام فحص حالة الحساب. لا تشارك كلمة المرور أو رمز التهيئة مع أي شخص.");
+   return;
+  }
+  if(/نسخ.*احتياط|backup|استعاده|استعادة/.test(q)){
+   append("النسخ الاحتياطي والاستعادة يجب أن ينفذا بإجراء موثق وعلى بيئة معزولة أولاً. لا توجد هنا أداة استعادة إنتاجية؛ لا ترفع نسخ قواعد البيانات أو صور الموظفين إلى GitHub.");
+   return;
+  }
+  if(/كاميرا|ocr|بطاق.*وطني/.test(q)){
+   append("من صفحة خدمات الموظفين افتح كاميرا البطاقة ثم التقط الصورة لقراءة النص محلياً. راجع الاسم والرقم يدوياً قبل التحقق. OCR لا يثبت أصالة البطاقة ولا يحل محل التدقيق الإداري.");
+   return;
+  }
+  if(/مساعد|ذكاء اصطناعي|ai/.test(q)){
+   append("هذه نسخة إرشادية محلية. لا يوجد حالياً مزود نموذج ذكاء اصطناعي موصول؛ لذلك لن أدّعي تنفيذ تحليل ذكي غير متاح. يمكن توسيعها لاحقاً إلى مساعد مؤسسي بعد اعتماد مزود آمن وسياسة خصوصية.");
+   return;
+  }
+  const route=routes.find(item=>item.keys.some(key=>q.includes(normalize(key))));
+  if(route){
+   if(navigate(route.id))append("تجد هذه الوظيفة في صفحة "+route.label+". استخدم أدوات الصفحة للبحث أو تنفيذ الإجراء.");
+   return;
+  }
+  if(/بحث|ابحث/.test(q)){
+   const inputMap=[["موظف","employeeSearch"],["طلب","requestSearch"],["تدقيق","auditSearch"],["تصميم","designSearch"],["حساب","hrSearch"],["هيكل","orgSearch"]];
+   const match=inputMap.find(([word])=>q.includes(word));
+   if(match&&$("#"+match[1])&&!$("#"+match[1]).closest(".admin-page")?.hidden){
+    $("#"+match[1]).focus();append("وضعت المؤشر في حقل البحث المناسب. اكتب الاسم أو الرقم أو الكلمة المطلوبة.");return;
+   }
+  }
+  append("لم أحدد المهمة بدقة. جرّب ذكر اسم الصفحة أو العملية، مثل: طلبات الباج، سجل الموظفين، استيراد Excel، الصلاحيات، أو الطباعة.");
+ }
+ launcher.addEventListener("click",()=>{dialog.hidden=false;const page=currentPage();if(page&&messages.dataset.contextPage!==page.id){append("سياق الصفحة الحالية: "+page.label+". يمكنك أن تسأل: ماذا يمكنني أن أفعل هنا؟");messages.dataset.contextPage=page.id;}input.focus();});
+ close.addEventListener("click",()=>{dialog.hidden=true;launcher.focus();});
+ form.addEventListener("submit",event=>{event.preventDefault();const value=input.value.trim();if(!value)return;input.value="";answer(value);});
+ dialog.addEventListener("click",event=>{const link=event.target.closest("[data-assistant-route]");if(link){event.preventDefault();if(navigate(link.dataset.assistantRoute))dialog.hidden=true;}});
+ document.querySelectorAll("[data-assistant-prompt]").forEach(button=>button.addEventListener("click",()=>answer(button.dataset.assistantPrompt)));
+ document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"){event.preventDefault();dialog.hidden=false;input.focus();}if(event.key==="Escape"&&!dialog.hidden){dialog.hidden=true;launcher.focus();}});
+ document.querySelectorAll(".workspace-tile[href^='#']").forEach(tile=>tile.addEventListener("click",event=>{const id=tile.getAttribute("href").slice(1);const navs=["#adminPanel","#hrPanel"].map(selector=>$(selector)?.querySelector(".dashboard-nav a[href='#"+id+"']")).filter(Boolean);const nav=navs.find(link=>!link.hidden&&!link.closest("[hidden]"));if(nav){event.preventDefault();nav.click();}}));
+}
+initializePlatformAssistant();
