@@ -716,7 +716,7 @@ async function route(req,env) {
   if(path==="/api/public/badge-status"&&method==="GET") {
     if(!await rateLimit(env,req,"badge_status")) return json({error:"too_many_attempts"},429);
     const number=String(url.searchParams.get("number")||"").trim().toUpperCase();
-    if(!/^BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})$/.test(number)) return json({valid:false,status:"invalid_number"},400);
+    if(!/^BHID-[0-9]{4}-(?:[A-F0-9]{10}|[A-F0-9]{20})$/.test(number)) return json({valid:false,status:"invalid_number"},400);
     const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until,revoked_at FROM badge_requests WHERE badge_number=?").bind(number).first();
     if(!badge) return json({valid:false,status:"not_found"});
     const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
@@ -1792,7 +1792,7 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const sql=user.role==="system_admin"
       ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.renewal_of_request_id,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
-      : "WITH RECURSIVE scoped_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN scoped_units parent ON child.parent_id=parent.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IN (SELECT id FROM scoped_units) ORDER BY r.submitted_at DESC LIMIT 500";
+      : "WITH RECURSIVE scoped_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN scoped_units parent ON child.parent_id=parent.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.renewal_of_request_id,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IN (SELECT id FROM scoped_units) ORDER BY r.submitted_at DESC LIMIT 500";
     const rows=user.role==="system_admin"?await env.DB.prepare(sql).all():await env.DB.prepare(sql).bind(user.id).all();
     return json({requests:rows.results||[]});
   }
