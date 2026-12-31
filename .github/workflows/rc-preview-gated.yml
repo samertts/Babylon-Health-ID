@@ -122,8 +122,8 @@ jobs:
           if (health.status !== "ok" || health.database_schema_ready !== true || health.private_storage !== true) {
             throw new Error("Preview health gate failed: D1 schema or private KV is not ready.");
           }
-          if (setup.database_schema_ready !== true || setup.private_storage_configured !== true) {
-            throw new Error("Preview setup gate failed: database schema or private storage is not ready.");
+          if (setup.database_schema_ready !== true || setup.private_storage_configured !== true || setup.bootstrap_configured !== true || setup.identity_verification_configured !== true) {
+            throw new Error("Preview setup gate failed: schema, private storage, bootstrap secret, or identity pepper is not ready.");
           }
           console.log("Preview read-only health and setup checks passed.");
           NODE
