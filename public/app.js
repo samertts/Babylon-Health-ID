@@ -776,7 +776,12 @@ $("#addEmployee").onclick=async()=>{try{
  if(!candidate.valid)throw Error(candidate.error);
  const current=window.employeeCache||[];
  if(!id&&current.some(item=>normalizeEmployeeNumberKey(item.employee_number)===normalizeEmployeeNumberKey(candidate.employee_number)))throw Error("الرقم الوظيفي موجود مسبقاً في سجل الموظفين.");
- const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};
+ let reason="";
+ if(id){
+  reason=await adminDialog({title:"سبب تعديل بيانات الموظف",message:"سجّل سبب التعديل الإداري. لا يمكن تغيير الرقم الوظيفي أو الهوية الوطنية من هذا النموذج؛ يتطلب ذلك طلب تحقق واعتماداً منفصلاً.",mode:"text"});
+  if(!reason)return;
+ }
+ const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null,reason};
  await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
  msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();
  }catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
@@ -837,8 +842,9 @@ async function loadEmployees(){try{
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
-  if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
-  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
+  const reason=await adminDialog({title:b.dataset.active==="0"?"سبب إيقاف الخدمة":"سبب إعادة التفعيل",message:"يجب تسجيل سبب إداري لا يقل عن 3 أحرف. سيتم حفظه في السجل التاريخي والتدقيق.",mode:"text"});
+  if(!reason)return;
+  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1",reason})});msg("تم تحديث حالة الموظف وتسجيل السبب.",true);await loadEmployees();}
   catch(e){msg(e.message);}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
@@ -851,7 +857,7 @@ async function loadEmployees(){try{
 async function loadEmployeeHistory(id){
  try{
   const d=await api("/api/hr/employees/"+encodeURIComponent(id)+"/history");
-  $("#employeeHistoryRows").innerHTML=(d.history||[]).map(x=>"<tr><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.valid_from||"—")+"</td><td>"+esc(x.valid_to||"حالي")+"</td><td>"+esc(x.reason||"—")+"</td><td>"+esc(x.changed_by||"ترحيل سابق")+"</td></tr>").join("")||"<tr><td colspan='5'>لا يوجد سجل تاريخي.</td></tr>";
+  $("#employeeHistoryRows").innerHTML=(d.history||[]).map(x=>"<tr><td>"+esc(x.event_type||"تغيير")+"</td><td>"+esc(x.occurred_at||"—")+"</td><td>"+esc(x.details||"—")+"</td><td>"+esc(x.reason||"—")+"</td><td>"+esc(x.changed_by||"—")+"</td></tr>").join("")||"<tr><td colspan='5'>لا يوجد سجل تاريخي.</td></tr>";
   $("#employeeHistoryPanel").hidden=false;$("#employeeMovePanel").hidden=true;
  }catch(e){msg("تعذر تحميل سجل التنقلات: "+e.message);}
 }
