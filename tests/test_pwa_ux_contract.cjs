@@ -8,6 +8,8 @@ const html = fs.readFileSync("public/index.html", "utf8");
 assert.match(sw, /babylon-health-id-shell-v5/, "updated shell must use a new cache version for safe upgrades");
 assert.match(sw, /\.catch\(\(\) => cached \|\| Response\.error\(\)\)/,
   "shell cache refresh must gracefully fall back when network refresh fails");
+assert.match(sw, /try\s*\{\s*const cache = await caches\.open\(CACHE_NAME\);\s*await cache\.put\(request, response\.clone\(\)\);\s*\}\s*catch\s*\{\}/,
+  "a cache storage failure must not discard a successful network response");
 assert.match(sw, /if \(url\.pathname\.startsWith\("\/api\/"\)\) return;/,
   "API responses must never enter the service-worker cache");
 assert.match(sw, /key !== OCR_CACHE_NAME/,
