@@ -31,6 +31,7 @@ It is missing the Firebase bindings required by the current Worker:
 - `FIREBASE_MEASUREMENT_ID` (needed for Analytics)
 - `FIREBASE_VAPID_KEY`
 - `FCM_SERVICE_ACCOUNT_JSON`
+- `ADMIN_MFA_ENCRYPTION_KEY` (required to encrypt TOTP secrets for privileged accounts)
 
 The Production Worker has bindings with these names, but secret values were not read or copied. The Worker code uses `FCM_SERVICE_ACCOUNT_JSON`; a separate binding named `FIREBASE_SERVICE_ACCOUNT_JSON` is not read by the current sender implementation.
 
@@ -56,7 +57,7 @@ Notification payloads must not contain national IDs, phone numbers, portrait URL
 
 ## Versioned push-token encryption and rotation
 
-Migration `0015_push_token_key_version.sql` adds `token_key_version`; existing rows default to `legacy` and remain decryptable using `PUSH_TOKEN_ENCRYPTION_KEY`. This additive migration was applied and read back on the isolated Preview D1 on 2026-12-31. The Preview subscription table had zero device registrations at migration time. Production was not modified.
+Migration `0015_push_token_key_version.sql` adds `token_key_version`; existing rows default to `legacy` and remain decryptable using `PUSH_TOKEN_ENCRYPTION_KEY`. This additive migration was applied and read back on the isolated Preview D1 on 2026-12-31. The Preview subscription table had zero device registrations at migration time. Migration `0016_admin_totp_mfa.sql` was also applied to Preview, where the users table was empty. `ADMIN_MFA_ENCRYPTION_KEY` is not yet configured, so MFA enrollment remains blocked until that secret is added. Production was not modified.
 
 A controlled V2 rotation is implemented as a system-admin-only, audited batch operation:
 - Add secret `PUSH_TOKEN_ENCRYPTION_KEY_V2` with at least 32 random characters.
