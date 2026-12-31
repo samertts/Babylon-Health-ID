@@ -4,6 +4,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync("public/app.js", "utf8");
 const serviceWorker = fs.readFileSync("public/sw.js", "utf8");
+const workerSource = fs.readFileSync("src/index.js", "utf8");
 const start = source.indexOf("function normalizeOcrDigits(");
 const end = source.indexOf("function prepareOcrImage(", start);
 assert.ok(start >= 0 && end > start, "OCR helper functions must exist");
@@ -51,5 +52,13 @@ assert.equal(swContext.__isOcrAsset(new URL("https://tessdata.projectnaptha.com/
 assert.equal(swContext.__isOcrAsset(new URL("https://example.com/ara.traineddata.gz")), false);
 assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/other-package/index.js")), false);
 
+
+assert.ok(workerSource.includes("معاينة الباج قبل الطباعة"), "badge print page must identify itself as a preview");
+assert.ok(workerSource.includes("الوجه الأمامي – 54 × 86 مم"), "preview must label the badge front");
+assert.ok(workerSource.includes("الوجه الخلفي – 54 × 86 مم"), "preview must label the badge back");
+assert.ok(workerSource.includes("preview-stage"), "front and back must be shown together before printing");
+assert.ok(workerSource.includes("window.print()"), "preview must provide an explicit print action");
+assert.ok(workerSource.includes('hasPermission(env,user,"requests.print")'), "badge preview must remain protected by print permission");
+assert.ok(workerSource.includes('row.badge_condition!=="active"'), "preview must reject inactive, lost, or damaged badges");
 
 process.stdout.write("OCR contract checks passed.\n");
