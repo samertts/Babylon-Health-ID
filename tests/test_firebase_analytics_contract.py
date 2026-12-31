@@ -1,0 +1,38 @@
+from pathlib import Path
+import unittest
+
+
+class FirebaseAnalyticsContractTests(unittest.TestCase):
+    def test_analytics_is_loaded_only_as_a_consent_gated_dynamic_module(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        self.assertIn('import("/analytics.js")', app)
+        self.assertIn('localStorage.getItem(CONSENT_KEY)', analytics)
+        self.assertIn('consent !== "denied"', analytics)
+        self.assertIn('if (consent === "granted")', analytics)
+
+    def test_firebase_consent_uses_the_documented_single_argument_api(self):
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        self.assertIn('setConsent({', analytics)
+        self.assertNotIn('setConsent(analyticsInstance,', analytics)
+        self.assertIn('analytics_storage: "granted"', analytics)
+        self.assertIn('ad_storage: "denied"', analytics)
+        self.assertIn('ad_user_data: "denied"', analytics)
+        self.assertIn('ad_personalization: "denied"', analytics)
+
+    def test_analytics_measurement_id_is_optional_for_push_readiness(self):
+        worker = Path("src/index.js").read_text(encoding="utf-8")
+        self.assertIn('measurementId:env.FIREBASE_MEASUREMENT_ID||""', worker)
+        self.assertIn('firebaseRequired=["apiKey","authDomain","projectId","messagingSenderId","appId"]', worker)
+        self.assertIn('!!env.FIREBASE_VAPID_KEY', worker)
+
+    def test_content_security_policy_allows_only_required_analytics_hosts(self):
+        worker = Path("src/index.js").read_text(encoding="utf-8")
+        self.assertIn("https://www.google-analytics.com", worker)
+        self.assertIn("https://region1.google-analytics.com", worker)
+        self.assertIn("https://analytics.google.com", worker)
+        self.assertIn("https://firebase.googleapis.com", worker)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
