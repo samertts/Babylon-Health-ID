@@ -653,13 +653,13 @@ async function route(req,env) {
     // Enforce the five-device limit in the same atomic D1 statement as the insert.
     // A separate COUNT followed by INSERT races when several devices register concurrently.
     const inserted=await env.DB.prepare(
-      "INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,active) " +
-      "SELECT ?,e.id,?,?,?,1 FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
+      "INSERT INTO badge_push_subscriptions(id,employee_id,token_hash,token_ciphertext,token_iv,token_key_version,active) " +
+      "SELECT ?,e.id,?,?,?,?,1 FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
       "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
       "AND (EXISTS (SELECT 1 FROM badge_push_subscriptions existing WHERE existing.token_hash=?) " +
       "OR (SELECT COUNT(*) FROM badge_push_subscriptions active WHERE active.employee_id=e.id AND active.active=1)<5) " +
-      "ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,active=1,updated_at=CURRENT_TIMESTAMP"
-    ).bind(id,tokenHash,encrypted.ciphertext,encrypted.iv,verificationHash,now,tokenHash).run();
+      "ON CONFLICT(token_hash) DO UPDATE SET employee_id=excluded.employee_id,token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,token_key_version=excluded.token_key_version,active=1,updated_at=CURRENT_TIMESTAMP"
+    ).bind(id,tokenHash,encrypted.ciphertext,encrypted.iv,encrypted.keyVersion,verificationHash,now,tokenHash).run();
     if(!inserted?.meta?.changes) {
       const latest=await env.DB.prepare(
         "SELECT v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?"
