@@ -25,3 +25,21 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 83d2ce82c97f4df0a026442a83fa3776
+      - name: Verify deployed Preview health
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 3 https://babylon-health-id-preview.fetphash.workers.dev/api/health)"
+          echo "$response" | jq -e '.status == "ok" and .database == true and .database_schema_ready == true and .private_storage == true' >/dev/null
+          echo "Preview health check passed."
+      - name: Report Firebase push readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error https://babylon-health-id-preview.fetphash.workers.dev/api/public/push-config)"
+          enabled="$(printf '%s' "$response" | jq -r '.enabled')"
+          if [ "$enabled" = "true" ]; then
+            echo "Firebase push configuration is enabled."
+          else
+            echo "::warning::Firebase push is not fully configured in Preview. Deployment remains healthy, but FCM device tests are blocked until Firebase project configuration and sender credentials are added."
+          fi
