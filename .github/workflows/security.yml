@@ -1,7 +1,7 @@
 name: Security analysis
 on:
   push:
-    branches: [main, "release/badge-identity-current-main"]
+    branches: [main, "release/badge-identity-current-main", "feature/custom-badge-dimensions-2026-12-31"]
   pull_request:
     branches: [main, "release/badge-identity-current-main"]
   schedule:
