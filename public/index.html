@@ -97,6 +97,39 @@ button[aria-busy="true"]{cursor:progress;opacity:.8}
  .table-wrap tbody td:empty::after{content:"—";color:var(--muted)}
  .table-wrap tbody td button{max-width:100%;margin:2px 0;white-space:normal}
 }
+
+/* Workspace redesign */
+.admin-welcome{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 22px;margin:12px 0;background:linear-gradient(120deg,#092e57,#174e7d);color:#fff;border-radius:16px}
+.admin-welcome h2{color:#fff;margin:0;font-size:clamp(1.2rem,2.5vw,1.65rem)}
+.admin-welcome .muted{color:#dce8f3;margin:4px 0 0}
+.admin-welcome .panel-kicker{color:#f0cf78}
+.admin-date{font-size:13px;color:#e1edf8;white-space:nowrap}
+.workspace-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 22px}
+.workspace-tile{display:flex;flex-direction:column;gap:5px;min-height:112px;padding:16px;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 4px 16px #092e5709;transition:border-color .15s,transform .15s}
+.workspace-tile:hover{border-color:#8aa9c5;transform:translateY(-2px)}
+.workspace-tile strong{color:var(--navy);font-size:15px}
+.workspace-tile span{font-size:13px;color:var(--muted)}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.assistant-shell{position:fixed;left:20px;bottom:18px;z-index:80;direction:rtl}
+.assistant-launcher{border-radius:999px;padding:12px 18px;background:#0b3b68;color:#fff;box-shadow:0 8px 28px #092e5740;border:1px solid #ffffff30}
+.assistant-dialog{position:absolute;left:0;bottom:58px;width:min(410px,calc(100vw - 28px));max-height:min(72vh,650px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 60px #092e5730;padding:16px}
+.assistant-dialog[hidden]{display:none!important}
+.assistant-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.assistant-head h2{font-size:1.1rem;margin:0}
+.assistant-head button{min-height:34px;padding:5px 10px}
+.assistant-messages{display:grid;gap:9px;max-height:260px;overflow:auto;padding:8px 2px}
+.assistant-message{margin:0;padding:10px 12px;border-radius:11px;background:#f1f5f9;line-height:1.7;font-size:14px}
+.assistant-message.user{background:#e8f1fa;border-right:3px solid #477da8}
+.assistant-message a{color:#155b91;font-weight:700}
+.assistant-suggestions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.assistant-suggestions button{font-size:12px;min-height:34px;padding:5px 9px;margin:0;background:#edf2f7;color:#173d60}
+.assistant-input-row{display:flex;gap:7px}
+.assistant-input-row input{min-width:0;flex:1}
+.assistant-input-row button{margin:0}
+.assistant-disclaimer{font-size:11px;color:var(--muted);margin:10px 0 0}
+@media(max-width:760px){.workspace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-welcome{align-items:flex-start;flex-direction:column}.assistant-shell{left:10px;bottom:10px}.assistant-dialog{bottom:54px}}
+@media(max-width:420px){.workspace-grid{grid-template-columns:1fr}.workspace-tile{min-height:80px}.assistant-dialog{width:calc(100vw - 20px)}}
+
 </style>
 <script src="/app.js" defer></script></head>
 <body><a class="skip-link" href="#main-content">تجاوز إلى المحتوى</a><header><div class="wrap brand"><img id="officialLogo" class="logo" src="/api/public/logo" alt="شعار دائرة صحة بابل"><div id="logoFallback" class="logo-fallback" hidden aria-label="شعار دائرة صحة بابل">دائرة صحة بابل</div><div><h1>منصة الهويات الوظيفية</h1><p>وزارة الصحة – دائرة صحة بابل – قطاع الهاشمية</p></div></div><nav class="quick-nav" aria-label="روابط سريعة"><a href="#verifyPanel">خدمات الموظفين</a><a href="#loginBox">دخول الإدارة</a></nav><div class="wrap" style="padding-top:8px"><button id="installApp" class="secondary" type="button" hidden>إضافة منصة الباج إلى الشاشة الرئيسية</button></div></header>
