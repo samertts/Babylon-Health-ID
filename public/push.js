@@ -1,7 +1,7 @@
-import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
   getMessaging, getToken, deleteToken, isSupported, onMessage
-} from "https://www.gstatic.com/firebasejs/13.0.0/firebase-messaging.js";
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-messaging.js";
 
 (() => {
   "use strict";
