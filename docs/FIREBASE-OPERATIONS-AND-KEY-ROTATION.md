@@ -70,10 +70,15 @@ A controlled V2 rotation is implemented as a system-admin-only, audited batch op
 
 Never change the active version before the V2 secret is present. Never delete the legacy key while any row still has `token_key_version='legacy'`. Do not run this rotation against Production without a separately approved change window and a tested backup.
 
+## Firebase identifier lifecycle
+
+Firebase's current documentation recommends Firebase Installation IDs (FIDs) for new registration management and says FIDs and legacy registration tokens are co-supported. This implementation still uses the legacy Web Messaging registration-token flow and HTTP v1 `token` target. The client now refreshes that token after a verified employee session and when the app resumes. A move to FIDs is deliberately a separate migration: it must change the client registration API, stored identifier type, and server send payload to `fid` together, then pass end-to-end delivery tests before legacy rows are retired.
+
 ## Operational limits
 
 - FCM registration tokens are treated as credentials: they are hashed for lookup and encrypted at rest.
 - The server caps each employee at five active devices.
+- When the employee verifies their identity, and when the app returns to the foreground, the web client refreshes the current FCM registration token and uploads it again without prompting for notification permission. This updates the server-side registration timestamp and replaces stale token values.
 - Unregistered/expired FCM tokens are deactivated when FCM returns the appropriate invalid-registration response.
 - FCM is not SMS and is not guaranteed to display if the browser, OS, notification permission, battery policy, or network blocks it.
 - The web client uses the current registration-token API. Firebase documents a transition toward Firebase Installation IDs; do not switch identifier types without verifying the matching server send contract and migration plan.
