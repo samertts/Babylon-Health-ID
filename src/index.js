@@ -255,6 +255,7 @@ const PERMISSION_CATALOG={
  "requests.review":"اعتماد ورفض طلبات الباج",
  "requests.print":"طباعة الباجات وتأكيد الطباعة",
  "badges.condition":"تحديث حالة الباج (تالف/مفقود/مستبدل)",
+ "badges.revoke":"إلغاء صلاحية باج صادر مع حفظ سجل التدقيق",
  "org.read":"عرض الهيكل التنظيمي",
  "org.write":"إدارة القطاعات والشعب والمراكز والوحدات",
  "designs.read":"عرض التصاميم ومعاينتها",
@@ -449,7 +450,7 @@ const REQUIRED_DATABASE_COLUMNS={
   users:["mfa_secret_ciphertext","mfa_secret_iv","mfa_enabled"],
   employees:["phone_number","source_type","source_import_id","source_row_number"],
   org_units:["source_type","source_import_id","source_row_number"],
-  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason"],
+  badge_requests:["badge_number","valid_until","badge_condition","condition_note","condition_updated_at","replacement_of_request_id","replacement_reason","revoked_at","revoked_by","revocation_reason"],
   badge_push_subscriptions:["employee_id","token_hash","token_ciphertext","token_iv","token_key_version","active"],
   import_batches:["id","import_type","status","source_filename","total_rows","created_by"],
   import_batch_rows:["id","batch_id","row_number","payload_json","errors_json","warnings_json"],
@@ -463,7 +464,7 @@ const REQUIRED_DATABASE_COLUMNS={
   role_permissions:["role_id","permission_key","granted_by"],
   user_role_assignments:["user_id","role_id","assigned_by","assigned_at"]
 };
-const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread","idx_employee_identity_change_status_created","idx_employee_identity_change_employee_status","idx_user_role_assignments_role","idx_employee_registry_reviews_status","idx_user_permission_scopes_user_permission","idx_user_permission_scopes_org_unit"];
+const REQUIRED_DATABASE_INDEXES=["idx_employees_number_lower","idx_badge_requests_number","idx_badge_replacement_once","idx_badge_push_token","idx_badge_one_pending_per_employee","idx_import_batches_status_created","idx_import_batches_creator","idx_import_batch_rows_batch","idx_import_rows_employee_number","idx_import_rows_national_hash","idx_import_rows_normalized_name","idx_import_rows_org_ref","idx_import_rows_org_sibling","idx_employee_unit_history_employee","idx_employee_unit_history_current","idx_org_units_parent_active","idx_employees_org_active","idx_auth_mfa_challenges_expires","idx_user_mfa_recovery_codes_user","idx_employee_notifications_employee_created","idx_employee_notifications_unread","idx_employee_identity_change_status_created","idx_employee_identity_change_employee_status","idx_user_role_assignments_role","idx_badge_requests_revoked_at","idx_employee_registry_reviews_status","idx_user_permission_scopes_user_permission","idx_user_permission_scopes_org_unit"];
 const REQUIRED_DATABASE_TRIGGERS=["trg_badge_request_no_existing_active_badge","trg_badge_approval_no_duplicate_active_badge","trg_import_batch_rows_preparing","trg_org_units_insert_parent","trg_org_units_update_parent","trg_employee_active_org_insert","trg_employee_active_org_update"];
 async function databaseReadiness(env) {
   let database=false, schemaReady=false;
@@ -710,12 +711,12 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"badge_status")) return json({error:"too_many_attempts"},429);
     const number=String(url.searchParams.get("number")||"").trim().toUpperCase();
     if(!/^BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})$/.test(number)) return json({valid:false,status:"invalid_number"},400);
-    const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until FROM badge_requests WHERE badge_number=?").bind(number).first();
+    const badge=await env.DB.prepare("SELECT status,badge_condition,valid_until,revoked_at FROM badge_requests WHERE badge_number=?").bind(number).first();
     if(!badge) return json({valid:false,status:"not_found"});
     const dateParts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Baghdad",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
     const today=dateParts.find(part=>part.type==="year").value+"-"+dateParts.find(part=>part.type==="month").value+"-"+dateParts.find(part=>part.type==="day").value;
-    const valid=badge.status==="printed"&&badge.badge_condition==="active"&&badge.valid_until>=today;
-    const status=valid?"active":badge.badge_condition==="lost"?"lost":badge.badge_condition==="damaged"?"damaged":badge.badge_condition==="replaced"?"replaced":badge.valid_until<today?"expired":badge.status!=="printed"?"not_issued":"inactive";
+    const valid=!badge.revoked_at&&badge.status==="printed"&&badge.badge_condition==="active"&&badge.valid_until>=today;
+    const status=badge.revoked_at?"revoked":valid?"active":badge.badge_condition==="lost"?"lost":badge.badge_condition==="damaged"?"damaged":badge.badge_condition==="replaced"?"replaced":badge.valid_until<today?"expired":badge.status!=="printed"?"not_issued":"inactive";
     return json({valid,status,valid_until:badge.valid_until});
   }
 
@@ -897,7 +898,7 @@ async function route(req,env) {
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.valid_until>=?)"
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.revoked_at IS NULL AND issued.valid_until>=?)"
         ).bind(requestId,key,tokenHash,now,baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
@@ -915,7 +916,7 @@ async function route(req,env) {
           "SELECT id FROM badge_requests WHERE employee_id=? AND status='pending' LIMIT 1"
         ).bind(v.employee_id).first();
         const activeBadge=await env.DB.prepare(
-          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND valid_until>=? LIMIT 1"
+          "SELECT id FROM badge_requests WHERE employee_id=? AND status IN ('approved','printed') AND badge_condition='active' AND revoked_at IS NULL AND valid_until>=? LIMIT 1"
         ).bind(v.employee_id,baghdadToday()).first();
         await deletePrivateFile(env,key);
         return json({error:pending?"request_already_pending":activeBadge?"active_badge_already_exists":"verification_already_used_expired_or_employee_inactive"},409);
@@ -1782,7 +1783,7 @@ async function route(req,env) {
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     const sql=user.role==="system_admin"
-      ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
+      ? "SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.revoked_at,r.revocation_reason,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500"
       : "WITH RECURSIVE scoped_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN scoped_units parent ON child.parent_id=parent.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE e.org_unit_id IN (SELECT id FROM scoped_units) ORDER BY r.submitted_at DESC LIMIT 500";
     const rows=user.role==="system_admin"?await env.DB.prepare(sql).all():await env.DB.prepare(sql).bind(user.id).all();
     return json({requests:rows.results||[]});
@@ -1792,12 +1793,13 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"badges.condition")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
-    const current=await env.DB.prepare("SELECT r.status,r.badge_condition,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(conditionMatch[1]).first();
+    const current=await env.DB.prepare("SELECT r.status,r.badge_condition,r.revoked_at,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(conditionMatch[1]).first();
     if(!current||!await hasScopedPermission(env,user,"badges.condition",current.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
+    if(current.revoked_at) return json({error:"badge_already_revoked"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
     const results=await env.DB.batch([
-      env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')")
+      env.DB.prepare("UPDATE badge_requests SET badge_condition=?,condition_note=?,condition_updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('approved','printed') AND revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM badge_requests r WHERE r.replacement_of_request_id=badge_requests.id AND r.status<>'rejected')")
         .bind(data.condition,String(data.note).trim().slice(0,500),conditionMatch[1]),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
         "SELECT ?,?,?, 'badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND badge_condition=? AND status IN ('approved','printed'))")
@@ -1806,6 +1808,25 @@ async function route(req,env) {
     if(!results[0]?.meta?.changes) return json({error:"badge_condition_not_updated"},409);
     return json({updated:true,condition:data.condition});
   }
+  const revokeMatch=path.match(/^\\/api\\/admin\\/requests\\/([0-9a-f-]+)\\/revoke$/i);
+  if(revokeMatch&&method==="POST") {
+    if(!await hasPermission(env,user,"badges.revoke")) return json({error:"forbidden"},403);
+    const data=await bodyJson(req);
+    const reason=String(data?.reason||"").trim();
+    if(reason.length<5||reason.length>500) return json({error:"revocation_reason_required"},400);
+    const current=await env.DB.prepare("SELECT r.id,r.employee_id,r.status,r.revoked_at,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(revokeMatch[1]).first();
+    if(!current||!await hasScopedPermission(env,user,"badges.revoke",current.org_unit_id)) return json({error:"badge_not_found"},404);
+    if(current.revoked_at) return json({revoked:true,already_revoked:true},200);
+    if(!["approved","printed"].includes(current.status)) return json({error:"only_issued_badges_can_be_revoked"},409);
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE badge_requests SET revoked_at=CURRENT_TIMESTAMP,revoked_by=?,revocation_reason=? WHERE id=? AND revoked_at IS NULL AND status IN ('approved','printed')").bind(user.id,reason,revokeMatch[1]),
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,'badge_revoked','badge_request',?,? WHERE EXISTS (SELECT 1 FROM badge_requests WHERE id=? AND revoked_by=? AND revoked_at IS NOT NULL)").bind(crypto.randomUUID(),user.id,revokeMatch[1],JSON.stringify({reason:reason.slice(0,500)}),revokeMatch[1],user.id),
+      env.DB.prepare("INSERT OR IGNORE INTO employee_notifications(id,employee_id,event_type,title,body,related_request_id,dedupe_key) SELECT ?,employee_id,'badge.revoked','تم إلغاء الباج','تم إلغاء صلاحية الباج. يرجى مراجعة إدارة القطاع.',?,? FROM badge_requests WHERE id=? AND revoked_by=? AND revoked_at IS NOT NULL").bind(crypto.randomUUID(),revokeMatch[1],"badge-revoked:"+revokeMatch[1],revokeMatch[1],user.id)
+    ]);
+    if(!results[0]?.meta?.changes) return json({error:"badge_revocation_not_applied"},409);
+    await sendBadgePush(env,current.employee_id,"badge.revoked","تم إلغاء الباج","تم إلغاء صلاحية الباج. يرجى مراجعة إدارة القطاع.");
+    return json({revoked:true,request_id:revokeMatch[1]});
+  }
   const replacementMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/replace$/i);
   if(replacementMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.review")) return json({error:"forbidden"},403);
@@ -1813,11 +1834,11 @@ async function route(req,env) {
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
     const original=await env.DB.prepare(
-      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active,e.org_unit_id " +
+      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,r.revoked_at,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
     if(!original||!await hasScopedPermission(env,user,"requests.review",original.org_unit_id)) return json({error:"badge_not_found"},404);
-    if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
+    if(original.revoked_at||!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
       "SELECT id FROM badge_requests WHERE replacement_of_request_id=? AND status<>'rejected' LIMIT 1"
@@ -1831,7 +1852,7 @@ async function route(req,env) {
           "replacement_of_request_id,replacement_reason,valid_until) " +
           "SELECT ?,original.employee_id,original.portrait_key,original.design_id,'pending','active',original.id,?,original.valid_until " +
           "FROM badge_requests original WHERE original.id=? AND original.status IN ('approved','printed') " +
-          "AND original.badge_condition IN ('damaged','lost') " +
+          "AND original.badge_condition IN ('damaged','lost') AND original.revoked_at IS NULL " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests WHERE replacement_of_request_id=original.id AND status<>'rejected') " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=original.employee_id AND pending.status='pending') " +
           "AND original.valid_until>=? AND EXISTS (SELECT 1 FROM employees e WHERE e.id=original.employee_id AND e.active=1)"
@@ -1946,8 +1967,9 @@ async function route(req,env) {
   const printedMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/printed$","i"));
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const existing=await env.DB.prepare("SELECT r.status,r.badge_condition,r.valid_until,r.employee_id,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
+    const existing=await env.DB.prepare("SELECT r.status,r.badge_condition,r.valid_until,r.revoked_at,r.employee_id,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
     if(!existing||!await hasScopedPermission(env,user,"requests.print",existing.org_unit_id)) return json({error:"request_not_found"},404);
+    if(existing.revoked_at) return json({error:"badge_revoked_no_printing"},409);
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -1956,7 +1978,7 @@ async function route(req,env) {
     if(existing.valid_until<today) return json({error:"badge_expired"},409);
     try {
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND valid_until>=?")
+        env.DB.prepare("UPDATE badge_requests SET status='printed' WHERE id=? AND status='approved' AND badge_condition='active' AND revoked_at IS NULL AND valid_until>=?")
           .bind(printedMatch[1],today),
         env.DB.prepare(
           "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
@@ -1981,8 +2003,9 @@ async function route(req,env) {
   const cardMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/card$/i);
   if(cardMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
+    const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,r.revoked_at,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
     if(!row||!await hasScopedPermission(env,user,"requests.print",row.org_unit_id)) return json({error:"badge_not_found"},404);
+    if(row.revoked_at) return json({error:"badge_revoked_no_printing"},409);
     if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!row.design_id) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
