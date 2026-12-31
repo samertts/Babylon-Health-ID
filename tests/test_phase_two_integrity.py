@@ -352,6 +352,9 @@ class FcmTokenKeyRotationTests(unittest.TestCase):
         self.assertIn('storedKeyVersion==="v1"&&activePushKeyVersion(env)==="v2"', source)
         self.assertIn("AND token_key_version='v1' AND token_ciphertext=?", source)
         self.assertIn('decryptPushIdentifier(env,row.token_iv,row.token_ciphertext,storedKeyVersion)', source)
+        self.assertIn('version==="legacy"?"v1":version', source)
+        self.assertIn('["legacy","v1"].includes(storedKeyVersion)', source)
+        self.assertIn("token_key_version IN ('legacy','v1')", source)
         self.assertIn('token_key_version=excluded.token_key_version', source)
 
 
