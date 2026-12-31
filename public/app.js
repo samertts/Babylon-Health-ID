@@ -104,6 +104,46 @@ function initializePanelPages(panelSelector){
 function initializeAdminPages(){
  initializePanelPages("#adminPanel");
  initializePanelPages("#hrPanel");
+ initializeNavigationSearch();
+ initializeFloatingAssistant();
+}
+function initializeNavigationSearch(){
+ const input=$("#adminNavSearch"),nav=$("#adminPanel .dashboard-nav");
+ if(!input||!nav||input.dataset.ready==="1")return;
+ input.dataset.ready="1";
+ input.addEventListener("input",()=>{
+  const query=input.value.trim().toLocaleLowerCase("ar");
+  nav.querySelectorAll("a[data-admin-page]").forEach(link=>{
+   link.hidden=!!query&&!link.textContent.toLocaleLowerCase("ar").includes(query);
+  });
+ });
+}
+function initializeFloatingAssistant(){
+ const root=$("#floatingAssistant"),launcher=$("#assistantLauncher"),panel=$("#assistantPopover");
+ if(!root||!launcher||!panel||root.dataset.ready==="1")return;
+ root.dataset.ready="1";
+ const close=()=>{panel.hidden=true;launcher.setAttribute("aria-expanded","false");};
+ launcher.addEventListener("click",()=>{
+  panel.hidden=!panel.hidden;launcher.setAttribute("aria-expanded",String(!panel.hidden));
+  if(!panel.hidden)$("#floatingAssistantMessage").focus();
+ });
+ $("#closeAssistant").addEventListener("click",close);
+ async function ask(){
+  const input=$("#floatingAssistantMessage"),button=$("#sendFloatingAssistant"),status=$("#floatingAssistantStatus"),answer=$("#floatingAssistantAnswer");
+  const message=input.value.trim();
+  if(message.length<2){status.textContent="اكتب سؤالاً واضحاً أولاً.";return;}
+  button.disabled=true;status.textContent="جارٍ إعداد الإجابة…";answer.hidden=true;answer.textContent="";
+  try{
+   const result=await api("/api/assistant/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message})});
+   answer.textContent=result.answer||"لم يصل رد قابل للعرض.";answer.hidden=false;
+   status.textContent="إجابة إرشادية؛ تحقق من الإجراءات الرسمية قبل التنفيذ.";
+  }catch(error){status.textContent=error.message==="assistant_ai_not_configured"?"خدمة الذكاء الاصطناعي غير مفعّلة في بيئة الخادم.":"تعذر الوصول إلى المساعد: "+error.message;}
+  finally{button.disabled=false;}
+ }
+ $("#sendFloatingAssistant").addEventListener("click",ask);
+ $("#floatingAssistantMessage").addEventListener("keydown",event=>{
+  if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)){event.preventDefault();ask();}
+ });
 }
 function applyDelegatedDashboardAccess(grants){
  const pages=[
@@ -148,7 +188,7 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadEmployees();loadEmployeeImports();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch{}
+ try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#floatingAssistant").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages();loadStats();loadRequests();loadUnits();loadDesigns();loadHrUsers();loadAudit();loadEmployees();loadEmployeeImports();loadOrgImports();}if(d.user.role==="hr_manager"){initializeAdminPages();applyDelegatedDashboardAccess(grants);if(grants.has("requests.read"))loadRequests();if(grants.has("designs.read"))loadDesigns();if(grants.has("stats.read"))loadStats();if(grants.has("audit.read"))loadAudit();const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;loadEmployees();loadEmployeeImports();if(grants.has("org.read"))loadUnits();}return;}}catch{}
  $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 async function stopCamera(){if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null;}["#idVideo","#portraitVideo"].forEach(s=>{const v=$(s);if(v)v.srcObject=null;});}
