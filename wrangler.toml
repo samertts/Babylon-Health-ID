@@ -39,3 +39,17 @@ id = "0abe74f1ebeb48cc8dc5b6734891a381"
 binding = "DB"
 database_name = "babylon-health-id-preview-v1"
 database_id = "6cbec402-c018-4c2a-992c-e16942cf7a94"
+
+# Operational observability: sampled logs with query-string redaction.
+# Traces remain disabled to avoid collecting sensitive request payload context.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = false
