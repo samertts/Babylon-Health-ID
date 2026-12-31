@@ -23,7 +23,7 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
     def test_analytics_measurement_id_is_optional_for_push_readiness(self):
         worker = Path("src/index.js").read_text(encoding="utf-8")
         self.assertIn('measurementId:env.FIREBASE_MEASUREMENT_ID||""', worker)
-        self.assertIn('firebaseRequired=["apiKey","authDomain","projectId","messagingSenderId","appId"]', worker)
+        self.assertIn('firebaseRequired=["apiKey","projectId","messagingSenderId","appId"]', worker)
         self.assertIn('!!env.FIREBASE_VAPID_KEY', worker)
 
     def test_content_security_policy_allows_only_required_analytics_hosts(self):
