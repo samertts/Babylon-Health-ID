@@ -1,7 +1,11 @@
 /* PWA shell + native Push API handling. API and private responses are never cached. */
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  const requestedTarget = new URL(event.notification.data?.url || "/", self.location.origin);
+  // Push payloads are untrusted input; never let a notification navigate users off-origin.
+  const target = requestedTarget.origin === self.location.origin
+    ? requestedTarget.href
+    : self.location.origin + "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       const existing = clients.find((client) => client.url.startsWith(self.location.origin));
