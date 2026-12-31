@@ -36,6 +36,8 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
     def test_org_tree_is_filtered_to_granted_subtrees(self):
         self.assertIn('user_permission_scopes', self.worker)
         self.assertIn('descendants(id)', self.worker)
+        self.assertIn("permission_key='org.read'", self.worker)
+        self.assertIn("permission_key='employees.read'", self.worker)
 
     def test_scope_management_ui_is_present(self):
         for marker in ("scopeEditor", "scopePermission", "scopeOrgUnit", "addScopeGrant", "scopeRows"):
