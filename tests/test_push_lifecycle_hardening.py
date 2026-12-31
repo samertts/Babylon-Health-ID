@@ -9,7 +9,7 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         self.assertIn('addEventListener("appinstalled"', app)
         self.assertIn("Reflect.apply(promptEvent.prompt,promptEvent,[])", app)
         self.assertIn("button.hidden=true", app)
-        self.assertIn("babylon-health-id-shell-v5", Path("public/sw.js").read_text(encoding="utf-8"))
+        self.assertIn("babylon-health-id-shell-v6", Path("public/sw.js").read_text(encoding="utf-8"))
         self.assertNotIn("window.BadgePush.install()", app)
         push = Path("public/push.js").read_text(encoding="utf-8")
         self.assertNotIn('addEventListener("beforeinstallprompt"', push)
