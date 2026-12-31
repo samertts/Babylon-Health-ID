@@ -905,9 +905,9 @@ async function route(req,env) {
           "FROM verification_tokens v JOIN employees e ON e.id=v.employee_id " +
           "WHERE v.token_hash=? AND v.used_at IS NULL AND v.expires_at>=? AND e.active=1 " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests pending WHERE pending.employee_id=e.id AND pending.status='pending') " +
-          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.revoked_at IS NULL AND issued.badge_condition IN ('damaged','lost')) " +
+          "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.revoked_at IS NULL AND issued.badge_condition IN ('damaged','lost') AND issued.valid_until>=?) " +
           "AND NOT EXISTS (SELECT 1 FROM badge_requests issued WHERE issued.employee_id=e.id AND issued.status IN ('approved','printed') AND issued.badge_condition='active' AND issued.revoked_at IS NULL AND issued.valid_until>=?)"
-        ).bind(requestId,key,baghdadToday(),tokenHash,now,baghdadToday()),
+        ).bind(requestId,key,baghdadToday(),tokenHash,now,baghdadToday(),baghdadToday()),
         env.DB.prepare(
           "UPDATE verification_tokens SET used_at=CURRENT_TIMESTAMP " +
           "WHERE token_hash=? AND used_at IS NULL AND expires_at>=? " +
