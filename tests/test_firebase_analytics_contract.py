@@ -28,6 +28,7 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
 
     def test_content_security_policy_allows_only_required_analytics_hosts(self):
         worker = Path("src/index.js").read_text(encoding="utf-8")
+        self.assertIn("https://www.googletagmanager.com", worker)
         self.assertIn("https://www.google-analytics.com", worker)
         self.assertIn("https://region1.google-analytics.com", worker)
         self.assertIn("https://analytics.google.com", worker)
@@ -43,6 +44,8 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
         self.assertIn('id = "analyticsPrivacySettings"', analytics)
         self.assertIn("setAnalyticsCollectionEnabled", analytics)
+        self.assertIn("initializeAnalytics(app, { config: { send_page_view: false } })", analytics)
+        self.assertIn("logEventFn(analyticsInstance, \"page_view\"", analytics)
         self.assertIn('setStoredConsent("denied")', analytics)
         self.assertIn("سحب الموافقة وإيقاف التحليلات", analytics)
 
