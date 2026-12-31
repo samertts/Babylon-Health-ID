@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ConfigurableBadgeDimensionsTests(unittest.TestCase):
+    """Guard the physical print-size contract without requiring a printer."""
     def test_print_route_accepts_bounded_physical_dimensions(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('url.searchParams.get("width")||"53.98"', source)
