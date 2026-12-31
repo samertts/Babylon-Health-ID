@@ -54,8 +54,8 @@ assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/other-
 
 
 assert.ok(workerSource.includes("معاينة الباج قبل الطباعة"), "badge print page must identify itself as a preview");
-assert.ok(workerSource.includes("الوجه الأمامي – 54 × 86 مم"), "preview must label the badge front");
-assert.ok(workerSource.includes("الوجه الخلفي – 54 × 86 مم"), "preview must label the badge back");
+assert.ok(workerSource.includes("الوجه الأمامي – CR80"), "preview must label the badge front");
+assert.ok(workerSource.includes("الوجه الخلفي – CR80"), "preview must label the badge back");
 assert.ok(workerSource.includes("preview-stage"), "front and back must be shown together before printing");
 
 assert.ok(workerSource.includes("@page{size:53.98mm 85.60mm;margin:0}"), "print page must use exact portrait CR80 dimensions");
