@@ -145,8 +145,9 @@ class BadgeOperatorRoleTests(unittest.TestCase):
 
     def test_badge_operator_is_visible_in_admin_ui_but_not_hr_employee_panel(self):
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('d.user.assigned_role_code==="badge_operator"', app)
-        self.assertIn('initializeAdminPages(true,false);applyDelegatedDashboardAccess(grants)', app)
+        self.assertIn('const assignedRole=d.user.assigned_role_code||null', app)
+        self.assertIn('else if(assignedRole){initializeAdminPages(hasAdminAccess,hasHrAccess);if(hasAdminAccess)applyDelegatedDashboardAccess(grants)', app)
+        self.assertIn('window.currentUserRole!=="system_admin"&&grants.has("requests.read")', app)
         self.assertIn('window.currentUserRole==="system_admin"', app)
         self.assertIn('grants.has("requests.review")', app)
         self.assertIn('grants.has("requests.print")', app)
