@@ -529,7 +529,7 @@ $("#installApp").onclick=async()=>{
  const promptEvent=deferredInstallPrompt;
  deferredInstallPrompt=null;
  try{
-  await promptEvent.prompt();
+  await Reflect.apply(promptEvent.prompt,promptEvent,[]);
   const choice=await promptEvent.userChoice;
   if(choice?.outcome==="accepted")button.hidden=true;
   else button.hidden=false;
