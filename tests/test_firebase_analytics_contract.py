@@ -28,7 +28,7 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
 
     def test_content_security_policy_allows_only_required_analytics_hosts(self):
         worker = Path("src/index.js").read_text(encoding="utf-8")
-        self.assertIn("babylon-health-id-shell-v5", Path("public/sw.js").read_text(encoding="utf-8"))
+        self.assertIn("babylon-health-id-shell-v6", Path("public/sw.js").read_text(encoding="utf-8"))
         self.assertIn("https://www.googletagmanager.com", worker)
         self.assertIn("https://www.google-analytics.com", worker)
         self.assertIn("https://region1.google-analytics.com", worker)
