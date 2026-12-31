@@ -41,6 +41,19 @@ class FullPortalRedesignTests(unittest.TestCase):
         self.assertNotIn("localStorage", block)
         self.assertNotIn("sessionStorage", block)
 
+    def test_assistant_is_a_persistent_circular_floating_launcher(self):
+        self.assertIn('aria-label="فتح المساعد الذكي"', self.html)
+        self.assertIn("position:fixed", self.html)
+        self.assertIn("z-index:9999", self.html)
+        self.assertIn("width:58px;height:58px", self.html)
+        self.assertIn("pointer-events:none", self.html)
+
+    def test_assistant_uses_current_page_context_for_guidance(self):
+        self.assertIn("function currentPage()", self.app)
+        self.assertIn("سياق الصفحة الحالية:", self.app)
+        self.assertIn("أنت الآن في صفحة "+'"+page.label+"', self.app)
+        self.assertIn("ماذا يمكنني أن أفعل هنا؟", self.app)
+
     def test_assistant_keyboard_shortcut_and_escape_are_supported(self):
         self.assertIn('event.key.toLowerCase()==="k"', self.app)
         self.assertIn('event.key==="Escape"', self.app)
