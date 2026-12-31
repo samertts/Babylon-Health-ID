@@ -1555,31 +1555,36 @@ async function route(req,env) {
 
   if(path==="/api/admin/registry-quality"&&method==="GET") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare(`WITH duplicate_numbers AS (SELECT employee_number,COUNT(*) AS n FROM employees GROUP BY employee_number HAVING COUNT(*)>1),
-      duplicate_ids AS (SELECT national_id_hash,COUNT(*) AS n FROM employees GROUP BY national_id_hash HAVING COUNT(*)>1),
-      duplicate_names AS (SELECT normalized_name,COUNT(*) AS n FROM employees GROUP BY normalized_name HAVING COUNT(*)>1)
-      SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.source_type,e.updated_at,o.name AS org_unit,
-      CASE WHEN e.phone_number IS NULL OR trim(e.phone_number)='' THEN 1 ELSE 0 END AS missing_phone,
-      CASE WHEN e.job_title IS NULL OR trim(e.job_title)='' THEN 1 ELSE 0 END AS missing_job_title,
-      CASE WHEN e.org_unit_id IS NULL OR o.id IS NULL THEN 1 ELSE 0 END AS missing_org_unit,
-      COALESCE(dn.n,0) AS duplicate_employee_number_count,COALESCE(di.n,0) AS duplicate_national_id_count,COALESCE(dname.n,0) AS duplicate_name_count
-      FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id
-      LEFT JOIN duplicate_numbers dn ON dn.employee_number=e.employee_number
-      LEFT JOIN duplicate_ids di ON di.national_id_hash=e.national_id_hash
-      LEFT JOIN duplicate_names dname ON dname.normalized_name=e.normalized_name
-      ORDER BY e.full_name LIMIT 1000`).all();
+    const [rows,aggregate]=await Promise.all([
+      env.DB.prepare(`WITH duplicate_names AS (SELECT normalized_name,COUNT(*) AS n FROM employees GROUP BY normalized_name HAVING COUNT(*)>1),
+        current_history AS (SELECT employee_id,org_unit_id,ROW_NUMBER() OVER(PARTITION BY employee_id ORDER BY valid_from DESC,created_at DESC) AS rn FROM employee_unit_history WHERE valid_to IS NULL)
+        SELECT e.id,e.employee_number,e.full_name,e.job_title,e.phone_number,e.org_unit_id,e.active,e.source_type,e.updated_at,o.name AS org_unit,
+        CASE WHEN e.phone_number IS NULL OR trim(e.phone_number)='' THEN 1 ELSE 0 END AS missing_phone,
+        CASE WHEN e.job_title IS NULL OR trim(e.job_title)='' THEN 1 ELSE 0 END AS missing_job_title,
+        CASE WHEN e.org_unit_id IS NULL OR o.id IS NULL THEN 1 ELSE 0 END AS missing_org_unit,
+        CASE WHEN h.employee_id IS NOT NULL AND COALESCE(h.org_unit_id,'')<>COALESCE(e.org_unit_id,'') THEN 1 ELSE 0 END AS org_reference_mismatch,
+        COALESCE(dname.n,0) AS duplicate_name_count
+        FROM employees e LEFT JOIN org_units o ON o.id=e.org_unit_id
+        LEFT JOIN current_history h ON h.employee_id=e.id AND h.rn=1
+        LEFT JOIN duplicate_names dname ON dname.normalized_name=e.normalized_name
+        ORDER BY e.full_name LIMIT 1000`).all(),
+      env.DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN phone_number IS NULL OR trim(phone_number)='' THEN 1 ELSE 0 END) AS missing_phone,
+        SUM(CASE WHEN job_title IS NULL OR trim(job_title)='' THEN 1 ELSE 0 END) AS missing_job_title,
+        SUM(CASE WHEN org_unit_id IS NULL OR NOT EXISTS(SELECT 1 FROM org_units o WHERE o.id=employees.org_unit_id) THEN 1 ELSE 0 END) AS missing_org_unit,
+        SUM(CASE WHEN EXISTS(SELECT 1 FROM employee_unit_history h WHERE h.employee_id=employees.id AND h.valid_to IS NULL AND COALESCE(h.org_unit_id,'')<>COALESCE(employees.org_unit_id,'')) THEN 1 ELSE 0 END) AS org_reference_mismatch
+        FROM employees`).first()
+    ]);
     const employees=(rows.results||[]).map(row=>{
       const issues=[];
       if(row.missing_phone)issues.push("missing_phone");
       if(row.missing_job_title)issues.push("missing_job_title");
       if(row.missing_org_unit)issues.push("missing_org_unit");
-      if(row.duplicate_employee_number_count>1)issues.push("duplicate_employee_number");
-      if(row.duplicate_national_id_count>1)issues.push("duplicate_national_id");
+      if(row.org_reference_mismatch)issues.push("org_reference_mismatch");
       if(row.duplicate_name_count>1)issues.push("duplicate_normalized_name");
       return {...row,issues};
     });
-    const counts={employees:employees.length,with_issues:employees.filter(x=>x.issues.length).length,missing_phone:employees.filter(x=>x.missing_phone).length,missing_job_title:employees.filter(x=>x.missing_job_title).length,missing_org_unit:employees.filter(x=>x.missing_org_unit).length,duplicate_employee_number:employees.filter(x=>x.duplicate_employee_number_count>1).length,duplicate_national_id:employees.filter(x=>x.duplicate_national_id_count>1).length,duplicate_normalized_name:employees.filter(x=>x.duplicate_name_count>1).length};
-    return json({employees,counts,read_only:true,generated_at:new Date().toISOString()});
+    return json({employees,counts:{employees:Number(aggregate?.total||0),returned:employees.length,with_issues:employees.filter(x=>x.issues.length).length,missing_phone:Number(aggregate?.missing_phone||0),missing_job_title:Number(aggregate?.missing_job_title||0),missing_org_unit:Number(aggregate?.missing_org_unit||0),org_reference_mismatch:Number(aggregate?.org_reference_mismatch||0),duplicate_normalized_name:employees.filter(x=>x.duplicate_name_count>1).length},read_only:true,generated_at:new Date().toISOString()});
   }
 
   if(path==="/api/admin/requests"&&method==="GET") {
