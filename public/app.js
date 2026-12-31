@@ -764,7 +764,7 @@ function renderEmployeeDirectory(){
  $("#employeeVisible").textContent=String(rows.length);
  $("#employeeRows").innerHTML=rows.length?rows.map(x=>{
   const actions=[];
-  if(window.canWriteEmployees===true)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");
+  if(window.canWriteEmployees===true)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف / أرشفة":"إعادة تفعيل")+"</button>"+(!x.active&&window.currentUser?.role==="system_admin"?" <button class='secondary' data-emp-delete='"+esc(x.id)+"'>حذف نهائي</button>":""));
   if(window.canWriteEmployees===true&&window.canReadOrg===true)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
   if(window.canReadEmployees!==false)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
   const values=[x.employee_number,x.full_name,x.job_title||"—",x.org_unit||"غير مرتبط",x.active?"فعال":"موقوف",actions.join(" ")||"—"];
@@ -791,6 +791,15 @@ function renderEmployeeDirectory(){
   if(activating&&!await adminDialog({title:"إعادة تفعيل الموظف",message:"هل تريد إعادة تفعيل هذا الموظف؟"}))return;
   try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empToggle)+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:activating,...(!activating?{reason:reason.trim()}:{})})});msg(activating?"تمت إعادة تفعيل الموظف.":"تم إيقاف الموظف وحفظ سبب الإجراء.",true);await loadEmployees();await loadAudit();}
   catch(e){msg(e.message==="employee_deactivation_reason_required"?"سبب الإيقاف إلزامي.":e.message);}
+ });
+ $("#employeeRows").querySelectorAll("[data-emp-delete]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"حذف نهائي لموظف",message:"لن يسمح الحذف إذا كان للموظف أي طلب أو باج سابق أو سجل نقل تنظيمي. لا يمكن التراجع عن حذف السجل الأساسي. هل تريد المتابعة؟"}))return;
+  b.disabled=true;
+  try{await api("/api/hr/employees/"+encodeURIComponent(b.dataset.empDelete),{method:"DELETE"});msg("تم حذف سجل الموظف غير المرتبط بتاريخ باج أو نقل.",true);await loadEmployees();await loadAudit();}
+  catch(e){
+   const errors={employee_has_badge_history_archive_instead:"للموظف تاريخ باج؛ يجب إبقاء سجله مؤرشفاً وعدم حذفه.",employee_has_unit_history_archive_instead:"للموظف تاريخ نقل تنظيمي؛ يجب إبقاء سجله مؤرشفاً.",employee_must_be_inactive_before_delete:"أوقف الموظف أولاً مع تسجيل السبب.",system_admin_required_for_permanent_employee_delete:"الحذف النهائي متاح لمسؤول النظام فقط."};
+   msg(errors[e.message]||e.message);
+  }finally{b.disabled=false;}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
   const e=rows.find(x=>x.id===b.dataset.empMove);if(!e)return;
@@ -1273,7 +1282,8 @@ async function loadDesigns(){try{
  const d=await api("/api/admin/designs");
  $("#designRows").innerHTML=d.designs.map(x=>{
   const action=x.active?"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة التصميم</button>":(x.approved?"<button data-activate-design='"+esc(x.id)+"'>إعادة تفعيل</button>":"<button class='secondary' data-archive-design='"+esc(x.id)+"'>أرشفة نهائية من الاستخدام</button>");
-  return "<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"مؤرشف / غير فعال")+"</td><td>"+(!x.approved&&x.active?"<button data-design='"+esc(x.id)+"'>اعتماد</button> ":"")+action+"</td></tr>";
+  const deletion=!x.active&&Number(x.used_count||0)===0?" <button class='secondary' data-delete-design='"+esc(x.id)+"'>حذف نهائي</button>":(!x.active&&Number(x.used_count||0)>0?" <span class='muted'>مرتبط بباجات تاريخية</span>":"");
+  return "<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"مؤرشف / غير فعال")+"</td><td>"+(!x.approved&&x.active?"<button data-design='"+esc(x.id)+"'>اعتماد</button> ":"")+action+deletion+"</td></tr>";
  }).join("");
  $("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));
  $("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));
@@ -1281,6 +1291,13 @@ async function loadDesigns(){try{
  $("#designRows").querySelectorAll("[data-archive-design]").forEach(b=>b.onclick=async()=>{
   if(!await adminDialog({title:"أرشفة التصميم",message:"سيُمنع استخدام التصميم في إصدار باجات جديدة، مع الاحتفاظ بملفاته حتى تبقى الباجات التاريخية قابلة للمعاينة وإعادة الطباعة."}))return;
   try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.archiveDesign)+"/archive",{method:"POST"});msg("تمت أرشفة التصميم مع الاحتفاظ بملفاته التاريخية.",true);await loadDesigns();await loadAudit();}catch(e){msg(e.message);}
+ });
+ $("#designRows").querySelectorAll("[data-delete-design]").forEach(b=>b.onclick=async()=>{
+  if(!await adminDialog({title:"حذف تصميم نهائياً",message:"لن يسمح الحذف إذا كان التصميم مرتبطاً بأي باج تاريخي. ستُحذف ملفات الوجهين نهائياً. هل تريد المتابعة؟"}))return;
+  b.disabled=true;
+  try{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.deleteDesign)+"/delete",{method:"POST"});msg("تم حذف التصميم غير المستخدم وملفاته.",true);await loadDesigns();await loadAudit();}
+  catch(e){msg(e.message==="design_has_historical_badge_references_archive_only"?"التصميم مرتبط بباجات تاريخية؛ يمكن أرشفته فقط.":e.message);}
+  finally{b.disabled=false;}
  });
  $("#designRows").querySelectorAll("[data-activate-design]").forEach(b=>b.onclick=async()=>{
   if(!await adminDialog({title:"تفعيل التصميم",message:"سيصبح هذا التصميم هو التصميم النشط للطلبات الجديدة، وسيتم إيقاف التصميم النشط الحالي."}))return;
