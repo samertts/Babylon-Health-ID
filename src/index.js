@@ -1076,7 +1076,7 @@ async function route(req,env) {
     const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
     const roleRows=await env.DB.prepare("SELECT a.user_id,a.role_id,r.code AS assigned_role_code,r.name AS assigned_role_name FROM user_role_assignments a JOIN roles r ON r.id=a.role_id").all();
     const rolesByUser=Object.fromEntries((roleRows.results||[]).map(row=>[row.user_id,row]));
-    const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
+    const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions UNION SELECT a.user_id,p.permission_key FROM user_role_assignments a JOIN role_permissions p ON p.role_id=a.role_id").all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
     return json({users:(rows.results||[]).map(row=>({...row,...(rolesByUser[row.id]||{}),permissions:byUser[row.id]||[]}))});
