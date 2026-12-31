@@ -21,12 +21,14 @@
 ### فصل Production عن Preview
 
 - موارد الجذر في `wrangler.toml` مخصصة للإنتاج: D1 باسم `babylon-health-id-db` وKV الإنتاج.
-- موارد `env.preview` مخصصة للمعاينة: D1 باسم `babylon-health-id-staging` وKV منفصل.
+- بيئة Preview المسماة تستخدم Worker `babylon-health-id-preview` وD1 `babylon-health-id-preview-v1` وKV `babylon-health-files-preview-v1`.
+- D1 Preview ID: `6cbec402-c018-4c2a-992c-e16942cf7a94`.
+- KV Preview ID: `0abe74f1ebeb48cc8dc5b6734891a381`.
 - لا تنسخ معرّفات Preview إلى موارد الجذر. ولا تستخدم قاعدة الإنتاج لاختبارات Preview.
-- إعداد `[[previews.*]]` يخص أمر Wrangler Preview التقليدي. إعداد `env.preview` يخص بيئة النشر المسماة التي نستعملها عبر `wrangler deploy --env preview`.
-- أمر Cloudflare الحالي في المشروع يجب أن يكون `npx wrangler deploy --env preview`، وليس `npx wrangler preview`. لا تستخدم أمر `wrangler preview` التجريبي في Build command.
-- موارد `previews` و`env.preview` تشير إلى D1 staging وKV staging نفسيهما، ولا تشير إلى موارد Production.
-- يختبر `tests/test_worker_binding_isolation.py` أن معرفات D1 وKV مختلفة بين البيئتين.
+- إعداد `env.preview` يخص بيئة النشر المسماة التي نستعملها عبر `wrangler deploy --env preview`.
+- أمر النشر هو `npx wrangler deploy --env preview`، وليس `npx wrangler preview`.
+- موارد `env.preview` منفصلة عن Production، ويختبر `tests/test_worker_binding_isolation.py` اختلاف معرفات D1 وKV.
+- لا تُنشئ R2 أو مورداً مدفوعاً ضمن هذه التهيئة دون موافقة صريحة.
 
 ## 3. تطبيق مخطط D1 بأمان
 
@@ -61,29 +63,45 @@
 
 وتحقق من وجود الفهرس الفريد `idx_badge_requests_number` لضمان عدم تكرار رقم الباج.
 
-## 4. الأسرار
+## 4. الأسرار ومتغيرات Firebase
 
-من Worker → Settings → Variables and Secrets، أضف كـEncrypted Secrets:
-- `BOOTSTRAP_SECRET`: قيمة عشوائية قوية لا تقل عن 32 بايت.
-- `NATIONAL_ID_PEPPER`: قيمة عشوائية مختلفة لا تقل عن 32 بايت.
-- `FCM_SERVICE_ACCOUNT_JSON`: ملف خدمة Firebase JSON كاملاً لإرسال إشعارات FCM؛ سر خاص لا يُرفع إلى GitHub.
-- `PUSH_TOKEN_ENCRYPTION_KEY`: مفتاح عشوائي مستقل بطول 32 بايت على الأقل لتشفير رمز تسجيل FCM قبل تخزينه في D1.
+من Worker `babylon-health-id-preview` → Settings → Variables and Secrets، أضف القيم الخاصة ببيئة Preview فقط. لا تنسخ أسرار Production إلى Preview.
 
-أنشئ القيم محلياً على جهازك. لا ترسلها في المحادثة ولا تضعها في GitHub. لا تستخدم كلمة مرورك الشخصية.
+### Encrypted Secrets المطلوبة
 
-### متغيرات Firebase العامة
+- `BOOTSTRAP_SECRET`: سر bootstrap عشوائي مستقل لا يقل عن 32 بايت.
+- `NATIONAL_ID_PEPPER`: pepper مستقل لا يقل عن 32 بايت.
+- `ADMIN_MFA_ENCRYPTION_KEY`: مفتاح مستقل لا يقل عن 32 بايت لتشفير أسرار MFA؛ لا تعِد استخدام أي مفتاح آخر.
+- `FCM_SERVICE_ACCOUNT_JSON`: ملف Firebase service-account JSON لإرسال FCM؛ لا يُرفع إلى GitHub.
+- `PUSH_TOKEN_ENCRYPTION_KEY`: مفتاح مستقل لا يقل عن 32 بايت لتشفير رموز الأجهزة.
 
-بعد إنشاء تطبيق Web في Firebase، أضف في Worker → Settings → Variables and Secrets كمتغيرات عامة:
+اختياري عند تدوير مفاتيح FCM:
+- `PUSH_TOKEN_ENCRYPTION_KEY_V2`: مفتاح مستقل لا يقل عن 32 بايت.
+- `PUSH_TOKEN_ENCRYPTION_ACTIVE_VERSION`: يظل `legacy` حتى تهيئة v2 والتحقق من جميع السجلات.
+
+### متغيرات Firebase Web العامة
+
 - `FIREBASE_API_KEY`
 - `FIREBASE_AUTH_DOMAIN`
 - `FIREBASE_PROJECT_ID`
 - `FIREBASE_MESSAGING_SENDER_ID`
 - `FIREBASE_APP_ID`
 - `FIREBASE_VAPID_KEY`
+- `FIREBASE_MEASUREMENT_ID` (اختياري للتحليلات)
 
-أضف مفاتيح الخدمة ومفتاح التشفير أعلاه كـEncrypted Secrets، وليس Plain Text Variables. استخدم مشروع Firebase منفصلاً لبيئة Preview، ولا تضع مفاتيح الإنتاج في Preview.
+هذه القيم تُؤخذ من إعدادات تطبيق Firebase Web الصحيح. ملف Service Account ومفاتيح التشفير تبقى Encrypted Secrets. استخدم مشروع Firebase منفصلاً لبيئة Preview.
 
-التفاصيل خطوة بخطوة في `docs/PUSH-NOTIFICATIONS-SETUP.md`. لا ترسل ملف Service Account أو مفاتيح التشفير في المحادثة.
+### GitHub Actions — صلاحيات النشر
+
+في GitHub Environment `babylon-health-id-preview`:
+- `CLOUDFLARE_API_TOKEN`: Cloudflare Workers Editor، لحزم ونشر Worker Preview.
+- `CLOUDFLARE_D1_API_TOKEN`: Account D1: Edit، لتطبيق migrations على D1 Preview فقط.
+
+يجب أن يكون كلا الرمزين محدوداً إلى حساب Cloudflare المطلوب. لا تضف Zone DNS أو صلاحيات Production. لا ترسل أي رمز في المحادثة. فشل Cloudflare API 7403 يعني أن الرمز غير مخوّل لعملية D1 أو لا يملك D1: Edit.
+
+القيم الحالية في Preview تحتاج إلى استكمال Firebase وMFA؛ لا يُعلن FCM أو MFA جاهزاً قبل تهيئة هذه المتغيرات واختبارها فعلياً.
+
+التفاصيل في `docs/PUSH-NOTIFICATIONS-SETUP.md`. لا ترسل ملف Service Account أو مفاتيح التشفير في المحادثة.
 
 ## 5. إنشاء مسؤول النظام الأول
 
