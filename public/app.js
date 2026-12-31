@@ -704,13 +704,19 @@ $("#beginMfaSetup").onclick=async()=>{
  try{
   button.disabled=true;status.textContent="جارٍ إنشاء مفتاح مصادقة مشفر…";
   const result=await api("/api/admin/mfa/enroll",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  $("#mfaSecret").value=result.secret;$("#mfaOtpAuth").value=result.otpauth_url;$("#mfaEnrollDetails").hidden=false;
+  $("#mfaSecret").value=result.secret;$("#mfaOtpAuth").value=result.otpauth_url;$("#mfaRecoveryCodes").value=(result.recovery_codes||[]).join("\\n");$("#mfaRecoverySaved").checked=false;$("#mfaEnrollDetails").hidden=false;
   status.textContent="أضف الحساب إلى تطبيق المصادقة باستخدام المفتاح أعلاه، ثم أدخل الرمز الحالي لتأكيد التفعيل. احفظ المفتاح في مكان آمن.";
  }catch(error){status.textContent=error.message==="admin_mfa_encryption_not_configured"?"أضف ADMIN_MFA_ENCRYPTION_KEY كـ Secret في Cloudflare Preview ثم أعد المحاولة.":error.message||"تعذر إنشاء مفتاح MFA.";}
  finally{button.disabled=false;}
 };
+$("#copyMfaRecoveryCodes").onclick=async()=>{
+ const text=$("#mfaRecoveryCodes").value;
+ try{await navigator.clipboard.writeText(text);$("#mfaSetupStatus").textContent="تم نسخ رموز الاسترداد. احفظها في مدير كلمات مرور آمن.";}
+ catch{$("#mfaSetupStatus").textContent="تعذر النسخ التلقائي. حدد النص وانسخه يدوياً إلى مكان آمن.";}
+};
 $("#confirmMfa").onclick=async()=>{
  const button=$("#confirmMfa"),status=$("#mfaSetupStatus"),code=$("#mfaSetupCode").value.trim();
+ if(!$("#mfaRecoverySaved").checked){status.textContent="احفظ رموز الاسترداد أولاً ثم أكد ذلك قبل إكمال التفعيل.";status.className="error";return;}
  try{
   button.disabled=true;status.textContent="جارٍ التحقق من رمز المصادقة…";
   await api("/api/admin/mfa/confirm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
