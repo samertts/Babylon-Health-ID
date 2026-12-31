@@ -56,8 +56,8 @@
       return false;
     }
     const [{ initializeApp, getApps }, { initializeAnalytics, isSupported, setConsent, setAnalyticsCollectionEnabled, logEvent }] = await Promise.all([
-      import("https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/13.0.0/firebase-analytics.js")
+      import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js")
     ]);
     if (!(await isSupported())) {
       setStatus("التحليلات غير مدعومة في هذا المتصفح.");
