@@ -520,20 +520,52 @@ $("#takeId").onclick=captureNationalCard;
 $("#takeIdInline").onclick=captureNationalCard;
 $("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
 
+async function loadEmployeeNotifications(){
+ const list=$("#employeeNotificationList"),count=$("#employeeUnreadCount");
+ if(!list||!verifiedToken)return;
+ list.textContent="جارٍ تحميل الإشعارات…";
+ try{
+  const data=await api("/api/employee/notifications",{method:"GET",headers:{"X-Employee-Verification":verifiedToken}});
+  count.textContent="إشعارات غير مقروءة: "+Number(data.unread_count||0);
+  const rows=Array.isArray(data.notifications)?data.notifications:[];
+  if(!rows.length){list.innerHTML="<p class='muted'>لا توجد إشعارات حتى الآن.</p>";return;}
+  list.innerHTML=rows.map(item=>{
+   const date=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString("ar-IQ"):"";
+   return "<article class='card' style='margin:8px 0;padding:12px;border-right:4px solid "+(item.read_at?"#cbd5e1":"#d8b34f")+"'>"+
+    "<div class='actions'><strong>"+esc(item.title)+"</strong><span class='muted'>"+(item.read_at?"مقروء":"جديد")+"</span></div>"+
+    "<p>"+esc(item.body)+"</p><small class='muted'>"+esc(date)+"</small>"+
+    (item.read_at?"":" <button type='button' class='secondary' data-notification-read='"+esc(item.id)+"'>تحديد كمقروء</button>")+"</article>";
+  }).join("");
+  list.querySelectorAll("[data-notification-read]").forEach(button=>button.addEventListener("click",async()=>{
+   button.disabled=true;
+   try{await api("/api/employee/notifications/read",{method:"POST",headers:{"Content-Type":"application/json","X-Employee-Verification":verifiedToken},body:JSON.stringify({notification_id:button.dataset.notificationRead})});await loadEmployeeNotifications();}
+   catch(error){button.disabled=false;msg("تعذر تحديث الإشعار: "+error.message);}
+  }));
+ }catch(error){list.textContent=error.message==="verification_expired"?"انتهت صلاحية التحقق. أعد التحقق من هويتك لعرض الإشعارات.":"تعذر تحميل الإشعارات: "+error.message;}
+}
+$("#refreshEmployeeNotifications")?.addEventListener("click",loadEmployeeNotifications);
+
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
  if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
  const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
  verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ const workflow=d.workflow||{};
+ $("#newBadgeRequestForm").hidden=!!(workflow.pending_request||workflow.active_badge);
+ $("#employeeWorkflowStatus").textContent=workflow.pending_request
+  ?"لديك طلب باج قيد المراجعة. ستظهر هنا قرارات الإدارة فور تسجيلها."
+  :workflow.active_badge
+   ?"لديك باج معتمد وفعال. ستظهر هنا إشعارات جاهزية الاستلام وأي تحديثات لاحقة."
+   :"لا يوجد طلب معلق أو باج فعال. يمكنك تقديم طلب إصدار باج جديد.";
+ await loadEmployeeNotifications();
  if("Notification" in window&&Notification.permission==="granted"){
   if(!pushModulePromise)pushModulePromise=import("/push.js");
   pushModulePromise.then(()=>window.BadgePush?.refresh(verifiedToken)).catch(()=>{});
  }
  $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
  }catch(e){
-  const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد. استخدم إجراء الاستبدال بعد تسجيل الباج تالفاً أو مفقوداً.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي أولاً."};
-  msg(errors[e.message]||e.message);
+  msg(e.message);
  }};
 $("#enablePush").onclick=async()=>{
  const button=$("#enablePush"),status=$("#pushStatus");
