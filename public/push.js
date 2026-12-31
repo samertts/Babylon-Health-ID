@@ -37,9 +37,20 @@ import {
     if (!messaging) {
       messaging = getMessaging(app);
       onMessage(messaging, (payload) => {
+        if (Notification.permission !== "granted") return;
         const title = payload.data?.title || "منصة الهويات الوظيفية";
         const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
-        if (Notification.permission === "granted") new Notification(title, { body, icon: "/icons/icon.svg" });
+        const target = payload.data?.url || "/";
+        navigator.serviceWorker.ready
+          .then((registration) => registration.showNotification(title, {
+            body,
+            icon: "/icons/icon.svg",
+            badge: "/icons/icon.svg",
+            data: { url: target },
+            dir: "rtl",
+            lang: "ar"
+          }))
+          .catch(() => {});
       });
     }
     return messaging;
@@ -68,7 +79,8 @@ import {
     return { registered: true, channel: "fcm_registration_token" };
   }
 
-  async function disable() {
+  async function disable(verificationToken) {
+    if (!verificationToken) throw new Error("انتهت جلسة التحقق. أعد مطابقة بياناتك أولاً.");
     const config = await loadConfig();
     if (!config.enabled) throw new Error("خدمة الإشعارات غير مهيأة.");
     const registration = await getRegistration();
@@ -78,32 +90,22 @@ import {
     const response = await fetch("/api/employee/push/unregister", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token })
+      body: JSON.stringify({ verification_token: verificationToken, token })
     });
-    if (!response.ok) throw new Error("تعذر إيقاف تسجيل الجهاز في الخادم.");
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "تعذر إيقاف تسجيل الجهاز في الخادم.");
     await deleteToken(instance);
     currentToken = null;
     return true;
   }
 
-  async function install() {
-    if (!window.__badgeInstallPrompt) throw new Error("من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية أو تثبيت التطبيق.");
-    const promptEvent = window.__badgeInstallPrompt;
-    window.__badgeInstallPrompt = null;
-    await promptEvent.prompt();
-    return promptEvent.userChoice;
-  }
-
-  window.BadgePush = { enable, disable, install, getRegistration };
+  // PWA installation is owned by app.js so it is available before this optional push module loads.
+  window.BadgePush = { enable, disable, getRegistration };
   getRegistration().catch(() => {});
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    window.__badgeInstallPrompt = event;
-    const button = document.querySelector("#installApp");
-    if (button) button.hidden = false;
-  });
-  window.addEventListener("appinstalled", () => {
-    const button = document.querySelector("#installApp");
-    if (button) button.hidden = true;
-  });
+  // Reattach the foreground message listener after reload without prompting for permission.
+  if ("Notification" in window && Notification.permission === "granted") {
+    Promise.all([loadConfig(), isSupported()])
+      .then(([config, supported]) => supported && config.enabled ? getMessagingInstance(config) : null)
+      .catch(() => {});
+  }
 })();
