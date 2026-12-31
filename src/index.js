@@ -1309,7 +1309,7 @@ async function route(req,env) {
       " const status=document.getElementById('printStatus');",
       " try{",
       "  const images=Array.from(document.images);",
-      "  await Promise.all(images.map(img=>img.complete&&img.naturalWidth>0?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});})));",
+      "  await Promise.all(images.map(img=>img.complete?Promise.resolve():new Promise(resolve=>{const done=()=>resolve();img.addEventListener('load',done,{once:true});img.addEventListener('error',done,{once:true});setTimeout(done,15000);})));",
       "  if(images.some(img=>!img.complete||img.naturalWidth===0)) throw new Error('badge_assets_not_loaded');",
       "  if(!document.querySelector('#badgeQr canvas, #badgeQr img')) throw new Error('badge_qr_not_ready');",
       "  window.print();",
