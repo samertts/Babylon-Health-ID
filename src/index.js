@@ -1698,7 +1698,7 @@ function secureResponse(response,request) {
   if(contentType.includes("text/html")&&!headers.has("Content-Security-Policy")) {
     headers.set("Content-Security-Policy",
       "default-src 'self'; " +
-      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com 'wasm-unsafe-eval'; " +
+      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googletagmanager.com 'wasm-unsafe-eval'; " +
       "style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data: blob:; " +
       "font-src 'self' data: https://fonts.gstatic.com; " +
