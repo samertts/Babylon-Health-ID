@@ -1026,3 +1026,20 @@ function registerPwaServiceWorker(){
 }
 registerPwaServiceWorker();
 refreshAuth();
+
+
+// Lightweight connectivity hint: no polling, analytics, or personal data collection.
+function initializeConnectionStatus(){
+ const main=document.querySelector("main");
+ if(!main||document.getElementById("connectionStatus"))return;
+ const status=document.createElement("div");
+ status.id="connectionStatus";status.className="connection-status";
+ status.setAttribute("role","status");status.setAttribute("aria-live","polite");status.setAttribute("aria-atomic","true");
+ const render=()=>{
+  const online=navigator.onLine;
+  status.hidden=online;
+  status.textContent=online?"":"الاتصال بالإنترنت غير متاح. يمكنك تصفح الملفات المحمّلة فقط؛ حفظ الطلبات والتحقق والإدارة يحتاج إلى اتصال.";
+ };
+ main.prepend(status);window.addEventListener("online",render);window.addEventListener("offline",render);render();
+}
+initializeConnectionStatus();
