@@ -24,6 +24,7 @@ jobs:
           node --check public/image-worker.js
           node --input-type=module --check < public/push.js
           node --check public/sw.js
+          node tests/test_data_quality_runtime.cjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
