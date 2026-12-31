@@ -150,6 +150,7 @@ function loadAdminPageData(panelSelector,pageId){
  const tasks={
   statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
   requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
+  identityChangeRequestsSection:()=>{if(isSystemAdmin)loadIdentityChangeRequests();},
   registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},
   registryQualitySection:()=>{if(isSystemAdmin)loadRegistryQuality();},
   rolesManagementSection:()=>{if(isSystemAdmin)loadDynamicRoles();},
@@ -174,7 +175,7 @@ function applyDelegatedDashboardAccess(grants){
   ["orgSection",grants.has("org.write")],
   ["brandingSection",grants.has("branding.write")],
   ["designsSection",grants.has("designs.read")||grants.has("designs.write")],
-  ["requestsSection",grants.has("requests.read")]
+  ["requestsSection",grants.has("requests.read")],["identityChangeRequestsSection",false]
  ];
  for(const [id,allowed] of pages){
   const heading=$("#"+id);
@@ -832,7 +833,7 @@ async function loadEmployees(){try{
  const canWrite=window.canWriteEmployees===true,canRead=window.canReadEmployees!==false,canMove=canWrite&&window.canReadOrg===true;
  $("#employeeRows").innerHTML=window.employeeCache.map(x=>{
   const actions=[];
-  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
+  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-identity-change='"+esc(x.id)+"'>طلب تغيير الهوية</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
   if(canRead)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(actions.join(" ")||"—")+"</td></tr>";
  }).join("");
@@ -842,6 +843,19 @@ async function loadEmployees(){try{
   $("#empTitle").value=e.job_title||"";$("#empUnit").value=e.org_unit_id||"";$("#empUnit").disabled=true;$("#empNational").value="";
   $("#empPhone").value=e.phone_number||"";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
+ });
+ $("#employeeRows").querySelectorAll("[data-identity-change]").forEach(b=>b.onclick=async()=>{
+  const employee=window.employeeCache.find(x=>x.id===b.dataset.identityChange);if(!employee)return;
+  const employeeNumber=await adminDialog({title:"الرقم الوظيفي الجديد",message:"اتركه فارغاً إذا لم يكن ضمن التغيير.",mode:"text"});if(employeeNumber===null)return;
+  const nationalId=await adminDialog({title:"الرقم الوطني الجديد",message:"اتركه فارغاً إذا لم يكن ضمن التغيير. لا يُخزن الرقم الخام.",mode:"text"});if(nationalId===null)return;
+  if(!employeeNumber.trim()&&!nationalId.trim()){msg("أدخل قيمة واحدة على الأقل.");return;}
+  const method=await adminDialog({title:"طريقة التحقق",message:"حدد طريقة مراجعة الإثبات.",mode:"choice",options:[{value:"in_person_document_review",label:"مطابقة البطاقة حضورياً"},{value:"official_hr_record",label:"سجل موارد بشرية رسمي"}]});if(!method)return;
+  const evidence=await adminDialog({title:"مرجع الإثبات الرسمي",message:"أدخل رقم كتاب أو سجل داخلي، دون إدخال بيانات وطنية أو سرية.",mode:"text"});if(!evidence)return;
+  const reason=await adminDialog({title:"سبب تغيير الهوية",message:"اكتب سبباً إدارياً واضحاً (10 أحرف على الأقل).",mode:"text"});if(!reason)return;
+  try{
+   await api("/api/hr/employees/"+encodeURIComponent(employee.id)+"/identity-change-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:employeeNumber.trim()||undefined,national_id:nationalId.trim()||undefined,verification_method:method,evidence_reference:evidence.trim(),reason:reason.trim()})});
+   msg("تم تسجيل الطلب بانتظار مراجعة مسؤول النظام. لم تتغير بيانات الموظف بعد.",true);
+  }catch(error){const labels={identity_change_request_already_pending:"يوجد طلب معلق لهذا الموظف.",employee_number_already_in_use:"الرقم الوظيفي المقترح مستخدم.",national_id_already_in_use:"الرقم الوطني المقترح مرتبط بموظف آخر.",identity_values_unchanged:"القيم الجديدة مطابقة للحالية."};msg(labels[error.message]||error.message);}
  });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
   const reason=await adminDialog({title:b.dataset.active==="0"?"سبب إيقاف الخدمة":"سبب إعادة التفعيل",message:"يجب تسجيل سبب إداري لا يقل عن 3 أحرف. سيتم حفظه في السجل التاريخي والتدقيق.",mode:"text"});
@@ -1278,6 +1292,25 @@ $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadIdentityChangeRequests(){
+ const root=$("#identityChangeRequestRows");if(!root)return;
+ try{
+  const d=await api("/api/admin/identity-change-requests");
+  const methods={in_person_document_review:"مطابقة البطاقة حضورياً",official_hr_record:"سجل موارد بشرية رسمي"};
+  root.innerHTML=(d.requests||[]).map(x=>"<tr><td>"+esc(x.full_name)+"</td><td>"+esc(x.current_employee_number)+"</td><td>"+esc(x.proposed_employee_number||"—")+"</td><td>"+(x.has_national_id_change?"نعم":"لا")+"</td><td>"+esc(methods[x.verification_method]||x.verification_method)+"</td><td>"+esc(x.evidence_reference)+"</td><td>"+esc(x.reason)+"</td><td>"+esc(x.requested_by_name)+"</td><td><button data-identity-approve='"+esc(x.id)+"'>اعتماد</button> <button class='secondary' data-identity-reject='"+esc(x.id)+"'>رفض</button></td></tr>").join("")||"<tr><td colspan='9'>لا توجد طلبات معلقة.</td></tr>";
+  root.querySelectorAll("[data-identity-approve]").forEach(button=>button.onclick=async()=>{
+   const note=await adminDialog({title:"اعتماد تغيير الهوية",message:"تحقق يدوياً من مرجع الإثبات الرسمي قبل الموافقة. اكتب سبب الاعتماد.",mode:"text"});if(!note)return;
+   try{await api("/api/admin/identity-change-requests/"+encodeURIComponent(button.dataset.identityApprove)+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision:"approved",review_reason:note.trim()})});msg("تم اعتماد التغيير وتسجيل التدقيق.",true);await loadIdentityChangeRequests();await loadEmployees();await loadAudit();}
+   catch(error){msg(error.message==="employee_identity_changed_concurrently_or_request_already_reviewed"?"تغيرت بيانات الهوية منذ إنشاء الطلب أو تمت مراجعته؛ لم يُنفذ الاعتماد.":error.message);await loadIdentityChangeRequests();}
+  });
+  root.querySelectorAll("[data-identity-reject]").forEach(button=>button.onclick=async()=>{
+   const note=await adminDialog({title:"رفض تغيير الهوية",message:"اكتب سبب الرفض (5 أحرف على الأقل).",mode:"text"});if(!note)return;
+   try{await api("/api/admin/identity-change-requests/"+encodeURIComponent(button.dataset.identityReject)+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision:"rejected",review_reason:note.trim()})});msg("تم رفض الطلب وتسجيل السبب.",true);await loadIdentityChangeRequests();await loadAudit();}
+   catch(error){msg(error.message);}
+  });
+ }catch(error){msg("تعذر تحميل طلبات تغيير الهوية: "+error.message);}
+}
+$("#reloadIdentityChangeRequests")?.addEventListener("click",loadIdentityChangeRequests);
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
