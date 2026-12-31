@@ -1,0 +1,34 @@
+from pathlib import Path
+import unittest
+
+
+class PushLifecycleHardeningTests(unittest.TestCase):
+    def test_pwa_install_prompt_is_captured_without_loading_firebase_push_module(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        self.assertIn('addEventListener("beforeinstallprompt"', app)
+        self.assertIn('addEventListener("appinstalled"', app)
+        self.assertIn("deferredInstallPrompt.prompt()", app)
+        self.assertNotIn("window.BadgePush.install()", app)
+
+    def test_existing_push_permission_restores_foreground_listener_after_reload(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        self.assertIn('Notification.permission === "granted"', app)
+        self.assertIn('pushModulePromise=import("/push.js")', app)
+        self.assertIn("onMessage(messaging", push)
+        self.assertIn("registration.showNotification", push)
+        self.assertNotIn("new Notification(", push)
+
+    def test_device_revocation_requires_fresh_employee_verification(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        worker = Path("src/index.js").read_text(encoding="utf-8")
+        self.assertIn("BadgePush.disable(verifiedToken)", app)
+        self.assertIn("async function disable(verificationToken)", push)
+        self.assertIn("verification_token: verificationToken", push)
+        self.assertIn('data?.verification_token||""', worker)
+        self.assertIn("WHERE token_hash=? AND employee_id=?", worker)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
