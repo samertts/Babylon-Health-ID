@@ -66,7 +66,7 @@ jobs:
               raise SystemExit(f"Missing tables: {sorted(expected - actual)}")
           print(f"All {len(migrations)} migrations replayed; {len(actual)} tables present")
           PY
-      - name: Run complete Python regression suite
+      - name: Run complete Python regression suite including 57k employee scale gate
         run: python -m unittest discover -s tests -v
       - name: Wrangler Production dry-run only
         run: npx --yes wrangler@4.177.0 deploy --dry-run
