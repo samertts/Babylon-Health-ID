@@ -6,46 +6,43 @@
 ## Delivered interface changes
 
 - Consistent compact navigation glyphs for HR and system-administration sections. Glyphs are decorative; visible link text and accessible navigation labels remain authoritative.
-- Employee directory summary counts for the records returned by the current API response.
-- Client-side search across employee number, name, job title, and organizational unit.
-- Client-side status and organizational-unit filters.
-- CSV export of filtered employee number, name, job title, unit, and status only.
-- Print view of filtered directory rows.
+- Employee directory is rendered from one bounded server-returned page; the browser does not download the full directory.
+- Search is submitted to the API across employee number, name, job title, and organizational unit.
+- Active/inactive and organizational-unit filters are applied by the API.
+- Server-calculated totals and active/inactive counts reflect the full filtered result set, not merely the visible page.
+- Page size is bounded to 25, 50, or 100 records.
+- Keyset pagination uses case-insensitive full-name ordering and employee ID as a stable tie-breaker.
+- CSV export and print view contain only the current page and exclude national ID and phone number.
 - Existing edit, activate/deactivate, move, history, and staged Excel import actions are retained.
 
 ## Data minimization and export safety
 
 - National ID and phone number are deliberately excluded from directory CSV and print output.
-- CSV cells beginning with spreadsheet formula trigger characters (=, +, -, @, tab, carriage return) are prefixed with an apostrophe to reduce formula injection risk.
-- CSV uses UTF-8 BOM and CRLF line endings for common spreadsheet compatibility.
+- CSV cells beginning with spreadsheet formula trigger characters (=, +, -, @, tab, carriage return) are prefixed with an apostrophe.
+- CSV uses a UTF-8 BOM and CRLF line endings for common spreadsheet compatibility.
 - The print window clears its opener reference before staff rows are written.
 
-## Known limit
+## API and database contract
 
-The current `GET /api/hr/employees` endpoint returns at most 1,000 rows. All new counters, filters, CSV exports, and print views operate only on those returned rows. The interface explicitly discloses this cap. This change does not claim complete directory coverage above 1,000 records and does not replace cursor pagination.
+- `GET /api/hr/employees` validates status and unit filters and bounds page size.
+- Cursor input is length-bounded and validated for the expected name/ID structure.
+- Recursive organizational scope is retained in both count and page queries.
+- A page query requests one extra row to determine whether a next cursor exists.
+- Migration `0014_employee_directory_indexes.sql` adds indexes for name/ID ordering and organizational/status filter paths.
+- CSV/print are explicitly page-scoped; there is no claim that they export the entire filtered directory.
 
-## Validation
-
-- Added contract assertions for navigation icons, directory filters, metrics, CSV export, print view, formula-injection mitigation, mobile layout, and the 1,000-row disclosure.
-- CI run 935 executed before the final follow-up commits. JavaScript syntax and earlier UI contract checks passed, but the schema test suite failed because an existing portrait-access test still expected the old unscoped SQL query. The test was updated to assert the new organization-scoped join and authorization guard.
-- A new CI result for the latest head commit is not yet available; do not mark this branch as fully validated until the full Worker validation workflow passes.
-- No production deployment, production database mutation, or merge was performed.
-
-## Scale-readiness update
+## Scale acceptance
 
 The operating estimate supplied by the project owner is approximately 5,000 employees now and approximately 57,000 within six months. This is a planning estimate, not a verified live database count.
 
-The former 1,000-row hard limit has been replaced in this branch by:
-- Server-side filters for employee number, name, job title, organizational unit, and active status.
-- A bounded page size of 25, 50, or 100 rows.
-- Keyset/cursor pagination ordered by normalized name and stable employee ID.
-- Server-side filtered totals and active/inactive counts.
-- D1 indexes for directory ordering and common organizational/status filters.
-- Client rendering limited to one page; no 57,000-row browser payload.
-- CSV and print actions explicitly limited to the currently displayed page.
+The architecture avoids a 57,000-row browser payload. However, this is not proof that the target load or latency has been achieved. Search currently uses substring matching with SQLite `instr(lower(...))`, and filtered totals may scan many rows. The indexes may help ordering and filters but do not make arbitrary substring search indexable.
 
-The API retains the existing recursive organizational-scope predicate in both count and page queries. Cursor tokens are validated and bounded.
+Before production rollout, run representative D1 tests with 5k and 57k synthetic records (no real personal data), inspect `EXPLAIN QUERY PLAN`, measure p50/p95 for first page, next page, filtered counts, and common searches, and test concurrent HR users. If latency is unacceptable, introduce a normalized search-key/prefix strategy or another measured search design without weakening privacy or authorization.
 
-## Remaining scale acceptance
+## Validation status
 
-Before production rollout, run representative D1 tests with 5k and 57k synthetic records (no real personal data), verify query plans with `EXPLAIN QUERY PLAN`, measure p50/p95 for first page, next page, filtered count, and common searches, and test concurrent HR users. Search uses substring matching and may scan records; if measurements show unacceptable latency, introduce a normalized search-key strategy or a dedicated search index without weakening privacy or authorization.
+- Added Python contract tests for bounded keyset pagination, database-side filters, scoped count/page queries, indexes, and page-scoped UI actions.
+- Updated the PWA/UI contract test to reflect server-side pagination and CSV encoding requirements.
+- Latest-head CI must be checked before declaring the branch validated.
+- Physical device tests, real camera/OCR accuracy, QR scanning, CR80 print calibration, backup/restore drills, and dynamic cross-organization authorization tests remain separate acceptance gates.
+- No production deployment, production database mutation, or merge is authorized by this change.
