@@ -69,7 +69,7 @@ jobs:
           if required - columns:
               raise SystemExit(f"Missing badge columns: {sorted(required - columns)}")
           push_columns = {row[1] for row in db.execute("PRAGMA table_info(badge_push_subscriptions)")}
-          push_required = {"token_hash", "token_ciphertext", "token_iv", "active"}
+          push_required = {"token_hash", "token_ciphertext", "token_iv", "token_key_version", "active"}
           if push_required - push_columns:
               raise SystemExit(f"Missing FCM token columns: {sorted(push_required - push_columns)}")
           if {"fid_hash", "fid_ciphertext", "fid_iv"} & push_columns:
@@ -84,6 +84,6 @@ jobs:
       - name: Run schema integrity tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
-        run: npx --yes wrangler@4.177.0 deploy --dry-run
+        run: npx --yes wrangler@4.177.0 deploy --dry-run --env=""
       - name: Wrangler preview dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run --env preview
