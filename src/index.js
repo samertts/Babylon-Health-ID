@@ -1071,7 +1071,7 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.read"))return json({error:"forbidden"},403);
     const employee=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeHistory[1]).first();
     if(!employee||!await hasScopedPermission(env,user,"employees.read",employee.org_unit_id))return json({error:"employee_not_found"},404);
-    const rows=await env.DB.prepare("SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? AND (?='system_admin' OR EXISTS (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM org_units WHERE id=h.org_unit_id UNION ALL SELECT p.id,p.parent_id FROM org_units p JOIN ancestors a ON a.parent_id=p.id) SELECT 1 FROM user_permission_scopes s WHERE s.user_id=? AND s.org_unit_id IN (SELECT id FROM ancestors))) ORDER BY h.valid_from DESC").bind(employeeHistory[1],user.role,user.id).all();
+    const rows=await env.DB.prepare("SELECT h.id,h.org_unit_id,o.name AS org_unit,h.valid_from,h.valid_to,h.reason,u.display_name AS changed_by FROM employee_unit_history h LEFT JOIN org_units o ON o.id=h.org_unit_id LEFT JOIN users u ON u.id=h.changed_by WHERE h.employee_id=? AND (?='system_admin' OR EXISTS (WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM org_units WHERE id=h.org_unit_id UNION ALL SELECT p.id,p.parent_id FROM org_units p JOIN ancestors a ON a.parent_id=p.id) SELECT 1 FROM user_permission_scopes s WHERE s.user_id=? AND s.permission_key='employees.read' AND s.org_unit_id IN (SELECT id FROM ancestors))) ORDER BY h.valid_from DESC").bind(employeeHistory[1],user.role,user.id).all();
     return json({history:rows.results});
   }
 
@@ -1480,7 +1480,7 @@ async function route(req,env) {
   }
   if(path==="/api/org-units"&&method==="GET") {
     if(!await hasPermission(env,user,"org.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 AND (?='system_admin' OR EXISTS (WITH RECURSIVE descendants(id) AS (SELECT id FROM user_permission_scopes WHERE user_id=? UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 FROM descendants d WHERE d.id=org_units.id)) ORDER BY kind,name").bind(user.role,user.id).all();
+    const rows=await env.DB.prepare("SELECT id,parent_id,kind,name FROM org_units WHERE active=1 AND (?='system_admin' OR EXISTS (WITH RECURSIVE descendants(id) AS (SELECT org_unit_id AS id FROM user_permission_scopes WHERE user_id=? AND permission_key='org.read' UNION ALL SELECT child.id FROM org_units child JOIN descendants d ON child.parent_id=d.id) SELECT 1 FROM descendants d WHERE d.id=org_units.id)) ORDER BY kind,name").bind(user.role,user.id).all();
     return json({org_units:rows.results});
   }
   if(path==="/api/admin/org-units"&&method==="POST") {
