@@ -70,6 +70,16 @@ class BadgeOperatorRoleTests(unittest.TestCase):
             {"requests.read", "requests.review", "requests.print", "badges.condition"},
         )
 
+    def test_role_scope_table_is_not_coupled_to_legacy_user_permissions(self):
+        targets = {
+            row[2] for row in self.db.execute(
+                "PRAGMA foreign_key_list(user_permission_scopes)"
+            )
+        }
+        self.assertNotIn("user_permissions", targets)
+        self.assertIn("users", targets)
+        self.assertIn("org_units", targets)
+
     def test_explicit_sector_scope_includes_children_but_not_sibling_sector(self):
         rows = self.db.execute(
             """
