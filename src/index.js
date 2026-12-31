@@ -1537,14 +1537,14 @@ async function route(req,env) {
   }
 
   if(path==="/api/admin/identity-change-requests"&&method==="GET") {
-    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    if(!user||user.role!=="system_admin")return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT r.id,r.employee_id,r.org_unit_id,r.reason,r.verification_method,r.evidence_reference,r.proposed_employee_number,CASE WHEN r.proposed_national_id_hash IS NULL THEN 0 ELSE 1 END AS has_national_id_change,r.status,r.created_at,e.full_name,e.employee_number AS current_employee_number,u.display_name AS requested_by_name FROM employee_identity_change_requests r JOIN employees e ON e.id=r.employee_id JOIN users u ON u.id=r.requested_by WHERE r.status='pending' ORDER BY r.created_at ASC LIMIT 200").all();
     return json({requests:rows.results||[]});
   }
 
   const identityChangeDecision=path.match(/^\/api\/admin\/identity-change-requests\/([0-9a-f-]+)\/decision$/i);
   if(identityChangeDecision&&method==="POST") {
-    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    if(!user||user.role!=="system_admin")return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     const decision=String(data?.decision||"");
     const reviewReason=String(data?.review_reason||"").trim();
