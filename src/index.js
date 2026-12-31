@@ -374,11 +374,14 @@ async function route(req,env) {
       authDomain:env.FIREBASE_AUTH_DOMAIN||"",
       projectId:env.FIREBASE_PROJECT_ID||"",
       messagingSenderId:env.FIREBASE_MESSAGING_SENDER_ID||"",
-      appId:env.FIREBASE_APP_ID||""
+      appId:env.FIREBASE_APP_ID||"",
+      measurementId:env.FIREBASE_MEASUREMENT_ID||""
     };
-    const publicReady=Object.values(firebase).every(Boolean)&&!!env.FIREBASE_VAPID_KEY;
-    const enabled=publicReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
-    return json({enabled,firebase:publicReady?firebase:null,vapidKey:publicReady?env.FIREBASE_VAPID_KEY:null});
+    const firebaseRequired=["apiKey","projectId","messagingSenderId","appId"];
+    const firebaseReady=firebaseRequired.every(key=>!!firebase[key]);
+    const pushReady=firebaseReady&&!!env.FIREBASE_VAPID_KEY;
+    const enabled=pushReady&&!!env.FCM_SERVICE_ACCOUNT_JSON&&String(env.PUSH_TOKEN_ENCRYPTION_KEY||"").length>=32;
+    return json({enabled,firebase:firebaseReady?firebase:null,vapidKey:pushReady?env.FIREBASE_VAPID_KEY:null});
   }
   if(!path.startsWith("/api/")) return env.ASSETS.fetch(req);
 
@@ -546,9 +549,15 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"push_unregister")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     const token=String(data?.token||"").trim();
-    if(token.length<40||token.length>4096) return json({error:"invalid_push_identifier"},400);
+    const verificationToken=String(data?.verification_token||"");
+    if(token.length<40||token.length>4096||verificationToken.length<32) return json({error:"invalid_push_identifier"},400);
+    const verificationHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
+    if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
     const tokenHash=await digest(token);
-    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=? AND employee_id=?")
+      .bind(tokenHash,verified.employee_id).run();
     return json({unregistered:true});
   }
 
@@ -1695,11 +1704,11 @@ function secureResponse(response,request) {
   if(contentType.includes("text/html")&&!headers.has("Content-Security-Policy")) {
     headers.set("Content-Security-Policy",
       "default-src 'self'; " +
-      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com 'wasm-unsafe-eval'; " +
+      "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googletagmanager.com 'wasm-unsafe-eval'; " +
       "style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data: blob:; " +
       "font-src 'self' data: https://fonts.gstatic.com; " +
-      "connect-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; " +
+      "connect-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://www.googleapis.com https://firebase.googleapis.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com; " +
       "worker-src 'self' blob: https://cdn.jsdelivr.net https://www.gstatic.com; " +
       "media-src 'self' blob:; " +
       "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
