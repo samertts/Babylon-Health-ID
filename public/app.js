@@ -224,7 +224,7 @@ async function refreshAuth(){
    return;
   }
   $("#mfaSetupPanel").hidden=true;
-  if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
+  if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);loadAdminNationalIdCaptureSetting();}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
    $("#mfaSetupPanel").hidden=true;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
@@ -589,6 +589,13 @@ async function loadIdentityCaptureSetting(){
   $("#idCaptureRequirementStatus").className=nationalIdCaptureRequired?"notice":"muted";
   $("#idCaptureControls").hidden=!nationalIdCaptureRequired;
  }catch{nationalIdCaptureRequired=true;}
+}
+async function loadAdminNationalIdCaptureSetting(){
+ try{
+  const data=await api("/api/admin/settings");
+  const setting=(data.settings||[]).find(row=>row.key==="national_id_capture_required");
+  if(setting)$("#nationalIdCaptureEnabled").checked=setting.value!=="0";
+ }catch(error){$("#nationalIdCaptureAdminStatus").textContent="تعذر تحميل إعداد البطاقة الوطنية: "+error.message;}
 }
 $("#saveNationalIdCaptureSetting")?.addEventListener("click",async()=>{
  const button=$("#saveNationalIdCaptureSetting"),enabled=$("#nationalIdCaptureEnabled").checked;button.disabled=true;
