@@ -33,6 +33,24 @@ class EmployeeIdentityApprovalBoundaryTests(unittest.TestCase):
         self.assertIn("evidenceReference.length<3", route)
         self.assertIn("proposedNationalHash", route)
 
+    def test_admin_ui_exposes_request_creation_and_review(self):
+        root = Path(__file__).resolve().parents[1]
+        app = (root / "public/app.js").read_text(encoding="utf-8")
+        html = (root / "public/index.html").read_text(encoding="utf-8")
+        self.assertIn("data-identity-change", app)
+        self.assertIn("/api/admin/identity-change-requests", app)
+        self.assertIn("data-identity-approve", app)
+        self.assertIn("identityChangeRequestsSection", html)
+        self.assertIn("identityChangeRequestRows", html)
+
+    def test_migration_stores_only_hmac_and_requires_auditable_evidence(self):
+        migration = (Path(__file__).resolve().parents[1] / "migrations/0018_employee_identity_change_requests.sql").read_text(encoding="utf-8")
+        self.assertIn("proposed_national_id_hash", migration)
+        self.assertNotIn("proposed_national_id TEXT", migration)
+        self.assertIn("verification_method", migration)
+        self.assertIn("evidence_reference", migration)
+        self.assertIn("status IN ('pending','approved','rejected','cancelled')", migration)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
