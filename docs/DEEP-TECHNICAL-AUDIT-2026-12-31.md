@@ -70,7 +70,7 @@ Production schema inspection found the expected application tables and integrity
 - Production D1 contains push subscription schema, but currently has no registered devices.
 - FCM sender credentials and token-encryption bindings exist, but real-device delivery has not been demonstrated.
 - The Analytics implementation is in PR #89 and is not part of Production main. The PR branch includes the corrected Firebase consent API, consent withdrawal control, consent-safe page-view initialization, separate Analytics/FCM readiness, CSP allowances for gtag and Analytics endpoints, and regression tests.
-- The Firebase Auth Domain was configured using the conventional project default but has not been independently confirmed from the Firebase Console; verify it against the Web App configuration before merge.
+- The Auth Domain value was configured using the conventional project default but is not a readiness dependency because this integration does not use Firebase Auth. Verify it only before adding Firebase Authentication.
 - The Analytics UI still needs a clear consent-withdrawal path.
 - Do not send employee names, national IDs, job numbers, phone numbers, portraits, badge numbers, request IDs, or verification tokens to Analytics.
 
