@@ -1043,8 +1043,11 @@ async function continueEmployeeImportUpload(){
  });
  renderExcelPreview();
  activeEmployeeImportReady=true;
- const skippedExisting=(detail.rows||[]).filter(row=>(row.warnings||[]).includes("employee_already_registered_skipped")).length;
- $("#excelSummary").textContent="دفعة "+id+" | إجمالي الصفوف: "+detail.batch.total_rows+" | موظفون جدد: "+(detail.batch.total_rows-skippedExisting)+" | موجودون مسبقاً وسيتم تجاوزهم: "+skippedExisting+" | الأخطاء: "+detail.batch.error_count+" | التحذيرات: "+detail.batch.warning_count;
+ const detailRows=detail.rows||[];
+ const skippedExisting=detailRows.filter(row=>(row.warnings||[]).includes("employee_already_registered_skipped")).length;
+ const blockingRows=detailRows.filter(row=>(row.errors||[]).length>0).length;
+ const newRows=Math.max(0,detailRows.length-skippedExisting-blockingRows);
+ $("#excelSummary").textContent="دفعة "+id+" | إجمالي الصفوف: "+detail.batch.total_rows+" | موظفون جدد صالحون: "+newRows+" | موجودون مسبقاً وسيتم تجاوزهم: "+skippedExisting+" | صفوف تحتاج تصحيحاً: "+blockingRows+" | التحذيرات: "+detail.batch.warning_count;
  $("#cancelExcelImport").hidden=false;$("#cancelExcelImport").disabled=false;
  const btn=$("#confirmExcelImport");
  btn.textContent=activeEmployeeImportCanApprove?"اعتماد الدفعة وإضافة الموظفين":"توجد أخطاء؛ ألغِ الدفعة وصحح الملف";
