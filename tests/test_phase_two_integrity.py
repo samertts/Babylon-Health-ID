@@ -116,12 +116,17 @@ class PhaseTwoMigrationTests(unittest.TestCase):
         self.assertIsNone(rows[0]["valid_to"])
         self.assertEqual(rows[0]["reason"], "ترحيل أولي من السجل الحالي")
 
-    def test_only_canonical_sector_division_center_unit_chain_is_allowed(self):
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute(
-                "INSERT INTO org_units(id,parent_id,kind,name) "
-                "VALUES('bad-center','sector','center','Bad Center')"
-            )
+    def test_supported_sector_division_center_unit_hierarchy_is_allowed(self):
+        # Migration 0012 intentionally allows a primary health center
+        # to report directly to a sector as well as through a division.
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) "
+            "VALUES('direct-center','sector','center','Direct Center')"
+        )
+        self.db.execute(
+            "INSERT INTO org_units(id,parent_id,kind,name) "
+            "VALUES('direct-unit','direct-center','unit','Direct Unit')"
+        )
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
                 "INSERT INTO org_units(id,parent_id,kind,name) "
@@ -190,7 +195,6 @@ class PhaseTwoMigrationTests(unittest.TestCase):
         }.issubset(triggers))
 
 
-
 class PhaseTwoRuntimeContractTests(unittest.TestCase):
     def test_runtime_readiness_requires_phase_two_schema(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
@@ -205,23 +209,22 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
     def test_employee_import_is_server_staged_and_phone_is_required(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         self.assertIn('path==="/api/hr/imports/preview"', source)
-        self.assertIn('data.rows.length>10', source)
-        self.assertIn('totalRows>1000', source)
+        self.assertIn("data.rows.length>10", source)
+        self.assertIn("totalRows>1000", source)
         self.assertIn('importFinalize&&method==="POST"', source)
-        # Existing chunks are accepted only while the batch is preparing; finalized batches are immutable.
         self.assertIn('batch.status!=="preparing"', source)
         self.assertIn("WHERE id=? AND status='preparing'", source)
-        self.assertIn('employee_number_key', source)
-        self.assertIn('normalizePhone(row?.phone_number)', source)
-        self.assertIn('validPhone(phone)', source)
-        self.assertIn('org_unit_path', source)
-        self.assertIn('unitPathIds', source)
+        self.assertIn("employee_number_key", source)
+        self.assertIn("normalizePhone(row?.phone_number)", source)
+        self.assertIn("validPhone(phone)", source)
+        self.assertIn("org_unit_path", source)
+        self.assertIn("unitPathIds", source)
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn("activeEmployeeNextIndex+10", app)
         self.assertIn("activeOrgNextIndex+10", app)
-        self.assertIn('json_extract(payload_json,\'$.phone_number\')', source)
+        self.assertIn("json_extract(payload_json,'$.phone_number')", source)
         self.assertIn('path==="/api/hr/employees/bulk"', source)
-        self.assertIn('staged_import_required', source)
+        self.assertIn("staged_import_required", source)
 
     def test_assignment_changes_require_the_audited_move_endpoint(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
@@ -232,14 +235,14 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
 
     def test_ordinary_employee_update_keeps_assignment_immutable_and_audit_atomic(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
-        start = source.index('const employeeEdit=path.match(')
-        end = source.index('const employeeStatus=path.match(', start)
+        start = source.index("const employeeEdit=path.match(")
+        end = source.index("const employeeStatus=path.match(", start)
         route = source[start:end]
         self.assertIn("employee_unit_change_requires_move_endpoint", route)
         self.assertIn("await env.DB.batch([", route)
         self.assertIn("INSERT INTO audit_logs", route)
         self.assertIn("audit_recorded:true", route)
-        update_sql = route.split('UPDATE employees SET ', 1)[1].split('"', 1)[0]
+        update_sql = route.split("UPDATE employees SET ", 1)[1].split('"', 1)[0]
         self.assertNotIn("org_unit_id=", update_sql)
 
     def test_employee_status_changes_require_confirmation_and_attribute_escaping(self):
@@ -253,10 +256,10 @@ class PhaseTwoRuntimeContractTests(unittest.TestCase):
         app = (ROOT / "public" / "app.js").read_text(encoding="utf-8")
         self.assertIn('center:["division"],unit:["center"]', source)
         self.assertIn('center:["division"],unit:["center"]', app)
-        self.assertIn('parent_id IS ?', source)
-        self.assertIn('parent_id:resolvedParent', source)
+        self.assertIn("parent_id IS ?", source)
+        self.assertIn("parent_id:resolvedParent", source)
         self.assertIn('"/api/admin/org-units/"+encodeURIComponent(id)', app)
-        self.assertIn('/deactivate', app)
+        self.assertIn("/deactivate", app)
 
 
 if __name__ == "__main__":
