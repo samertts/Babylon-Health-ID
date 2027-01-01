@@ -1,4 +1,4 @@
-# نشر Babylon Health ID على Cloudflare Workers
+# نشر Al-Hashimiyah Sector Badge Platform على Cloudflare Workers
 
 ## إعداد المشروع
 
@@ -27,13 +27,13 @@
 
 للنشر اليدوي على Preview فقط بعد نجاح CI والتحقق من bindings:
 
-    npx wrangler deploy --env preview
+  npx wrangler deploy --env preview
 
 لا تستخدم npx wrangler preview؛ فهو مسار تجريبي قديم وليس مسار النشر المعتمد.
 
 ## Production
 
-لا تنفذ نشر Production من هذه الوثيقة. يتطلب ذلك موافقة صريحة منفصلة، ونجاح جميع بوابات القبول في docs/TESTING-AND-RELEASE-CHECKLIST.md، ونسخة احتياطية واستعادة مجرّبة، وموافقة دائرة صحة بابل.
+لا تنفذ نشر Production من هذه الوثيقة. يتطلب ذلك موافقة صريحة منفصلة، ونجاح جميع بوابات القبول في docs/TESTING-AND-RELEASE-CHECKLIST.md، ونسخة احتياطية واستعادة مجرّبة، وموافقة قطاع الهاشمية للرعاية الصحية الأولية.
 
 ## حدود التحقق
 

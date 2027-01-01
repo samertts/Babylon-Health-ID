@@ -1,4 +1,4 @@
-# Operational User Guide — Babylon Health ID
+# Operational User Guide — Al-Hashimiyah Sector Badge Platform
 
 > This guide describes the current application behavior. Permissions may differ by approved role. Never enter real employee data into an unapproved environment.
 
