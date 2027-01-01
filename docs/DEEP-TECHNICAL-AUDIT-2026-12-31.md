@@ -1,9 +1,9 @@
-# تقرير التدقيق التقني العميق — Babylon Health ID
-# Deep Technical Audit — Babylon Health ID
+# تقرير التدقيق التقني العميق — Al-Hashimiyah Sector Badge Platform
+# Deep Technical Audit — Al-Hashimiyah Sector Badge Platform
 
-**تاريخ المراجعة / Review date:** 2026-12-31  
-**المستودع / Repository:** samertts/Babylon-Health-ID  
-**النطاق / Scope:** Source code, Firebase/FCM integration, Cloudflare Worker configuration, Production D1 schema metadata and aggregate counts, CI checks.  
+**تاريخ المراجعة / Review date:** 2026-12-31 
+**المستودع / Repository:** samertts/Babylon-Health-ID 
+**النطاق / Scope:** Source code, Firebase/FCM integration, Cloudflare Worker configuration, Production D1 schema metadata and aggregate counts, CI checks. 
 **حدود المراجعة / Limits:** Read-only Production database inspection. No Production employee, badge, permission, or file records were modified. No Production deployment or migration was performed.
 
 ## 1. الخلاصة التنفيذية / Executive summary
