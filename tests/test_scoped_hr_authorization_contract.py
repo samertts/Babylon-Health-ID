@@ -41,6 +41,17 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("allowed_units(id)", self.worker)
         self.assertGreaterEqual(self.worker.count("scoped_import_workflow_not_enabled"), 6)
 
+    def test_dynamic_role_grants_still_require_explicit_user_scope(self):
+        helper = self.worker.split("async function hasScopedPermission", 1)[1].split("async function hasOrgScope", 1)[0]
+        self.assertIn("scope.user_id=?", helper)
+        self.assertIn("scope.permission_key=?", helper)
+        self.assertIn("scope.org_unit_id IN (SELECT id FROM ancestors)", helper)
+        self.assertNotIn("JOIN user_permissions permission", helper)
+        permission_helper = self.worker.split("async function hasPermission", 1)[1].split("async function requirePermission", 1)[0]
+        self.assertIn("user_role_assignments", permission_helper)
+        self.assertIn("role_permissions", permission_helper)
+        self.assertIn("role.active=1", permission_helper)
+
     def test_scope_editor_displays_full_organization_paths(self):
         self.assertIn("function scopeUnitLabel(unit)", self.app)
         self.assertIn("parts.unshift(parent.name)", self.app)
