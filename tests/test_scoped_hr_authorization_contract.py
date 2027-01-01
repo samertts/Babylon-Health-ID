@@ -51,6 +51,12 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("user_role_assignments", permission_helper)
         self.assertIn("role_permissions", permission_helper)
         self.assertIn("role.active=1", permission_helper)
+        auth_permissions = self.worker.split('if(path==="/api/auth/permissions"', 1)[1].split('if(path==="/api/public/badge-status"', 1)[0]
+        self.assertIn("user_role_assignments", auth_permissions)
+        self.assertIn("role_permissions", auth_permissions)
+        scope_route = self.worker.split("const userScopes=path.match", 1)[1].split("const userUpdate=path.match", 1)[0]
+        self.assertIn("role_permissions", scope_route)
+        self.assertIn("role.active=1", scope_route)
 
     def test_scope_editor_displays_full_organization_paths(self):
         self.assertIn("function scopeUnitLabel(unit)", self.app)
