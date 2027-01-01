@@ -1,30 +1,27 @@
 (() => {
   "use strict";
-  const CONSENT_KEY = "babylon_analytics_consent_v1";
+  const PREFERENCE_KEY = "babylon_analytics_preference_v1";
+  const LEGACY_CONSENT_KEY = "babylon_analytics_consent_v1";
   let analyticsInstance = null;
-  let setConsentFn = null;
   let setCollectionEnabledFn = null;
   let logEventFn = null;
 
-  const grantedConsent = {
-    analytics_storage: "granted",
-    ad_storage: "denied",
-    ad_user_data: "denied",
-    ad_personalization: "denied"
-  };
-  const deniedConsent = {
-    analytics_storage: "denied",
-    ad_storage: "denied",
-    ad_user_data: "denied",
-    ad_personalization: "denied"
-  };
-
-  function getConsent() {
-    try { return localStorage.getItem(CONSENT_KEY); } catch { return null; }
+  function getPreference() {
+    try {
+      const current = localStorage.getItem(PREFERENCE_KEY);
+      if (current) return current;
+      const legacy = localStorage.getItem(LEGACY_CONSENT_KEY);
+      if (legacy === "denied") return "disabled";
+      if (legacy === "granted") return "owner-authorized";
+    } catch {}
+    return "owner-authorized";
   }
 
-  function setStoredConsent(value) {
-    try { localStorage.setItem(CONSENT_KEY, value); } catch {}
+  function setPreference(value) {
+    try {
+      localStorage.setItem(PREFERENCE_KEY, value);
+      localStorage.removeItem(LEGACY_CONSENT_KEY);
+    } catch {}
   }
 
   function setStatus(message) {
@@ -32,15 +29,29 @@
     if (status) status.textContent = message;
   }
 
+  function safePagePath() {
+    const path = location.pathname;
+    if (path === "/" || path === "/index.html") return "/";
+    if (/^\/(login|register|portal|admin|badge|privacy)\/?$/.test(path)) {
+      return path.replace(/\/$/, "") || "/";
+    }
+    return "/other";
+  }
+
+  function recordPageView() {
+    if (!analyticsInstance || !logEventFn) return;
+    const path = safePagePath();
+    logEventFn(analyticsInstance, "page_view", {
+      page_title: "Al-Hashimiyah Health Sector ID",
+      page_location: location.origin + path,
+      page_path: path
+    });
+  }
+
   async function startAnalytics() {
     if (analyticsInstance) {
-      setConsentFn?.(grantedConsent);
       setCollectionEnabledFn?.(analyticsInstance, true);
-      logEventFn?.(analyticsInstance, "page_view", {
-        page_title: document.title,
-        page_location: location.origin + location.pathname,
-        page_path: location.pathname
-      });
+      recordPageView();
       return true;
     }
     const response = await fetch("/api/public/push-config", {
@@ -55,7 +66,7 @@
       setStatus("إعدادات Firebase Analytics غير مكتملة. التحليلات متوقفة حالياً.");
       return false;
     }
-    const [{ initializeApp, getApps }, { initializeAnalytics, isSupported, setConsent, setAnalyticsCollectionEnabled, logEvent }] = await Promise.all([
+    const [{ initializeApp, getApps }, { initializeAnalytics, isSupported, setAnalyticsCollectionEnabled, logEvent }] = await Promise.all([
       import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js"),
       import("https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js")
     ]);
@@ -64,27 +75,18 @@
       return false;
     }
     const app = getApps().length ? getApps()[0] : initializeApp(payload.firebase);
-    // Disable automatic page_view so no event can be emitted before consent is applied.
     analyticsInstance = initializeAnalytics(app, { config: { send_page_view: false } });
-    setConsentFn = setConsent;
     setCollectionEnabledFn = setAnalyticsCollectionEnabled;
     logEventFn = logEvent;
-    setConsentFn(grantedConsent);
     setCollectionEnabledFn(analyticsInstance, true);
-    logEventFn(analyticsInstance, "page_view", {
-      page_title: document.title,
-      page_location: location.origin + location.pathname,
-      page_path: location.pathname
-    });
+    recordPageView();
     return true;
   }
 
   function stopAnalytics() {
-    if (analyticsInstance) {
-      setCollectionEnabledFn?.(analyticsInstance, false);
-      setConsentFn?.(deniedConsent);
-    }
-    setStoredConsent("denied");
+    if (analyticsInstance) setCollectionEnabledFn?.(analyticsInstance, false);
+    setPreference("disabled");
+    setStatus("تم إيقاف التحليلات على هذا المتصفح.");
   }
 
   function ensurePrivacyButton() {
@@ -93,15 +95,15 @@
     button.id = "analyticsPrivacySettings";
     button.type = "button";
     button.textContent = "إعدادات الخصوصية";
-    button.setAttribute("aria-label", "تغيير إعدادات الخصوصية والتحليلات");
+    button.setAttribute("aria-label", "إعدادات الخصوصية والتحليلات");
     button.style.cssText = "position:fixed;z-index:9998;left:12px;bottom:12px;padding:8px 12px;border:1px solid #94a3b8;border-radius:9px;background:#fff;color:#172033;font:13px Tahoma,Arial,sans-serif;box-shadow:0 3px 12px #0002";
-    button.addEventListener("click", buildConsentPanel);
+    button.addEventListener("click", buildPrivacyPanel);
     document.body.append(button);
   }
 
-  function buildConsentPanel() {
+  function buildPrivacyPanel() {
     if (document.querySelector("#analyticsConsentPanel")) return;
-    const currentConsent = getConsent();
+    const enabled = getPreference() !== "disabled";
     const panel = document.createElement("section");
     panel.id = "analyticsConsentPanel";
     panel.className = "notice";
@@ -111,17 +113,13 @@
     const title = document.createElement("strong");
     title.textContent = "خصوصية الاستخدام";
     const description = document.createElement("p");
-    description.textContent = "يمكنك السماح بإحصاءات استخدام عامة لتحسين أداء المنصة. لن نرسل الأسماء أو الأرقام الوظيفية أو الوطنية أو أرقام الهواتف أو الصور أو بيانات الباج إلى Google Analytics. يمكنك الرفض دون التأثير على أي وظيفة، وتغيير اختيارك لاحقاً من إعدادات الخصوصية.";
+    description.textContent = "فعّل مالك المنصة إحصاءات استخدام عامة لتحسين الخدمة وقياس الأداء. قد تجمع Google معلومات تقنية ومعرّفات استخدام عامة، لكن المنصة لا ترسل الأسماء أو الأرقام الوظيفية أو الوطنية أو الهواتف أو الصور أو تفاصيل الباج. يمكنك إيقاف التحليلات على هذا المتصفح دون التأثير على أي وظيفة.";
     description.style.cssText = "line-height:1.7;margin:8px 0";
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-    const accept = document.createElement("button");
-    accept.type = "button";
-    accept.textContent = currentConsent === "granted" ? "الإبقاء على الموافقة" : "السماح بالتحليلات";
-    const reject = document.createElement("button");
-    reject.type = "button";
-    reject.className = "secondary";
-    reject.textContent = currentConsent === "granted" ? "سحب الموافقة وإيقاف التحليلات" : "رفض";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.textContent = enabled ? "إيقاف التحليلات" : "تفعيل التحليلات";
     const close = document.createElement("button");
     close.type = "button";
     close.className = "secondary";
@@ -130,39 +128,41 @@
     status.id = "analyticsConsentStatus";
     status.className = "muted";
     status.setAttribute("role", "status");
-    actions.append(accept, reject, close);
+    actions.append(toggle, close);
     panel.append(title, description, actions, status);
     document.body.append(panel);
 
-    accept.addEventListener("click", async () => {
-      accept.disabled = true;
+    toggle.addEventListener("click", async () => {
+      toggle.disabled = true;
+      if (enabled) {
+        stopAnalytics();
+        toggle.textContent = "تم إيقاف التحليلات";
+        toggle.disabled = false;
+        return;
+      }
       try {
         if (!(await startAnalytics())) {
-          accept.disabled = false;
+          toggle.disabled = false;
           return;
         }
-        setStoredConsent("granted");
+        setPreference("owner-authorized");
         panel.remove();
       } catch {
-        accept.disabled = false;
-        setStatus("تعذر تفعيل التحليلات. ستبقى متوقفة ويمكنك متابعة استخدام المنصة.");
+        toggle.disabled = false;
+        setStatus("تعذر تفعيل التحليلات. يمكنك متابعة استخدام المنصة بصورة طبيعية.");
       }
-    });
-    reject.addEventListener("click", () => {
-      stopAnalytics();
-      panel.remove();
     });
     close.addEventListener("click", () => panel.remove());
   }
 
   async function initialize() {
     ensurePrivacyButton();
-    const consent = getConsent();
-    if (consent === "granted") {
-      try { await startAnalytics(); } catch { /* Analytics must never block the portal. */ }
-      return;
+    if (getPreference() === "disabled") return;
+    try {
+      if (await startAnalytics()) setPreference("owner-authorized");
+    } catch {
+      // Analytics failure must never block the portal or employee workflows.
     }
-    if (consent !== "denied") buildConsentPanel();
   }
 
   if (document.readyState === "loading") {
