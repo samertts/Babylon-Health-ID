@@ -19,7 +19,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 
-const CACHE_NAME = "babylon-health-id-shell-v5";
+const CACHE_NAME = "babylon-health-id-shell-v6";
 const OCR_CACHE_NAME = "babylon-health-id-ocr-v1";
 const OCR_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com", "tessdata.projectnaptha.com"]);
 function isOcrAsset(url) {
@@ -109,7 +109,7 @@ self.addEventListener("push", (event) => {
       const payload = event.data.json();
       const data = payload.data || {};
       const notification = payload.notification || {};
-      const title = data.title || notification.title || "منصة الهويات الوظيفية";
+      const title = data.title || notification.title || "قطاع الهاشمية للرعاية الصحية الأولية";
       const body = data.body || notification.body || "لديك تحديث جديد في طلب الباج.";
       await self.registration.showNotification(title, {
         body,

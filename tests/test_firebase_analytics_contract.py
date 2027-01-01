@@ -3,22 +3,35 @@ import unittest
 
 
 class FirebaseAnalyticsContractTests(unittest.TestCase):
-    def test_analytics_is_loaded_only_as_a_consent_gated_dynamic_module(self):
-        app = Path("public/app.js").read_text(encoding="utf-8")
+    def test_analytics_starts_by_owner_authorization_without_opt_in_prompt(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
-        self.assertIn('import("/analytics.js")', app)
-        self.assertIn('localStorage.getItem(CONSENT_KEY)', analytics)
-        self.assertIn('consent !== "denied"', analytics)
-        self.assertIn('if (consent === "granted")', analytics)
+        self.assertIn('return "owner-authorized"', analytics)
+        self.assertIn('if (getPreference() === "disabled") return', analytics)
+        self.assertIn('if (await startAnalytics()) setPreference("owner-authorized")', analytics)
+        self.assertNotIn("buildConsentPanel()", analytics)
+        self.assertNotIn("setConsentFn", analytics)
 
-    def test_firebase_consent_uses_the_documented_single_argument_api(self):
+    def test_analytics_has_persistent_browser_level_opt_out(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
-        self.assertIn("setConsentFn(grantedConsent)", analytics)
-        self.assertNotIn("setConsentFn(analyticsInstance,", analytics)
-        self.assertIn('analytics_storage: "granted"', analytics)
-        self.assertIn('ad_storage: "denied"', analytics)
-        self.assertIn('ad_user_data: "denied"', analytics)
-        self.assertIn('ad_personalization: "denied"', analytics)
+        self.assertIn('id = "analyticsPrivacySettings"', analytics)
+        self.assertIn('setPreference("disabled")', analytics)
+        self.assertIn("setAnalyticsCollectionEnabled", analytics)
+        self.assertIn("إيقاف التحليلات", analytics)
+        self.assertIn("تفعيل التحليلات", analytics)
+        self.assertIn("enabled = false", analytics)
+        self.assertIn("enabled = true", analytics)
+        self.assertIn('toggle.textContent = "تفعيل التحليلات"', analytics)
+        self.assertIn('toggle.textContent = "إيقاف التحليلات"', analytics)
+
+    def test_analytics_page_paths_are_allowlisted_and_non_identifying(self):
+        analytics = Path("public/analytics.js").read_text(encoding="utf-8")
+        self.assertIn("function safePagePath()", analytics)
+        self.assertIn('return "/other"', analytics)
+        self.assertIn('page_title: "Al-Hashimiyah Health Sector ID"', analytics)
+        self.assertIn("page_location: location.origin + path", analytics)
+        self.assertNotIn("location.href", analytics)
+        self.assertNotIn("location.search", analytics)
+        self.assertNotIn("location.hash", analytics)
 
     def test_analytics_measurement_id_is_optional_for_push_readiness(self):
         worker = Path("src/index.js").read_text(encoding="utf-8")
@@ -28,7 +41,7 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
 
     def test_content_security_policy_allows_only_required_analytics_hosts(self):
         worker = Path("src/index.js").read_text(encoding="utf-8")
-        self.assertIn("babylon-health-id-shell-v5", Path("public/sw.js").read_text(encoding="utf-8"))
+        self.assertIn("babylon-health-id-shell-v6", Path("public/sw.js").read_text(encoding="utf-8"))
         self.assertIn("https://www.googletagmanager.com", worker)
         self.assertIn("https://www.google-analytics.com", worker)
         self.assertIn("https://region1.google-analytics.com", worker)
@@ -58,14 +71,17 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn('candidate.name === "[DEFAULT]"', push)
         self.assertIn("if (raced) return raced", push)
 
-    def test_analytics_consent_can_be_withdrawn_and_changed_later(self):
+    def test_analytics_failure_never_blocks_portal_and_never_sends_raw_route(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
-        self.assertIn('id = "analyticsPrivacySettings"', analytics)
-        self.assertIn("setAnalyticsCollectionEnabled", analytics)
-        self.assertIn("initializeAnalytics(app, { config: { send_page_view: false } })", analytics)
-        self.assertIn("logEventFn(analyticsInstance, \"page_view\"", analytics)
-        self.assertIn('setStoredConsent("denied")', analytics)
-        self.assertIn("سحب الموافقة وإيقاف التحليلات", analytics)
+        self.assertIn("Analytics failure must never block the portal", analytics)
+        self.assertIn("send_page_view: false", analytics)
+        self.assertIn('logEventFn(analyticsInstance, "page_view"', analytics)
+        self.assertIn('return "/other"', analytics)
+
+    def test_portal_loads_analytics_module_without_blocking_app_startup(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        self.assertIn('import("/analytics.js").catch(() => {})', app)
+        self.assertIn("Owner-authorized aggregate Firebase Analytics", app)
 
 
 if __name__ == "__main__":

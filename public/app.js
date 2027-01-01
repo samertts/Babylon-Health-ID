@@ -56,6 +56,8 @@ function refreshOfficialLogo(){
 }
 refreshOfficialLogo();
 async function api(path,options={}) {
+ const requestMethod=String(options.method||"GET").toUpperCase();
+ if(requestMethod!=="GET"&&navigator.onLine===false){const error=new Error("لا يمكن إرسال المعاملة دون اتصال. لم تُحفظ محلياً؛ أعد الاتصال ثم أرسلها من جديد.");error.code="offline_writes_disabled";throw error;}
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort("request_timeout"),20000);
  try {
@@ -69,11 +71,24 @@ async function api(path,options={}) {
   return data;
  } catch(error) {
   if(error?.name==="AbortError"||controller.signal.aborted) throw new Error("request_timeout");
-  if(error instanceof TypeError) throw new Error("network_error");
+  if(error instanceof TypeError) throw new Error(requestMethod==="GET"?"network_error":"تعذر الاتصال بالخادم. لم تُحفظ المعاملة محلياً؛ أعد الاتصال ثم أعد الإرسال.");
   throw error;
  } finally { clearTimeout(timeout); }
 }
 function show(id){document.querySelectorAll(".view").forEach(x=>x.hidden=true);$(id).hidden=false;}
+function updateConnectivityNotice(){
+ const notice=$("#offlineNotice");
+ if(!notice)return;
+ const offline=navigator.onLine===false;
+ notice.hidden=!offline;
+ notice.textContent=offline
+  ?"أنت حالياً دون اتصال. يمكن فتح الواجهة وموارد OCR التي سبق تنزيلها فقط؛ لا تُحفظ الطلبات أو تعديلات الموظفين محلياً ولا تتم مزامنتها تلقائياً."
+  :"";
+}
+window.addEventListener("online",updateConnectivityNotice);
+window.addEventListener("offline",updateConnectivityNotice);
+updateConnectivityNotice();
+
 function initializePanelPages(panelSelector){
  const panel=$(panelSelector);
  if(!panel||panel.dataset.pagesReady==="1")return;
@@ -145,11 +160,15 @@ function initializeAdminPages(){
 function loadAdminPageData(panelSelector,pageId){
  const panel=$(panelSelector),page=panel?.querySelector(".admin-page[data-page-id='"+pageId+"']");
  if(!panel||!page||page.dataset.dataLoaded==="1")return;
- const isSystemAdmin=panelSelector==="#adminPanel";
+ const isSystemAdmin=window.currentUserRole==="system_admin";
  const grants=window.employeePermissions||new Set();
  const tasks={
   statsSection:()=>{if(isSystemAdmin||grants.has("stats.read"))loadStats();},
   requestsSection:()=>{if(isSystemAdmin||grants.has("requests.read"))loadRequests();},
+  identityChangeRequestsSection:()=>{if(isSystemAdmin)loadIdentityChangeRequests();},
+  registrationCoverageSection:()=>{if(isSystemAdmin||window.canReadEmployees)loadRegistrationCoverage();},
+  registryQualitySection:()=>{if(isSystemAdmin)loadRegistryQuality();},
+  rolesManagementSection:()=>{if(isSystemAdmin)loadDynamicRoles();},
   auditSection:()=>{if(isSystemAdmin||grants.has("audit.read"))loadAudit();},
   designsSection:()=>{if(isSystemAdmin||grants.has("designs.read")||grants.has("designs.write"))loadDesigns();},
   employeesSection:()=>{if(window.canReadEmployees){loadEmployees();loadEmployeeImports();}},
@@ -171,7 +190,8 @@ function applyDelegatedDashboardAccess(grants){
   ["orgSection",grants.has("org.write")],
   ["brandingSection",grants.has("branding.write")],
   ["designsSection",grants.has("designs.read")||grants.has("designs.write")],
-  ["requestsSection",grants.has("requests.read")]
+  ["requestsSection",grants.has("requests.read")],["identityChangeRequestsSection",false],
+  ["registrationCoverageSection",false],["registryQualitySection",false],["rolesManagementSection",false]
  ];
  for(const [id,allowed] of pages){
   const heading=$("#"+id);
@@ -182,6 +202,7 @@ function applyDelegatedDashboardAccess(grants){
  }
  const hasAdminPages=pages.some(([id,allowed])=>allowed&&id!=="usersSection"&&id!=="hrAccountsSection");
  $("#adminPanel").hidden=!hasAdminPages;
+ if(window.currentUserRole!=="system_admin"&&grants.has("requests.read"))$("#adminPanel")._activatePage?.("requestsSection");
 }
 window.addEventListener("popstate",()=>{
  const visiblePanel=$("#adminPanel:not([hidden])")||$("#hrPanel:not([hidden])");
@@ -189,6 +210,13 @@ window.addEventListener("popstate",()=>{
 });
 
 let verifiedToken=null, cameraStream=null, idCaptured=false, pushModulePromise=null;
+let nationalIdCaptureRequired=true,portraitApproved=false;
+document.addEventListener("visibilitychange",()=>{
+ if(document.visibilityState==="visible"&&verifiedToken&&"Notification" in window&&Notification.permission==="granted"){
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  pushModulePromise.then(()=>window.BadgePush?.refresh(verifiedToken)).catch(()=>{});
+ }
+});
 async function refreshAuth(){
  try{
   const setup=await api("/api/setup/status");
@@ -205,9 +233,17 @@ async function refreshAuth(){
    $("#bootstrapReadiness").className=missing.length?"error":(optional.length?"notice":"ok");
   }
  }catch{$("#bootstrapPanel").hidden=false;$("#bootstrapAdmin").disabled=true;$("#bootstrapReadiness").textContent="تعذر فحص إعدادات التهيئة أو الاتصال بقاعدة D1. تحقق من ربط DB وتطبيق الترحيلات قبل إنشاء المسؤول." ;$("#bootstrapReadiness").className="error";}
- try{const d=await api("/api/auth/me");if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);window.employeePermissions=grants;window.canWriteEmployees=d.user.role==="system_admin"||grants.has("employees.write");window.canReadEmployees=d.user.role==="system_admin"||grants.has("employees.read");window.canReadOrg=d.user.role==="system_admin"||grants.has("org.read");$("#who").textContent=d.user.display_name+" – "+(d.user.role==="system_admin"?"مسؤول النظام":"مدير الموارد البشرية");show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!(d.user.role==="system_admin"||(d.user.role==="hr_manager"&&grants.has("employees.read")));$("#adminPanel").hidden=d.user.role!=="system_admin";if(d.user.role==="system_admin"){initializeAdminPages(true,false);}if(d.user.role==="hr_manager"){initializeAdminPages(false,true);applyDelegatedDashboardAccess(grants);/* Section data is loaded on demand when its page becomes visible. */const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
+ try{const d=await api("/api/auth/me");
+  if(d.user&&["system_admin","hr_manager"].includes(d.user.role)&&!d.user.mfa_enabled){
+   $("#mfaSetupPanel").hidden=false;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#requestPanel").hidden=true;$("#staff").hidden=true;$("#bootstrapPanel").hidden=true;
+   try{const mfa=await api("/api/admin/mfa/status");$("#mfaSetupStatus").textContent=mfa.encryption_configured?"فعّل تطبيق المصادقة ثم اضغط إنشاء مفتاح المصادقة.":"إعداد ADMIN_MFA_ENCRYPTION_KEY غير موجود في Cloudflare Preview؛ لا يمكن تفعيل MFA قبل إضافته.";
+   }catch{$("#mfaSetupStatus").textContent="تعذر فحص إعداد MFA. تحقق من إعداد Worker.";}
+   return;
+  }
+  $("#mfaSetupPanel").hidden=true;
+  if(d.user){const p=await api("/api/auth/permissions");const grants=new Set(p.permissions||[]);const assignedRole=d.user.assigned_role_code||null;const effectiveRole=assignedRole||d.user.role;window.currentUserRole=effectiveRole;window.employeePermissions=grants;window.canWriteEmployees=effectiveRole==="system_admin"||grants.has("employees.write");window.canReadEmployees=effectiveRole==="system_admin"||grants.has("employees.read");window.canReadOrg=effectiveRole==="system_admin"||grants.has("org.read");const adminKeys=["stats.read","requests.read","audit.read","org.read","org.write","designs.read","designs.write","branding.write","users.read"];const hasAdminAccess=effectiveRole==="system_admin"||adminKeys.some(key=>grants.has(key));const hasHrAccess=effectiveRole==="system_admin"||grants.has("employees.read");const roleLabels={system_admin:"مسؤول النظام",hr_manager:"مدير الموارد البشرية",badge_operator:"مسؤول إصدار الباج"};const roleLabel=roleLabels[effectiveRole]||effectiveRole;$("#who").textContent=d.user.display_name+" – "+roleLabel;show("#staff");$("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#bootstrapPanel").hidden=true;$("#staff").hidden=false;$("#hrPanel").hidden=!hasHrAccess;$("#adminPanel").hidden=!hasAdminAccess;if(effectiveRole==="system_admin"){initializeAdminPages(true,false);loadAdminNationalIdCaptureSetting();}else if(assignedRole){initializeAdminPages(hasAdminAccess,hasHrAccess);if(hasAdminAccess)applyDelegatedDashboardAccess(grants);if(hasHrAccess){const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}}else if(effectiveRole==="hr_manager"){initializeAdminPages(false,true);const canWrite=grants.has("employees.write");["#addEmployee","#cancelEmployeeEdit","#excelFile","#confirmExcelImport","#cancelExcelImport","#downloadExcelTemplate"].forEach(sel=>{const node=$(sel);if(node)node.hidden=!canWrite;});const importSection=$("#importSection");if(importSection&&!canWrite)importSection.hidden=true;const employeeForm=$("#empNo")?.closest(".grid");if(employeeForm)employeeForm.hidden=!canWrite;}return;}}catch(error){
   if(error?.status===401){
-   $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+   $("#mfaSetupPanel").hidden=true;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
    return;
   }
   $("#loginBox").hidden=true;$("#verifyPanel").hidden=true;$("#requestPanel").hidden=true;$("#staff").hidden=true;
@@ -217,7 +253,7 @@ async function refreshAuth(){
   msg(reason+" لا تعِد إرسال أي طلب سابق قبل التحقق من حالته.",false);
   return;
  }
- $("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
+ $("#mfaSetupPanel").hidden=true;$("#mfaVerifyPanel").hidden=true;$("#loginBox").hidden=false;$("#verifyPanel").hidden=false;$("#requestPanel").hidden=true;$("#staff").hidden=true;
 }
 let liveOcrTimer=null,liveOcrActive=false,liveOcrBusy=false,liveOcrLastText="",liveOcrStarted=false,liveOcrCandidate="",liveOcrCandidateHits=0;
 async function stopLiveOcr(){liveOcrActive=false;if(liveOcrTimer!==null){clearTimeout(liveOcrTimer);liveOcrTimer=null;}const status=$("#ocrLiveStatus");if(status&&status.textContent.includes("جارٍ"))status.textContent="التعرف التلقائي: متوقف";}
@@ -229,7 +265,7 @@ $("#checkBadgeStatus").onclick=async()=>{
  try{
   const response=await fetch("/api/public/badge-status?number="+encodeURIComponent(number),{headers:{"Accept":"application/json"},cache:"no-store"});
   const data=await response.json();
-  const labels={active:"الباج صالح وسليم.",lost:"الباج مفقود وموقوف.",damaged:"الباج تالف وموقوف.",replaced:"الباج مستبدل وغير صالح.",expired:"انتهت صلاحية الباج.",not_issued:"لم يتم إصدار الباج بعد.",not_found:"رقم الباج غير موجود.",inactive:"الباج غير فعال.",invalid_number:"صيغة رقم الباج غير صحيحة."};
+  const labels={active:"الباج صالح وسليم.",lost:"الباج مفقود وموقوف.",damaged:"الباج تالف وموقوف.",replaced:"الباج مستبدل وغير صالح.",revoked:"تم إلغاء صلاحية الباج.",expired:"انتهت صلاحية الباج.",not_issued:"لم يتم إصدار الباج بعد.",not_found:"رقم الباج غير موجود.",inactive:"الباج غير فعال.",invalid_number:"صيغة رقم الباج غير صحيحة."};
   output.textContent=labels[data.status]||"تعذر التحقق من حالة الباج.";
   output.className=data.valid?"ok":"error";
   if(data.valid_until)output.textContent+=" تاريخ النفاذ: "+data.valid_until;
@@ -275,6 +311,61 @@ function snap(videoId,canvasId){
  c.width=v.videoWidth;c.height=v.videoHeight;c.getContext("2d").drawImage(v,0,0);
  return c;
 }
+async function evaluatePortraitQuality(image,width,height){
+ const status=$("#portraitQualityStatus");
+ if(width<480||height<480||width*height<500000)throw Error("الصورة منخفضة الدقة. استخدم صورة لا يقل ضلعها الأقصر عن 480 بكسل.");
+ const sample=document.createElement("canvas");sample.width=160;sample.height=200;
+ const context=sample.getContext("2d",{willReadFrequently:true});if(!context)throw Error("تعذر فحص جودة الصورة محلياً.");
+ context.drawImage(image,0,0,160,200);
+ const pixels=context.getImageData(0,0,160,200).data;
+ let sum=0,sumSq=0;
+ const gray=new Float32Array(160*200);
+ for(let i=0,p=0;i<pixels.length;i+=4,p++){const value=(pixels[i]*299+pixels[i+1]*587+pixels[i+2]*114)/1000;gray[p]=value;sum+=value;sumSq+=value*value;}
+ const count=gray.length,mean=sum/count,contrast=Math.sqrt(Math.max(0,sumSq/count-mean*mean));
+ let edgeSum=0,edgeSq=0,edgeCount=0;
+ for(let y=1;y<199;y++)for(let x=1;x<159;x++){const i=y*160+x;const lap=gray[i-160]+gray[i+160]+gray[i-1]+gray[i+1]-4*gray[i];edgeSum+=lap;edgeSq+=lap*lap;edgeCount++;}
+ const blurVariance=Math.max(0,edgeSq/edgeCount-(edgeSum/edgeCount)**2);
+ if(mean<38)throw Error("الصورة مظلمة جداً ولا تظهر ملامح الوجه. أعد التصوير بإضاءة أمامية.");
+ if(mean>224)throw Error("الصورة شديدة السطوع. ابتعد عن الضوء المباشر وأعد التصوير.");
+ if(contrast<18)throw Error("التباين ضعيف جداً. اختر خلفية وإضاءة أفضل.");
+ if(blurVariance<8)throw Error("الصورة غير واضحة أو مهزوزة. ثبّت الهاتف وأعد التصوير.");
+ let faceDetected=null;
+ if("FaceDetector" in window){
+  try{const detector=new FaceDetector({fastMode:true,maxDetectedFaces:3});const faces=await detector.detect(image);faceDetected=faces.length>0;if(!faceDetected)throw Error("لم يتم اكتشاف وجه في الصورة. يجب أن تكون صورة شخصية أمامية وواضحة.");}
+  catch(error){if(error?.message?.includes("لم يتم اكتشاف وجه"))throw error;faceDetected=null;}
+ }
+ if(status)status.textContent="فحص الجودة: الدقة "+width+"×"+height+"، الإضاءة والتباين والحدة مقبولة مبدئياً. "+(faceDetected===true?"تم اكتشاف وجه.":"تعذر فحص وجود الوجه آلياً في هذا المتصفح؛ يلزم تأكيدك البصري.");
+ return {width,height,mean,contrast,blurVariance,faceDetected,requiresManualConfirmation:faceDetected!==true};
+}
+function whitenUniformBackground(canvas){
+ const ctx=canvas.getContext("2d",{willReadFrequently:true});
+ if(!ctx)return {applied:false,reason:"canvas_unavailable"};
+ const width=canvas.width,height=canvas.height,image=ctx.getImageData(0,0,width,height),data=image.data;
+ const corners=[[0,0],[width-1,0],[0,height-1],[width-1,height-1]].map(([x,y])=>{
+  const i=(y*width+x)*4;return [data[i],data[i+1],data[i+2]];
+ });
+ const distance=(i,color)=>Math.sqrt((data[i]-color[0])**2+(data[i+1]-color[1])**2+(data[i+2]-color[2])**2);
+ const mask=new Uint8Array(width*height),queue=new Int32Array(width*height);let head=0,tail=0;
+ const add=(x,y)=>{
+  if(x<0||y<0||x>=width||y>=height)return;
+  const p=y*width+x;if(mask[p])return;
+  const i=p*4;
+  const d0=distance(i,corners[0]),d1=distance(i,corners[1]),d2=distance(i,corners[2]),d3=distance(i,corners[3]);
+  if(Math.min(d0,d1,d2,d3)>48)return;
+  mask[p]=1;queue[tail++]=p;
+ };
+ for(let x=0;x<width;x++){add(x,0);add(x,height-1);}
+ for(let y=1;y<height-1;y++){add(0,y);add(width-1,y);}
+ while(head<tail){
+  const p=queue[head++],x=p%width,y=(p/width)|0;
+  add(x-1,y);add(x+1,y);add(x,y-1);add(x,y+1);
+ }
+ const ratio=tail/(width*height);
+ if(ratio<0.08||ratio>0.78)return {applied:false,reason:"background_not_uniform",ratio};
+ for(let p=0;p<width*height;p++)if(mask[p]){const i=p*4;data[i]=255;data[i+1]=255;data[i+2]=255;data[i+3]=255;}
+ ctx.putImageData(image,0,0);
+ return {applied:true,ratio};
+}
 async function drawPortraitPreview(source){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
  let image=source,bitmap=null;
@@ -285,17 +376,25 @@ async function drawPortraitPreview(source){
   }
   const width=image.width||image.videoWidth,height=image.height||image.videoHeight;
   if(!width||!height)throw Error("تعذر قراءة أبعاد الصورة.");
-  const scale=Math.min(canvas.width/width,canvas.height/height);
-  const drawWidth=width*scale,drawHeight=height*scale;
+  window.portraitQuality=await evaluatePortraitQuality(image,width,height);
+  const targetRatio=4/5,sourceRatio=width/height;
+  let sx=0,sy=0,sw=width,sh=height;
+  if(sourceRatio>targetRatio){sw=height*targetRatio;sx=(width-sw)/2;}
+  else{sh=width/targetRatio;sy=Math.max(0,Math.min(height-sh,(height-sh)*0.28));}
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(image,(canvas.width-drawWidth)/2,(canvas.height-drawHeight)/2,drawWidth,drawHeight);
-  canvas.hidden=false;return true;
+  ctx.drawImage(image,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+  const background=whitenUniformBackground(canvas);
+  canvas.hidden=false;portraitApproved=false;
+  $("#approvePortrait").disabled=false;$("#rejectPortrait").disabled=false;
+  $("#portraitApprovalStatus").textContent=background.applied?"تم القص ومحاولة جعل الخلفية بيضاء. راجع الحواف والملامح بعناية ثم اعتمد الصورة.":"تم القص إلى 4:5. لم تكن الخلفية متجانسة بما يكفي لإزالتها تلقائياً؛ ارفع صورة بخلفية فاتحة أو التقط صورة جديدة.";
+  $("#portraitApprovalStatus").className="notice";
+  return true;
  }finally{if(bitmap&&typeof bitmap.close==="function")bitmap.close();}
 }
 function clearPortraitPreview(){
  const canvas=$("#portraitPreview"),ctx=canvas.getContext("2d");
- ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;
+ ctx.clearRect(0,0,canvas.width,canvas.height);canvas.hidden=true;window.portraitQuality=null;const status=$("#portraitQualityStatus");if(status)status.textContent="سيتم فحص دقة الصورة والإضاءة والوضوح محلياً قبل الإرسال.";const confirm=$("#portraitFaceConfirm");if(confirm)confirm.checked=false;
 }
 let ocrWorkerPromise=null;
 function normalizeOcrDigits(value){
@@ -354,6 +453,7 @@ async function getOcrWorker(Tesseract){
     if(m.status==="loading language traineddata")$("#ocrProgress").textContent="تحميل نموذج اللغة العربية والإنجليزية…";
     if(m.status==="recognizing text")$("#ocrProgress").textContent="قراءة النص: "+Math.round((m.progress||0)*100)+"٪";
    }});
+   if(typeof worker.setParameters==="function") await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});
    return worker;
   }
   return null;
@@ -442,7 +542,7 @@ async function startLiveOcr(video){
     if(status)status.textContent="التعرف التلقائي: تعذرت القراءة مؤقتاً؛ ثبّت البطاقة وحسّن الإضاءة.";
    }finally{
     liveOcrBusy=false;
-    if(liveOcrActive&&cameraStream)liveOcrTimer=setTimeout(scan,2200);
+    if(liveOcrActive&&cameraStream)liveOcrTimer=setTimeout(scan,1800);
    }
   };
   scan();
@@ -475,15 +575,109 @@ $("#takeId").onclick=captureNationalCard;
 $("#takeIdInline").onclick=captureNationalCard;
 $("#closeIdCamera").onclick=async()=>{await stopCamera();$("#idCamera").hidden=true;$("#takeId").disabled=true;};
 
+async function openEmployeeNotification(item){
+ try{
+  if(!verifiedToken)throw Error("أعد التحقق من هويتك لفتح الإشعار.");
+  await api("/api/employee/notifications/read",{method:"POST",headers:{"Content-Type":"application/json","X-Employee-Verification":verifiedToken},body:JSON.stringify({notification_id:item.id})}).catch(()=>{});
+  const data=await api("/api/employee/badge-status",{method:"GET",headers:{"X-Employee-Verification":verifiedToken}});
+  const badge=data.badge,panel=$("#employeeBadgeStatusPanel"),body=$("#employeeBadgeStatusContent");
+  panel.hidden=false;
+  if(!badge)body.textContent="لا يوجد طلب باج مرتبط بهذا الحساب.";
+  else{
+   const states={pending:"قيد المراجعة",approved:"تمت الموافقة",rejected:"مرفوض",printed:"جاهز للاستلام"};
+   const conditions={active:"فعال",damaged:"تالف",lost:"مفقود",replaced:"مستبدل"};
+   body.innerHTML="<p><strong>حالة الطلب:</strong> "+esc(states[badge.status]||badge.status)+"</p>"+
+    "<p><strong>رقم الباج:</strong> "+esc(badge.badge_number||"لم يصدر بعد")+"</p>"+
+    "<p><strong>حالة الباج:</strong> "+esc(badge.revoked_at?"ملغى":conditions[badge.badge_condition]||"غير محددة")+"</p>"+
+    "<p><strong>تاريخ الانتهاء:</strong> "+esc(badge.valid_until||"—")+"</p>"+
+    (badge.renewal_of_request_id?"<p><strong>نوع الطلب:</strong> طلب تجديد بعد انتهاء الصلاحية</p>":"")+(badge.revocation_reason?"<p><strong>سبب الإلغاء:</strong> "+esc(badge.revocation_reason)+"</p>":"")+(badge.review_note?"<p><strong>ملاحظة الإدارة:</strong> "+esc(badge.review_note)+"</p>":"");
+  }
+  panel.scrollIntoView({behavior:"smooth",block:"start"});await loadEmployeeNotifications();
+ }catch(error){msg("تعذر فتح الإشعار: "+error.message);}
+}
+async function loadEmployeeNotifications(){
+ const list=$("#employeeNotificationList"),count=$("#employeeUnreadCount");
+ if(!list||!verifiedToken)return;
+ list.textContent="جارٍ تحميل الإشعارات…";
+ try{
+  const data=await api("/api/employee/notifications",{method:"GET",headers:{"X-Employee-Verification":verifiedToken}});
+  count.textContent="إشعارات غير مقروءة: "+Number(data.unread_count||0);
+  const rows=Array.isArray(data.notifications)?data.notifications:[];
+  if(!rows.length){list.innerHTML="<p class='muted'>لا توجد إشعارات حتى الآن.</p>";return;}
+  list.innerHTML=rows.map(item=>{
+   const date=item.created_at?new Date(item.created_at.replace(" ","T")+"Z").toLocaleString("ar-IQ"):"";
+   return "<article class='card notification-item' role='button' tabindex='0' data-notification-open='"+esc(item.id)+"' style='margin:8px 0;padding:12px;border-right:4px solid "+(item.read_at?"#cbd5e1":"#d8b34f")+";cursor:pointer'>"+
+    "<div class='actions'><strong>"+esc(item.title)+"</strong><span class='muted'>"+(item.read_at?"مقروء":"جديد")+"</span></div>"+
+    "<p>"+esc(item.body)+"</p><small class='muted'>"+esc(date)+"</small><p class='muted'>اضغط لفتح حالة الباج المرتبطة</p></article>";
+  }).join("");
+  list.querySelectorAll("[data-notification-open]").forEach(card=>{
+   const item=rows.find(row=>row.id===card.dataset.notificationOpen);
+   const activate=()=>item&&openEmployeeNotification(item);
+   card.addEventListener("click",activate);
+   card.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate();}});
+  });
+ }catch(error){list.textContent=error.message==="verification_expired"?"انتهت صلاحية التحقق. أعد التحقق من هويتك لعرض الإشعارات.":"تعذر تحميل الإشعارات: "+error.message;}
+}
+$("#refreshEmployeeNotifications")?.addEventListener("click",loadEmployeeNotifications);
+$("#approvePortrait")?.addEventListener("click",()=>{
+ if(!window.portraitFile||!window.portraitQuality){msg("اختر صورة صالحة أولاً.");return;}
+ portraitApproved=true;$("#portraitApprovalStatus").textContent="اعتمدت الصورة. يمكنك الآن إرسال طلب الباج.";$("#portraitApprovalStatus").className="ok";
+});
+$("#rejectPortrait")?.addEventListener("click",()=>{
+ portraitApproved=false;window.portraitFile=null;$("#portraitFile").value="";clearPortraitPreview();
+ $("#portraitApprovalStatus").textContent="تم رفض الصورة. ارفع صورة جديدة أو التقط صورة أخرى.";$("#portraitApprovalStatus").className="notice";
+});
+async function loadIdentityCaptureSetting(){
+ try{
+  const data=await api("/api/public/identity-settings");nationalIdCaptureRequired=data.national_id_capture_required!==false;
+  $("#idCaptureRequirementStatus").textContent=nationalIdCaptureRequired
+   ?"التقاط البطاقة الوطنية مطلوب حالياً قبل التحقق."
+   :"التقاط البطاقة الوطنية معطّل بقرار مسؤول النظام. يبقى إدخال الرقم الوطني ومطابقته مع سجل الموظفين إلزامياً.";
+  $("#idCaptureRequirementStatus").className=nationalIdCaptureRequired?"notice":"muted";
+  $("#idCaptureControls").hidden=!nationalIdCaptureRequired;
+ }catch{nationalIdCaptureRequired=true;}
+}
+async function loadAdminNationalIdCaptureSetting(){
+ try{
+  const data=await api("/api/admin/settings");
+  const setting=(data.settings||[]).find(row=>row.key==="national_id_capture_required");
+  if(setting)$("#nationalIdCaptureEnabled").checked=setting.value!=="0";
+ }catch(error){$("#nationalIdCaptureAdminStatus").textContent="تعذر تحميل إعداد البطاقة الوطنية: "+error.message;}
+}
+$("#saveNationalIdCaptureSetting")?.addEventListener("click",async()=>{
+ const button=$("#saveNationalIdCaptureSetting"),enabled=$("#nationalIdCaptureEnabled").checked;button.disabled=true;
+ try{
+  const data=await api("/api/admin/settings/national-id-capture",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled})});
+  $("#nationalIdCaptureAdminStatus").textContent=data.enabled?"تم تفعيل طلب التقاط البطاقة الوطنية.":"تم تعطيل طلب التقاط البطاقة الوطنية؛ بقي التحقق بالرقم الوطني إلزامياً.";
+  $("#nationalIdCaptureAdminStatus").className="ok";
+ }catch(error){$("#nationalIdCaptureAdminStatus").textContent=error.message;$("#nationalIdCaptureAdminStatus").className="error";}
+ finally{button.disabled=false;}
+});
+loadIdentityCaptureSetting();
+
+
 $("#verify").onclick=async()=>{try{
  const full_name=$("#fullName").value.trim(),national_id=$("#nationalId").value.trim();
- if(!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
+ if(nationalIdCaptureRequired&&!idCaptured)throw Error("يجب التقاط صورة البطاقة الوطنية مباشرة بالكاميرا أولاً.");
  if(!full_name||!national_id)throw Error("أدخل الاسم والرقم الوطني بعد مراجعة قراءة البطاقة.");
  const d=await api("/api/employee/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({full_name,national_id})});
  verifiedToken=d.verification_token;window.badgeVerificationToken=verifiedToken;$("#verifiedName").textContent=d.employee.full_name+" – "+d.employee.employee_number;
+ const workflow=d.workflow||{};
+ $("#newBadgeRequestForm").hidden=!!(workflow.pending_request||workflow.active_badge);
+ $("#employeeWorkflowStatus").textContent=workflow.pending_request
+  ?"لديك طلب باج قيد المراجعة. ستظهر هنا قرارات الإدارة فور تسجيلها."
+  :workflow.active_badge
+   ?"لديك باج معتمد وفعال. ستظهر هنا إشعارات جاهزية الاستلام وأي تحديثات لاحقة."
+   :"لا يوجد طلب معلق أو باج فعال. يمكنك تقديم طلب إصدار باج جديد.";
+ await loadEmployeeNotifications();
+ if("Notification" in window&&Notification.permission==="granted"){
+  if(!pushModulePromise)pushModulePromise=import("/push.js");
+  pushModulePromise.then(()=>window.BadgePush?.refresh(verifiedToken)).catch(()=>{});
+ }
  $("#requestPanel").hidden=false;$("#verifyPanel").hidden=true;msg("تمت مطابقة بياناتك مع سجل الموظفين. أكمل الصورة الشخصية.",true);
- }catch(e){msg(e.message==="لم يتم العثور على اسمك أو رقمك الوطني"?"لم يتم العثور على اسمك أو رقمك الوطني":e.message)}};
-
+ }catch(e){
+  msg(e.message);
+ }};
 $("#enablePush").onclick=async()=>{
  const button=$("#enablePush"),status=$("#pushStatus");
  try{
@@ -498,6 +692,28 @@ $("#enablePush").onclick=async()=>{
   status.className="ok";
  }catch(error){status.textContent=error.message||"تعذر تفعيل الإشعارات.";status.className="error";button.disabled=false;}
 };
+$("#testPush").onclick=async()=>{
+ const button=$("#testPush"),status=$("#pushStatus");
+ try{
+  if(!verifiedToken)throw Error("أعد التحقق من بيانات الموظف قبل الاختبار.");
+  button.disabled=true;status.textContent="جارٍ إرسال إشعار تجريبي إلى هذا الهاتف…";
+  const result=await api("/api/employee/push/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({verification_token:verifiedToken})});
+  status.textContent="أرسل الخادم الإشعار إلى Firebase بنجاح. تحقق من ظهور التنبيه على الجهاز.";
+  status.className="ok";
+ }catch(error){status.textContent=error.message||"فشل اختبار Firebase.";status.className="error";}
+ finally{button.disabled=false;}
+};
+$("#rotatePushKeys").onclick=async()=>{
+ const button=$("#rotatePushKeys"),status=$("#pushKeyRotationStatus");
+ if(!await adminDialog({title:"تأكيد تدوير مفاتيح Firebase",message:"سيتم إعادة تشفير دفعة لا تتجاوز 50 رمز إشعار في قاعدة Preview. تأكد أنك أضفت المفتاحين V1 وV2 إلى بيئة Preview.",mode:"confirm"}))return;
+ try{
+  button.disabled=true;status.textContent="جارٍ ترحيل دفعة مفاتيح…";
+  const result=await api("/api/admin/security/push-token-rotation",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  status.textContent="تم ترحيل "+result.migrated+" رمز. المتبقي: "+result.remaining+". "+(result.complete?"اكتمل ترحيل السجلات؛ لا تغيّر المفتاح النشط قبل التحقق من الإرسال.":"أعد تشغيل العملية لترحيل الدفعة التالية.");
+  status.className=result.failed?"error":"ok";
+ }catch(error){status.textContent=error.message||"تعذر ترحيل مفاتيح الإشعارات.";status.className="error";}
+ finally{button.disabled=false;}
+};
 $("#disablePush").onclick=async()=>{
  const button=$("#disablePush"),enableButton=$("#enablePush"),status=$("#pushStatus");
  try{
@@ -505,7 +721,7 @@ $("#disablePush").onclick=async()=>{
   if(!pushModulePromise)pushModulePromise=import("/push.js");
   await pushModulePromise;
   await window.BadgePush.disable(verifiedToken);
-  button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
+  button.hidden=true;button.disabled=false;$("#testPush").hidden=true;enableButton.hidden=false;enableButton.disabled=false;
   enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
   status.textContent="تم إيقاف إشعارات هذا الجهاز.";
   status.className="ok";
@@ -536,6 +752,31 @@ $("#installApp").onclick=async()=>{
   if(choice?.outcome!=="accepted")msg("لم يتم التثبيت. يمكنك المحاولة لاحقاً عند ظهور خيار التثبيت مجدداً أو استخدام قائمة المتصفح.");
  }catch(error){msg("تعذر فتح نافذة التثبيت: "+(error.message||"خطأ غير معروف"));}
 };
+let nfcReader=null,nfcAbortController=null;
+$("#startNfcRead").onclick=async()=>{
+ const status=$("#nfcStatus"),start=$("#startNfcRead"),stop=$("#stopNfcRead");
+ if(!("NDEFReader" in window)){status.textContent="هذا المتصفح لا يدعم Web NFC. جرّب Chrome على Android مع تفعيل NFC؛ وحتى عند توفره لا يستطيع هذا الفحص قراءة بيانات الشريحة الوطنية المحمية أو إرسال APDU.";return;}
+ if(!window.isSecureContext){status.textContent="يلزم HTTPS لتشغيل NFC.";return;}
+ try{
+  nfcAbortController=new AbortController();nfcReader=new NDEFReader();
+  nfcReader.onreading=event=>{
+   const records=[];
+   for(const record of event.message.records){
+    if(record.recordType==="text"){
+     try{const decoder=new TextDecoder(record.encoding||"utf-8");records.push(decoder.decode(record.data));}catch{}
+    }else records.push("[سجل NFC من النوع: "+record.recordType+"]");
+   }
+   const text=records.join("\n").slice(0,4000);
+   if(text){$("#ocrText").value=($("#ocrText").value+"\n"+text).trim();status.textContent="تمت قراءة سجل NDEF عام. راجع النص يدوياً؛ لم يتم إثبات هوية حامل البطاقة.";}
+   else status.textContent="تم اكتشاف وسم NFC لكنه لا يحتوي سجلات نصية قابلة للعرض.";
+  };
+  nfcReader.onreadingerror=()=>{status.textContent="تعذر قراءة سجل NDEF. قد تكون الشريحة محمية أو تستخدم بروتوكولاً غير مدعوم في Web NFC.";};
+  await nfcReader.scan({signal:nfcAbortController.signal});
+  start.disabled=true;stop.disabled=false;
+  status.textContent="قرّب البطاقة من ظهر الهاتف. هذا الفحص ينتظر NDEF فقط ولا ينفذ أوامر الشريحة الوطنية.";
+ }catch(error){status.textContent=error?.name==="NotAllowedError"?"رفض المستخدم إذن NFC.":error?.name==="NotSupportedError"?"NFC غير متاح في هذا الجهاز.":"تعذر بدء NFC: "+(error?.message||"خطأ غير معروف");}
+};
+$("#stopNfcRead").onclick=()=>{nfcAbortController?.abort();nfcAbortController=null;nfcReader=null;$("#startNfcRead").disabled=false;$("#stopNfcRead").disabled=true;$("#nfcStatus").textContent="تم إيقاف فحص NFC.";};
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(async b=>{if(!b){msg("تعذر تجهيز الصورة");return;}try{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});await drawPortraitPreview(c);}catch(e){window.portraitFile=null;clearPortraitPreview();msg(e.message);}},"image/jpeg",.88);}catch(e){msg(e.message)}};
 $("#portraitFile").onchange=async e=>{const f=e.target.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size<1||f.size>5*1024*1024){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("اختر صورة JPEG أو PNG أو WebP لا تتجاوز 5 ميغابايت.");return;}try{const previewed=await drawPortraitPreview(f);window.portraitFile=f;if(!previewed)msg("تم اختيار الصورة. المعاينة غير مدعومة في هذا المتصفح.",true);}catch(error){e.target.value="";window.portraitFile=null;clearPortraitPreview();msg("تعذر معاينة الصورة: "+error.message);}};
@@ -557,29 +798,36 @@ async function processImageInWorker(file,maxSide,quality) {
 async function sanitizePortrait(file) {
  if(!file||!file.type.startsWith("image/"))throw Error("اختر ملف صورة صالحاً.");
  if(file.size>15*1024*1024)throw Error("حجم الصورة الأصلية أكبر من 15 ميغابايت.");
- const memory=Number(navigator.deviceMemory)||4;
- const cores=Number(navigator.hardwareConcurrency)||4;
+ const memory=Number(navigator.deviceMemory)||4,cores=Number(navigator.hardwareConcurrency)||4;
  const constrained=memory<=2||cores<=2||(navigator.connection&&navigator.connection.saveData);
- const maxSide=constrained?1100:1500, quality=constrained?0.78:0.84;
+ const maxSide=constrained?1100:1500,quality=constrained?0.78:0.84;
  let blob=await processImageInWorker(file,maxSide,quality);
  if(!blob){
   const bitmap=await createImageBitmap(file);
   try{
    const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
-   const canvas=document.createElement("canvas");
-   canvas.width=Math.max(1,Math.round(bitmap.width*scale));
-   canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-   const ctx=canvas.getContext("2d",{alpha:false});
-   if(!ctx)throw Error("المتصفح لا يدعم معالجة الصور.");
-   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
-   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const ctx=canvas.getContext("2d",{alpha:false});if(!ctx)throw Error("المتصفح لا يدعم معالجة الصور.");
+   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
    blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("تعذر تجهيز الصورة")),"image/jpeg",quality));
   }finally{bitmap.close();}
  }
+ const bitmap=await createImageBitmap(blob);
+ try{
+  const targetWidth=640,targetHeight=800,targetRatio=targetWidth/targetHeight,ratio=bitmap.width/bitmap.height;
+  let sx=0,sy=0,sw=bitmap.width,sh=bitmap.height;
+  if(ratio>targetRatio){sw=bitmap.height*targetRatio;sx=(bitmap.width-sw)/2;}
+  else{sh=bitmap.width/targetRatio;sy=Math.max(0,Math.min(bitmap.height-sh,(bitmap.height-sh)*0.28));}
+  const output=document.createElement("canvas");output.width=targetWidth;output.height=targetHeight;
+  const ctx=output.getContext("2d",{alpha:false});if(!ctx)throw Error("تعذر إنشاء صورة الباج.");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,targetWidth,targetHeight);ctx.drawImage(bitmap,sx,sy,sw,sh,0,0,targetWidth,targetHeight);
+  whitenUniformBackground(output);
+  blob=await new Promise((resolve,reject)=>output.toBlob(b=>b?resolve(b):reject(new Error("تعذر حفظ الصورة المعدلة")),"image/jpeg",quality));
+ }finally{bitmap.close();}
  if(blob.size>5*1024*1024)throw Error("حجم الصورة بعد المعالجة أكبر من الحد المسموح.");
  return new File([blob],"employee-portrait.jpg",{type:"image/jpeg"});
 }
-$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد إلا بعد تسجيله تالفاً أو مفقوداً واتباع إجراء الاستبدال.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي قبل إصدار باج آخر."};msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
+$("#submitRequest").onclick=async()=>{const btn=$("#submitRequest");try{if(!verifiedToken||!window.portraitFile)throw Error("يجب التحقق واختيار الصورة الشخصية أولاً.");if(!portraitApproved)throw Error("راجع الصورة واضغط اعتماد الصورة الشخصية قبل إرسال الطلب.");if(!window.portraitQuality)throw Error("تعذر فحص جودة الصورة. أعد اختيار الصورة أو التقطها من الكاميرا.");if(window.portraitQuality?.requiresManualConfirmation&&!$("#portraitFaceConfirm").checked)throw Error("أكد يدوياً أن الوجه واضح والملامح ظاهرة قبل إرسال الصورة.");btn.disabled=true;btn.textContent="جارٍ تجهيز الصورة وإرسال الطلب…";const cleanPhoto=await sanitizePortrait(window.portraitFile);const phone=$("#requestPhone").value.trim();if(!/^((07[0-9]{9})|(\+9647[0-9]{9})|(009647[0-9]{9}))$/.test(phone.replace(/[\s().-]/g,"")))throw Error("أدخل رقم هاتف عراقي صحيحاً.");const form=new FormData();form.append("verification_token",verifiedToken);form.append("portrait",cleanPhoto);form.append("phone_number",phone);await api("/api/employee/request",{method:"POST",body:form});verifiedToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;idCaptured=false;msg("تم إرسال طلبك بنجاح، وهو بانتظار اعتماد الإدارة.",true);}catch(e){const errors={request_already_pending:"لديك طلب باج قيد المراجعة بالفعل. لا يمكن إرسال طلب آخر حتى يُحسم الطلب الحالي.",active_badge_already_exists:"لديك باج فعال حالياً. لا يمكن إصدار باج جديد. استخدم إجراء الاستبدال بعد تسجيل الباج تالفاً أو مفقوداً.",employee_already_has_active_badge:"يوجد باج فعال لهذا الموظف بالفعل. يجب معالجة حالة الباج الحالي أولاً."};if(["request_already_pending","active_badge_already_exists","employee_already_has_active_badge"].includes(e.message)){verifiedToken=null;window.badgeVerificationToken=null;window.portraitFile=null;clearPortraitPreview();$("#portraitFile").value="";$("#requestPanel").hidden=true;$("#verifyPanel").hidden=false;}msg(errors[e.message]||e.message)}finally{btn.disabled=false;btn.textContent="إرسال الطلب إلى الإدارة";}};
 $("#bootstrapAdmin").onclick=async()=>{
  const button=$("#bootstrapAdmin"),output=$("#bootstrapResult");
  const username=$("#firstAdminUser").value.trim(),displayName=$("#firstAdminName").value.trim(),password=$("#firstAdminPass").value,secret=$("#bootstrapSecret").value;
@@ -617,14 +865,56 @@ $("#bootstrapAdmin").onclick=async()=>{
   output.textContent=detail+trace;output.className="error";msg(detail+trace);
  }finally{button.disabled=false;button.textContent="إنشاء مسؤول النظام الأول";}
 };
+$("#beginMfaSetup").onclick=async()=>{
+ const button=$("#beginMfaSetup"),status=$("#mfaSetupStatus");
+ try{
+  button.disabled=true;status.textContent="جارٍ إنشاء مفتاح مصادقة مشفر…";
+  const result=await api("/api/admin/mfa/enroll",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  $("#mfaSecret").value=result.secret;$("#mfaOtpAuth").value=result.otpauth_url;$("#mfaRecoveryCodes").value=(result.recovery_codes||[]).join("\\n");$("#mfaRecoverySaved").checked=false;$("#mfaEnrollDetails").hidden=false;
+  status.textContent="أضف الحساب إلى تطبيق المصادقة باستخدام المفتاح أعلاه، ثم أدخل الرمز الحالي لتأكيد التفعيل. احفظ المفتاح في مكان آمن.";
+ }catch(error){status.textContent=error.message==="admin_mfa_encryption_not_configured"?"أضف ADMIN_MFA_ENCRYPTION_KEY كـ Secret في Cloudflare Preview ثم أعد المحاولة.":error.message||"تعذر إنشاء مفتاح MFA.";}
+ finally{button.disabled=false;}
+};
+$("#copyMfaRecoveryCodes").onclick=async()=>{
+ const text=$("#mfaRecoveryCodes").value;
+ try{await navigator.clipboard.writeText(text);$("#mfaSetupStatus").textContent="تم نسخ رموز الاسترداد. احفظها في مدير كلمات مرور آمن.";}
+ catch{$("#mfaSetupStatus").textContent="تعذر النسخ التلقائي. حدد النص وانسخه يدوياً إلى مكان آمن.";}
+};
+$("#confirmMfa").onclick=async()=>{
+ const button=$("#confirmMfa"),status=$("#mfaSetupStatus"),code=$("#mfaSetupCode").value.trim();
+ if(!$("#mfaRecoverySaved").checked){status.textContent="احفظ رموز الاسترداد أولاً ثم أكد ذلك قبل إكمال التفعيل.";status.className="error";return;}
+ try{
+  button.disabled=true;status.textContent="جارٍ التحقق من رمز المصادقة…";
+  await api("/api/admin/mfa/confirm",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+  $("#mfaSecret").value="";$("#mfaOtpAuth").value="";$("#mfaSetupCode").value="";$("#mfaEnrollDetails").hidden=true;
+  status.textContent="تم تفعيل المصادقة الثنائية. سيُطلب الرمز في كل تسجيل دخول جديد.";
+  status.className="ok";await refreshAuth();
+ }catch(error){status.textContent=error.message==="invalid_mfa_code"?"الرمز غير صحيح أو انتهت صلاحيته. أدخل الرمز الحالي من التطبيق.":error.message||"تعذر تفعيل MFA.";status.className="error";}
+ finally{button.disabled=false;}
+};
+$("#verifyMfaLogin").onclick=async()=>{
+ const button=$("#verifyMfaLogin"),status=$("#mfaLoginStatus"),code=$("#mfaLoginCode").value.trim();
+ try{
+  if(!window.mfaChallengeToken)throw Error("انتهت جلسة التحقق. أعد تسجيل الدخول.");
+  button.disabled=true;status.textContent="جارٍ التحقق من الرمز…";
+  await api("/api/auth/mfa/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({challenge_token:window.mfaChallengeToken,code})});
+  window.mfaChallengeToken=null;$("#mfaLoginCode").value="";$("#mfaVerifyPanel").hidden=true;
+  msg("تم التحقق بخطوتين وتسجيل الدخول.",true);await refreshAuth();
+ }catch(error){status.textContent=error.message==="invalid_mfa_code"?"رمز المصادقة غير صحيح. حاول مجدداً.":error.message==="mfa_challenge_expired"?"انتهت صلاحية طلب المصادقة. أعد تسجيل الدخول.":error.message||"تعذر التحقق من MFA.";status.className="error";}
+ finally{button.disabled=false;}
+};
 $("#login").onclick=async()=>{
  const button=$("#login"),name=$("#username").value.trim(),secret=$("#password").value;
  if(!name||!secret){msg("أدخل اسم المستخدم وكلمة المرور أولاً.");(!name?$("#username"):$("#password")).focus();return;}
  setButtonBusy(button,true,"جارٍ التحقق…");
  try{
-  await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:name,password:secret})});
+  const result=await api("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:name,password:secret})});
   $("#password").value="";
-  msg("تم تسجيل الدخول.",true);
+  if(result.mfa_required){
+   window.mfaChallengeToken=result.challenge_token;$("#loginBox").hidden=true;$("#mfaVerifyPanel").hidden=false;$("#mfaLoginCode").value="";$("#mfaLoginCode").focus();$("#mfaLoginStatus").textContent="تم التحقق من كلمة المرور. أكمل رمز المصادقة للدخول.";
+   return;
+  }
+  msg("تم تسجيل الدخول. إذا كان هذا حساباً إدارياً، فعّل المصادقة الثنائية أولاً.",true);
   await refreshAuth();
  }catch(e){
   msg(e.message==="network_error"?"تعذر الاتصال بالخادم. لم يتم تأكيد تسجيل الدخول؛ تحقق من الاتصال ثم أعد المحاولة.":e.message==="request_timeout"?"انتهت مهلة تسجيل الدخول. تحقق من حالة الجلسة قبل إعادة المحاولة.":"تعذر تسجيل الدخول. تحقق من البيانات أو صلاحية الحساب.");
@@ -639,10 +929,15 @@ $("#addEmployee").onclick=async()=>{try{
  if(!candidate.valid)throw Error(candidate.error);
  const current=window.employeeCache||[];
  if(!id&&current.some(item=>normalizeEmployeeNumberKey(item.employee_number)===normalizeEmployeeNumberKey(candidate.employee_number)))throw Error("الرقم الوظيفي موجود مسبقاً في سجل الموظفين.");
- const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null};
+ let reason="";
+ if(id){
+  reason=await adminDialog({title:"سبب تعديل بيانات الموظف",message:"سجّل سبب التعديل الإداري. لا يمكن تغيير الرقم الوظيفي أو الهوية الوطنية من هذا النموذج؛ يتطلب ذلك طلب تحقق واعتماداً منفصلاً.",mode:"text"});
+  if(!reason)return;
+ }
+ const payload={employee_number:candidate.employee_number,full_name:candidate.full_name,national_id:candidate.national_id,phone_number:candidate.phone_number,job_title:$("#empTitle").value,org_unit_id:$("#empUnit").value||null,reason};
  await api(id?"/api/hr/employees/"+id:"/api/hr/employees",{method:id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
  msg(id?"تم تحديث بيانات الموظف.":"تمت إضافة الموظف إلى السجل.",true);clearEmployeeForm();loadEmployees();
- }catch(e){msg("تعذر حفظ بيانات الموظف: "+e.message)}};
+ }catch(e){const messages={identity_change_requires_verified_approval:"تغيير الرقم الوظيفي أو الهوية الوطنية يتطلب طلب تحقق وموافقة مسؤول النظام.",employee_unit_change_requires_move_endpoint:"تغيير الوحدة يجب أن يتم من إجراء النقل حتى يُحفظ التاريخ."};msg("تعذر حفظ بيانات الموظف: "+(messages[e.message]||e.message))}};
 
 function orgKindLabel(kind){return ({sector:"قطاع",division:"شعبة",center:"مركز صحي",unit:"وحدة"})[kind]||kind;}
 function refreshOrgParentOptions(){
@@ -688,7 +983,7 @@ async function loadEmployees(){try{
  const canWrite=window.canWriteEmployees===true,canRead=window.canReadEmployees!==false,canMove=canWrite&&window.canReadOrg===true;
  $("#employeeRows").innerHTML=window.employeeCache.map(x=>{
   const actions=[];
-  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
+  if(canWrite)actions.push("<button data-edit-emp='"+esc(x.id)+"'>تعديل</button> <button data-identity-change='"+esc(x.id)+"'>طلب تغيير الهوية</button> <button data-emp-toggle='"+esc(x.id)+"' data-active='"+(x.active?"0":"1")+"'>"+(x.active?"إيقاف":"إعادة تفعيل")+"</button>");if(canMove)actions.push("<button data-emp-move='"+esc(x.id)+"'>نقل</button>");
   if(canRead)actions.push("<button class='secondary' data-emp-history='"+esc(x.id)+"'>السجل</button>");
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.job_title||"—")+"</td><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(actions.join(" ")||"—")+"</td></tr>";
  }).join("");
@@ -699,9 +994,24 @@ async function loadEmployees(){try{
   $("#empPhone").value=e.phone_number||"";$("#addEmployee").textContent="حفظ التعديلات";$("#cancelEmployeeEdit").hidden=false;
   msg("اترك الرقم الوطني فارغاً للاحتفاظ بالرقم الحالي. تغيير الوحدة يتم من إجراء النقل حتى يُحفظ التاريخ.");
  });
+ $("#employeeRows").querySelectorAll("[data-identity-change]").forEach(b=>b.onclick=async()=>{
+  const employee=window.employeeCache.find(x=>x.id===b.dataset.identityChange);if(!employee)return;
+  const employeeNumber=await adminDialog({title:"الرقم الوظيفي الجديد",message:"أدخل - إذا لم يكن الرقم الوظيفي ضمن التغيير.",mode:"text"});if(employeeNumber===null)return;
+  const nationalId=await adminDialog({title:"الرقم الوطني الجديد",message:"أدخل - إذا لم يكن الرقم الوطني ضمن التغيير. لا يُخزن الرقم الخام.",mode:"text"});if(nationalId===null)return;
+  const requestedEmployeeNumber=employeeNumber.trim()==="-"?"":employeeNumber.trim();const requestedNationalId=nationalId.trim()==="-"?"":nationalId.trim();
+  if(!requestedEmployeeNumber&&!requestedNationalId){msg("أدخل قيمة واحدة على الأقل.");return;}
+  const method=await adminDialog({title:"طريقة التحقق",message:"حدد طريقة مراجعة الإثبات.",mode:"choice",options:[{value:"in_person_document_review",label:"مطابقة البطاقة حضورياً"},{value:"official_hr_record",label:"سجل موارد بشرية رسمي"}]});if(!method)return;
+  const evidence=await adminDialog({title:"مرجع الإثبات الرسمي",message:"أدخل رقم كتاب أو سجل داخلي، دون إدخال بيانات وطنية أو سرية.",mode:"text"});if(!evidence)return;
+  const reason=await adminDialog({title:"سبب تغيير الهوية",message:"اكتب سبباً إدارياً واضحاً (10 أحرف على الأقل).",mode:"text"});if(!reason)return;
+  try{
+   await api("/api/hr/employees/"+encodeURIComponent(employee.id)+"/identity-change-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({employee_number:requestedEmployeeNumber||undefined,national_id:requestedNationalId||undefined,verification_method:method,evidence_reference:evidence.trim(),reason:reason.trim()})});
+   msg("تم تسجيل الطلب بانتظار مراجعة مسؤول النظام. لم تتغير بيانات الموظف بعد.",true);
+  }catch(error){const labels={identity_change_request_already_pending:"يوجد طلب معلق لهذا الموظف.",employee_number_already_in_use:"الرقم الوظيفي المقترح مستخدم.",national_id_already_in_use:"الرقم الوطني المقترح مرتبط بموظف آخر.",identity_values_unchanged:"القيم الجديدة مطابقة للحالية."};msg(labels[error.message]||error.message);}
+ });
  $("#employeeRows").querySelectorAll("[data-emp-toggle]").forEach(b=>b.onclick=async()=>{
-  if(!await adminDialog({title:"تأكيد حالة الموظف",message:b.dataset.active==="0"?"هل تريد إيقاف الموظف؟":"هل تريد إعادة تفعيل الموظف؟"}))return;
-  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1"})});msg("تم تحديث حالة الموظف.",true);await loadEmployees();}
+  const reason=await adminDialog({title:b.dataset.active==="0"?"سبب إيقاف الخدمة":"سبب إعادة التفعيل",message:"يجب تسجيل سبب إداري لا يقل عن 3 أحرف. سيتم حفظه في السجل التاريخي والتدقيق.",mode:"text"});
+  if(!reason)return;
+  try{await api("/api/hr/employees/"+b.dataset.empToggle+"/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:b.dataset.active==="1",reason})});msg("تم تحديث حالة الموظف وتسجيل السبب.",true);await loadEmployees();}
   catch(e){msg(e.message);}
  });
  $("#employeeRows").querySelectorAll("[data-emp-move]").forEach(b=>b.onclick=()=>{
@@ -714,7 +1024,7 @@ async function loadEmployees(){try{
 async function loadEmployeeHistory(id){
  try{
   const d=await api("/api/hr/employees/"+encodeURIComponent(id)+"/history");
-  $("#employeeHistoryRows").innerHTML=(d.history||[]).map(x=>"<tr><td>"+esc(x.org_unit||"غير مرتبط")+"</td><td>"+esc(x.valid_from||"—")+"</td><td>"+esc(x.valid_to||"حالي")+"</td><td>"+esc(x.reason||"—")+"</td><td>"+esc(x.changed_by||"ترحيل سابق")+"</td></tr>").join("")||"<tr><td colspan='5'>لا يوجد سجل تاريخي.</td></tr>";
+  $("#employeeHistoryRows").innerHTML=(d.history||[]).map(x=>"<tr><td>"+esc(x.event_type||"تغيير")+"</td><td>"+esc(x.occurred_at||"—")+"</td><td>"+esc(x.details||"—")+"</td><td>"+esc(x.reason||"—")+"</td><td>"+esc(x.changed_by||"—")+"</td></tr>").join("")||"<tr><td colspan='5'>لا يوجد سجل تاريخي.</td></tr>";
   $("#employeeHistoryPanel").hidden=false;$("#employeeMovePanel").hidden=true;
  }catch(e){msg("تعذر تحميل سجل التنقلات: "+e.message);}
 }
@@ -1133,22 +1443,51 @@ $("#refreshOrgImports")?.addEventListener("click",loadOrgImports);
 $("#uploadLogo").onclick=async()=>{try{const f=$("#logoFile").files[0];if(!f)throw Error("اختر ملف الشعار");const d=new FormData();d.append("logo",f);await api("/api/admin/logo",{method:"POST",body:d});const logo=$("#officialLogo");if(logo){logo.src="/api/public/logo?v="+Date.now();logo.hidden=false;$("#logoFallback").hidden=true;refreshOfficialLogo();}msg("تم تحديث الشعار الرسمي.",true);}catch(e){msg(e.message)}};
 $("#uploadDesign").onclick=async()=>{try{const front=$("#designFront").files[0],back=$("#designBack").files[0];if(!front||!back)throw Error("اختر وجهي التصميم");const d=new FormData();d.append("name",$("#designName").value);d.append("front",front);d.append("back",back);await api("/api/admin/designs",{method:"POST",body:d});msg("تم رفع التصميم بانتظار اعتماده.",true);loadDesigns();}catch(e){msg(e.message)}};
 async function loadDesigns(){try{const d=await api("/api/admin/designs");$("#designRows").innerHTML=d.designs.map(x=>"<tr><td>"+esc(x.name)+"</td><td><button class='secondary' data-preview-front='"+esc(x.id)+"'>معاينة</button></td><td><button class='secondary' data-preview-back='"+esc(x.id)+"'>معاينة</button></td><td>"+(x.approved?"معتمد":"بانتظار الاعتماد")+"</td><td>"+(x.active?"فعال":"غير فعال")+"</td><td>"+(!x.approved?"<button data-design='"+esc(x.id)+"'>اعتماد</button>":"—")+"</td></tr>").join("");$("#designRows").querySelectorAll("[data-preview-front]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewFront)+"/front","_blank","noopener"));$("#designRows").querySelectorAll("[data-preview-back]").forEach(b=>b.onclick=()=>window.open("/api/admin/designs/"+encodeURIComponent(b.dataset.previewBack)+"/back","_blank","noopener"));$("#designRows").querySelectorAll("[data-design]").forEach(b=>b.onclick=async()=>{await api("/api/admin/designs/"+encodeURIComponent(b.dataset.design)+"/approve",{method:"POST"});msg("تم اعتماد التصميم وتفعيله.",true);loadDesigns();});}catch(e){msg(e.message)}}
+async function loadIdentityChangeRequests(){
+ const root=$("#identityChangeRequestRows");if(!root)return;
+ try{
+  const d=await api("/api/admin/identity-change-requests");
+  const methods={in_person_document_review:"مطابقة البطاقة حضورياً",official_hr_record:"سجل موارد بشرية رسمي"};
+  root.innerHTML=(d.requests||[]).map(x=>"<tr><td>"+esc(x.full_name)+"</td><td>"+esc(x.current_employee_number)+"</td><td>"+esc(x.proposed_employee_number||"—")+"</td><td>"+(x.has_national_id_change?"نعم":"لا")+"</td><td>"+esc(methods[x.verification_method]||x.verification_method)+"</td><td>"+esc(x.evidence_reference)+"</td><td>"+esc(x.reason)+"</td><td>"+esc(x.requested_by_name)+"</td><td><button data-identity-approve='"+esc(x.id)+"'>اعتماد</button> <button class='secondary' data-identity-reject='"+esc(x.id)+"'>رفض</button></td></tr>").join("")||"<tr><td colspan='9'>لا توجد طلبات معلقة.</td></tr>";
+  root.querySelectorAll("[data-identity-approve]").forEach(button=>button.onclick=async()=>{
+   const note=await adminDialog({title:"اعتماد تغيير الهوية",message:"تحقق يدوياً من مرجع الإثبات الرسمي قبل الموافقة. اكتب سبب الاعتماد.",mode:"text"});if(!note)return;
+   try{await api("/api/admin/identity-change-requests/"+encodeURIComponent(button.dataset.identityApprove)+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision:"approved",review_reason:note.trim()})});msg("تم اعتماد التغيير وتسجيل التدقيق.",true);await loadIdentityChangeRequests();await loadEmployees();await loadAudit();}
+   catch(error){msg(error.message==="employee_identity_changed_concurrently_or_request_already_reviewed"?"تغيرت بيانات الهوية منذ إنشاء الطلب أو تمت مراجعته؛ لم يُنفذ الاعتماد.":error.message);await loadIdentityChangeRequests();}
+  });
+  root.querySelectorAll("[data-identity-reject]").forEach(button=>button.onclick=async()=>{
+   const note=await adminDialog({title:"رفض تغيير الهوية",message:"اكتب سبب الرفض (5 أحرف على الأقل).",mode:"text"});if(!note)return;
+   try{await api("/api/admin/identity-change-requests/"+encodeURIComponent(button.dataset.identityReject)+"/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision:"rejected",review_reason:note.trim()})});msg("تم رفض الطلب وتسجيل السبب.",true);await loadIdentityChangeRequests();await loadAudit();}
+   catch(error){msg(error.message);}
+  });
+ }catch(error){msg("تعذر تحميل طلبات تغيير الهوية: "+error.message);}
+}
+$("#reloadIdentityChangeRequests")?.addEventListener("click",loadIdentityChangeRequests);
 async function loadRequests(){try{
  const d=await api("/api/admin/requests");
+ const grants=window.employeePermissions||new Set();
  const labels={pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"};
  const conditionLabels={active:"✓ سليم",damaged:"⚠ تالف",lost:"⛔ مفقود",replaced:"↻ مستبدل"};
  $("#requestRows").innerHTML=d.requests.map(x=>{
   const issued=["approved","printed"].includes(x.status);
+  const revoked=!!x.revoked_at;
   const condition=x.badge_condition||"active";
-  const conditionCell=issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
-  const requestLabel=(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":"");
+  const conditionCell=revoked?"<strong>⛔ ملغى</strong>":issued?"<strong>"+(conditionLabels[condition]||"؟ غير محدد")+"</strong>":"—";
+  const requestLabel=revoked?"ملغى":(labels[x.status]||esc(x.status))+(x.replacement_of_request_id?" – طلب استبدال":x.renewal_of_request_id?" – طلب تجديد":"");
   let actions="—";
-  if(x.status==="pending") {
-   actions="<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button> <button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>";
+  if(revoked) {
+   actions="<span class='error'>صلاحية الباج ملغاة</span>";
+  } else if(x.status==="pending") {
+   const controls=[];
+   if(grants.has("requests.read"))controls.push("<button data-photo='"+esc(x.id)+"'>معاينة الصورة</button>");
+   if(grants.has("requests.review"))controls.push("<button data-approve='"+esc(x.id)+"'>اعتماد</button> <button data-reject='"+esc(x.id)+"'>رفض</button>");
+   actions=controls.join(" ")||"—";
   } else if(issued) {
-   actions=(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button> ":"<span class='error'>الطباعة موقوفة</span> ");
-   if(condition!=="replaced"&&!x.replacement_pending) actions+="<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button> ";
-   if(["damaged","lost"].includes(condition)) actions+=x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>";
+   const controls=[];
+   if(grants.has("requests.print"))controls.push(condition==="active"?"<button data-card='"+esc(x.id)+"'>"+(x.status==="printed"?"معاينة / إعادة طباعة":"معاينة الباج قبل الطباعة")+"</button>":"<span class='error'>الطباعة موقوفة</span>");
+   if(grants.has("badges.condition")&&condition!=="replaced"&&!x.replacement_pending)controls.push("<button class='secondary' data-condition='"+esc(x.id)+"'>تحديث الحالة</button>");
+   if(grants.has("requests.review")&&["damaged","lost"].includes(condition))controls.push(x.replacement_pending?"<span class='muted'>طلب استبدال قيد المراجعة</span>":"<button data-replace='"+esc(x.id)+"'>طلب استبدال</button>");
+   if(grants.has("badges.revoke"))controls.push("<button class='danger' data-revoke='"+esc(x.id)+"'>إلغاء الباج</button>");
+   actions=controls.join(" ")||"—";
   }
   return "<tr><td>"+esc(x.employee_number)+"</td><td>"+esc(x.full_name)+"</td><td>"+esc(x.org_unit||"")+"</td><td>"+requestLabel+"</td><td>"+conditionCell+"</td><td>"+actions+"</td></tr>";
  }).join("");
@@ -1164,6 +1503,12 @@ async function loadRequests(){try{
    await api("/api/admin/requests/"+encodeURIComponent(b.dataset.replace)+"/replace",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});
    msg("تم إنشاء طلب الاستبدال وإرساله إلى قائمة الاعتماد.",true);loadRequests();loadStats();
   }catch(e){const errors={employee_has_pending_request:"لدى الموظف طلب باج قيد المراجعة بالفعل.",replacement_request_already_exists:"يوجد طلب استبدال قيد المراجعة أو معتمد لهذا الباج."};msg(errors[e.message]||e.message);}
+ });
+ $("#requestRows").querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{
+  const reason=await adminDialog({title:"إلغاء صلاحية الباج",message:"اكتب سبب الإلغاء. ستُحفظ العملية في سجل التدقيق ولن يُحذف سجل الباج.",mode:"text"});
+  if(!reason||reason.trim().length<5)return;
+  if(!await adminDialog({title:"تأكيد إلغاء الباج",message:"سيصبح رمز QR غير صالح، وستُمنع إعادة الطباعة. هل تؤكد الإلغاء؟"}))return;
+  try{await api("/api/admin/requests/"+encodeURIComponent(b.dataset.revoke)+"/revoke",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reason:reason.trim()})});msg("تم إلغاء صلاحية الباج وتسجيل السبب.",true);loadRequests();}catch(e){msg(e.message);}
  });
  $("#requestRows").querySelectorAll("[data-condition]").forEach(b=>b.onclick=async()=>{
   const choice=await adminDialog({title:"تحديث حالة الباج",message:"اختر الحالة الجديدة.",mode:"choice",options:[{value:"active",label:"سليم"},{value:"damaged",label:"تالف"},{value:"lost",label:"مفقود"}]});
@@ -1223,12 +1568,98 @@ $("#copyDeviceDiagnostics").onclick=async()=>{
  catch{msg("تعذر النسخ؛ استخدم أدوات المتصفح لنسخ التقرير يدوياً.");}
 };
 
+let registrationCoverageCache=[];
+async function loadRegistrationCoverage(){
+ const body=$("#registrationCoverageRows"),summary=$("#registrationCoverageSummary");
+ if(!body||!summary)return;
+ body.innerHTML='<tr><td colspan="6">جارٍ تحميل سجل التسجيل…</td></tr>';
+ try{
+  const data=await api("/api/admin/registration-coverage");
+  registrationCoverageCache=data.employees||[];
+  const c=data.counts||{};
+  const cards=[["إجمالي الموظفين",c.total||0],["لم يسجلوا",c.not_registered||0],["طلبات قيد الانتظار",c.pending||0],["معتمد",c.approved||0],["مرفوض",c.rejected||0],["مطبوعة",c.printed||0],["غير نشط",c.inactive||0]];
+  summary.innerHTML=cards.map(([label,value])=>'<div class="card"><div class="muted">'+esc(label)+'</div><strong>'+Number(value).toLocaleString("ar-IQ")+'</strong></div>').join("");
+  renderRegistrationCoverage();
+ }catch(error){body.innerHTML='<tr><td colspan="6" class="error">'+esc(error.message||"تعذر تحميل حالة التسجيل")+'</td></tr>';}
+}
+function renderRegistrationCoverage(){
+ const body=$("#registrationCoverageRows");if(!body)return;
+ const query=($("#registrationCoverageSearch")?.value||"").trim().toLocaleLowerCase("ar");
+ const statusLabel=row=>!row.active?"غير نشط":!row.request_status?"لم يسجل":({pending:"بانتظار الاعتماد",approved:"معتمد",rejected:"مرفوض",printed:"تمت الطباعة"}[row.request_status]||row.request_status);
+ const icon=row=>!row.active?"⏸":!row.request_status?"⊕":row.request_status==="pending"?"◷":row.request_status==="approved"?"✓":row.request_status==="rejected"?"×":"▣";
+ const filtered=registrationCoverageCache.filter(row=>[row.employee_number,row.full_name,row.org_unit,row.job_title].some(value=>String(value||"").toLocaleLowerCase("ar").includes(query)));
+ body.innerHTML=filtered.map(row=>'<tr><td><span aria-label="'+esc(statusLabel(row))+'" title="'+esc(statusLabel(row))+'">'+icon(row)+' '+esc(statusLabel(row))+'</span></td><td>'+esc(row.employee_number)+'</td><td>'+esc(row.full_name)+'</td><td>'+esc(row.org_unit||"غير مرتبط بمؤسسة")+'</td><td>'+esc(row.submitted_at||"—")+'</td><td>'+ (row.active?"فعال":"موقوف")+'</td></tr>').join("")||'<tr><td colspan="6">لا توجد نتائج مطابقة.</td></tr>';
+}
+$("#refreshRegistrationCoverage")?.addEventListener("click",loadRegistrationCoverage);
+$("#registrationCoverageSearch")?.addEventListener("input",renderRegistrationCoverage);
+
+let registryQualityCache=[];
+const registryIssueLabels={missing_phone:"رقم الهاتف مفقود",missing_job_title:"العنوان الوظيفي مفقود",missing_org_unit:"المؤسسة غير مرتبطة",duplicate_employee_number:"رقم وظيفي مكرر",duplicate_national_id:"هوية وطنية مكررة",duplicate_normalized_name:"اسم متشابه/مكرر",org_reference_mismatch:"اختلاف بين المؤسسة والسجل التاريخي"};
+async function loadRegistryQuality(){
+ const body=$("#registryQualityRows"),summary=$("#registryQualitySummary");if(!body||!summary)return;
+ body.innerHTML='<tr><td colspan="5">جارٍ تدقيق السجل…</td></tr>';
+ try{
+  const data=await api("/api/admin/registry-quality");registryQualityCache=data.employees||[];
+  summary.innerHTML=Object.entries(data.counts||{}).map(([key,value])=>'<div class="card"><div class="muted">'+esc(({employees:"السجلات المفحوصة",with_issues:"سجلات تحتاج مراجعة",missing_phone:"هاتف مفقود",missing_job_title:"عنوان وظيفي مفقود",missing_org_unit:"مؤسسة غير مرتبطة",duplicate_employee_number:"أرقام وظيفية مكررة",duplicate_national_id:"هويات مكررة",duplicate_normalized_name:"أسماء متشابهة"}[key]||key))+'</div><strong>'+Number(value).toLocaleString("ar-IQ")+'</strong></div>').join("");
+  renderRegistryQuality();
+ }catch(error){body.innerHTML='<tr><td colspan="5" class="error">'+esc(error.message||"تعذر تدقيق السجل")+'</td></tr>';}
+}
+function renderRegistryQuality(){
+ const body=$("#registryQualityRows");if(!body)return;
+ const q=($("#registryQualitySearch")?.value||"").trim().toLocaleLowerCase("ar");
+ const rows=registryQualityCache.filter(x=>[x.employee_number,x.full_name,x.org_unit].some(v=>String(v||"").toLocaleLowerCase("ar").includes(q)));
+ body.innerHTML=rows.map(x=>'<tr><td>'+esc(x.employee_number)+'</td><td>'+esc(x.full_name)+'</td><td>'+esc(x.org_unit||"غير مرتبط")+'</td><td>'+esc((x.issues||[]).map(k=>registryIssueLabels[k]||k).join("، ")||"لا توجد ملاحظات")+'</td><td>'+(x.active?"فعال":"موقوف")+'</td></tr>').join("")||'<tr><td colspan="5">لا توجد نتائج.</td></tr>';
+}
+$("#refreshRegistryQuality")?.addEventListener("click",loadRegistryQuality);
+$("#registryQualitySearch")?.addEventListener("input",renderRegistryQuality);
+
+let dynamicRoles=[],dynamicRoleCatalog=[];
+async function loadDynamicRoles(){
+ const feedback=$("#dynamicRoleFeedback");try{
+  const [data,users]=await Promise.all([api("/api/admin/roles"),api("/api/admin/users")]);
+  dynamicRoles=data.roles||[];dynamicRoleCatalog=data.catalog||[];
+  const select=$("#dynamicRoleSelect"),old=select.value;
+  select.innerHTML='<option value="">اختر الدور</option>'+dynamicRoles.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.name)+' ('+esc(r.code)+')</option>').join("");
+  if(dynamicRoles.some(r=>r.id===old))select.value=old;
+  const accounts=users.users||[];
+  $("#roleAssignmentAccount").innerHTML='<option value="">اختر حساباً</option>'+accounts.filter(x=>x.role!=="system_admin").map(x=>'<option value="'+esc(x.id)+'">'+esc(x.display_name)+' – '+esc(x.username)+(x.assigned_role_code?" ["+esc(x.assigned_role_code)+"]":"")+'</option>').join("");
+  renderDynamicRolePermissions(data.permissions||[]);
+ }catch(error){if(feedback)feedback.textContent="تعذر تحميل الأدوار: "+error.message;}
+}
+let dynamicRoleGrants=[];
+function renderDynamicRolePermissions(grants){
+ const id=$("#dynamicRoleSelect")?.value;
+ dynamicRoleGrants=(grants||[]).filter(x=>x.role_id===id).map(x=>x.permission_key);
+ const root=$("#dynamicRolePermissions");if(!root)return;
+ const selectedRole=dynamicRoles.find(role=>role.id===id),locked=!!selectedRole?.system_managed;
+ root.innerHTML=dynamicRoleCatalog.map(p=>'<label class="card" style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-role-permission="'+esc(p.key)+'" '+(dynamicRoleGrants.includes(p.key)?"checked":"")+(locked?" disabled":"")+' style="width:auto;min-height:auto">'+esc(p.label)+'</label>').join("");
+ const save=$("#saveDynamicRolePermissions");if(save)save.disabled=locked;
+}
+$("#dynamicRoleSelect")?.addEventListener("change",()=>{api("/api/admin/roles").then(d=>renderDynamicRolePermissions(d.permissions||[])).catch(e=>{$("#dynamicRoleFeedback").textContent=e.message;});});
+$("#createDynamicRole")?.addEventListener("click",async()=>{
+ const feedback=$("#dynamicRoleFeedback");try{
+  const data=await api("/api/admin/roles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:$("#newRoleCode").value.trim(),name:$("#newRoleName").value.trim(),description:$("#newRoleDescription").value.trim()})});
+  feedback.textContent="تم إنشاء الدور. أضف صلاحياته ثم احفظ.";await loadDynamicRoles();$("#dynamicRoleSelect").value=data.id;renderDynamicRolePermissions([]);
+ }catch(e){feedback.textContent="تعذر إنشاء الدور: "+e.message;}
+});
+$("#saveDynamicRolePermissions")?.addEventListener("click",async()=>{
+ const id=$("#dynamicRoleSelect").value;if(!id)return;
+ const permissions=[...$("#dynamicRolePermissions").querySelectorAll("[data-role-permission]:checked")].map(x=>x.dataset.rolePermission);
+ try{await api("/api/admin/roles/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});$("#dynamicRoleFeedback").textContent="تم حفظ مصفوفة الصلاحيات.";$("#dynamicRoleFeedback").className="ok";await loadDynamicRoles();}
+ catch(e){$("#dynamicRoleFeedback").textContent="تعذر حفظ الصلاحيات: "+e.message;$("#dynamicRoleFeedback").className="error";}
+});
+$("#assignDynamicRole")?.addEventListener("click",async()=>{
+ const userId=$("#roleAssignmentAccount").value,roleId=$("#dynamicRoleSelect").value;if(!userId||!roleId)return;
+ try{await api("/api/admin/users/"+encodeURIComponent(userId)+"/role",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({role_id:roleId})});$("#dynamicRoleFeedback").textContent="تم تعيين الدور للحساب.";$("#dynamicRoleFeedback").className="ok";}
+ catch(e){$("#dynamicRoleFeedback").textContent="تعذر تعيين الدور: "+e.message;$("#dynamicRoleFeedback").className="error";}
+});
+
 async function loadStats(){try{
  const d=await api("/api/admin/stats");
  const status=Object.fromEntries(d.requestsByStatus.map(x=>[x.status,x.n]));
  const units=d.orgUnits.reduce((sum,x)=>sum+x.n,0);
  const conditions=Object.fromEntries((d.badgeConditions||[]).map(x=>[x.badge_condition,x.n]));
- const cards=[["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.activeEmployees],["طلبات الباج",d.badgeRequests],["بانتظار الاعتماد",status.pending||0],["الباجات المعتمدة",status.approved||0],["الباجات السليمة",conditions.active||0],["الباجات التالفة",conditions.damaged||0],["الباجات المفقودة",conditions.lost||0],["الباجات المستبدلة",conditions.replaced||0],["المراكز والوحدات",units],["مديرو الموارد البشرية",d.activeHrManagers]];
+ const cards=[["إجمالي الموظفين",d.employees],["الموظفون الفعالون",d.activeEmployees],["طلبات الباج",d.badgeRequests],["بانتظار الاعتماد",status.pending||0],["الباجات المعتمدة",status.approved||0],["الباجات السليمة",conditions.active||0],["الباجات التالفة",conditions.damaged||0],["الباجات المفقودة",conditions.lost||0],["الباجات المستبدلة",conditions.replaced||0],["الباجات الملغاة",conditions.revoked||0],["المراكز والوحدات",units],["مديرو الموارد البشرية",d.activeHrManagers]];
  $("#statsCards").innerHTML=cards.map(([label,value])=>"<div class='card'><div class='muted'>"+esc(label)+"</div><div style='font-size:1.65rem;font-weight:800;color:#092e57'>"+Number(value).toLocaleString("ar-IQ")+"</div></div>").join("");
  }catch(e){$("#statsCards").textContent="تعذر تحميل الإحصائيات: "+e.message;}}
 async function loadAudit(){try{const d=await api("/api/admin/audit");$("#auditRows").innerHTML=d.events.map(x=>"<tr><td>"+esc(x.created_at)+"</td><td>"+esc(x.actor||"النظام")+"</td><td>"+esc(x.action)+"</td><td>"+esc(x.entity_type)+"</td><td>"+esc(x.entity_id||"")+"</td></tr>").join("");}catch(e){msg(e.message)}}
@@ -1249,9 +1680,12 @@ function renderPermissionEditor(){
  managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
  $("#disableManagedAccount").disabled=!account.active;
- target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
- $("#scopeEditor").hidden=account.role!=="hr_manager";
- if(account.role==="hr_manager")loadScopeEditor(account.id);
+ const dynamicRole=!!account.assigned_role_code;
+ const allowedKeys=dynamicRole?account.permissions:["employees.read","employees.write","org.read","requests.read"];
+ target.innerHTML=permissionCatalog.filter(p=>allowedKeys.includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+(dynamicRole?" disabled":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+(dynamicRole?" (ضمن الدور)":"")+"</label>").join("")+(dynamicRole?"<p class='muted'>صلاحيات هذا الحساب تأتي من الدور المسند، ولا تُعدّل كمنح فردية.</p>":"");
+ $("#saveAccountPermissions").disabled=false;
+ $("#scopeEditor").hidden=account.role==="system_admin"||(!account.assigned_role_code&&account.role!=="hr_manager");
+ if(!$("#scopeEditor").hidden)loadScopeEditor(account.id);
 }
 async function loadScopeEditor(id){
  const root=$("#scopeRows"),unitSelect=$("#scopeOrgUnit");
@@ -1271,7 +1705,7 @@ function scopeUnitLabel(unit){
 }
 function renderScopeRows(){
  const root=$("#scopeRows");
- const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل"};
+ const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل","requests.read":"عرض طلبات الباج","requests.review":"مراجعة طلبات الباج","requests.print":"طباعة الباج","badges.condition":"تحديث حالة الباج","badges.revoke":"إلغاء صلاحية الباج"};
  root.innerHTML=managedScopes.map((s,index)=>{const unit=scopeUnits.find(x=>x.id===s.org_unit_id);const location=unit?scopeUnitLabel(unit):(s.org_unit||s.org_unit_id);return "<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(location)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>";}).join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
  root.querySelectorAll("[data-remove-scope]").forEach(button=>button.onclick=()=>{managedScopes.splice(Number(button.dataset.removeScope),1);renderScopeRows();});
 }
@@ -1294,10 +1728,12 @@ $("#saveAccountPermissions").addEventListener("click",async()=>{
  try{
   const display_name=$("#managedDisplayName").value.trim();
   await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
-  await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
-  const scopes=managedScopes.filter(s=>permissions.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
+  const account=managedUsers.find(x=>x.id===id);
+  if(!account?.assigned_role_code)await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
+  const allowedScopes=account?.assigned_role_code?account.permissions:permissions;
+  const scopes=managedScopes.filter(s=>allowedScopes.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
   await api("/api/admin/users/"+encodeURIComponent(id)+"/scopes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({scopes})});
-  feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
+  feedback.textContent=account?.assigned_role_code?"تم حفظ الاسم ونطاقات الدور. صلاحيات الدور ثابتة.":"تم حفظ الصلاحيات والاسم الظاهر.";
   feedback.className="ok";
   await loadPermissionManagement();
  }catch(error){feedback.textContent="تعذر الحفظ: "+error.message;feedback.className="error";}
@@ -1314,8 +1750,8 @@ $("#disableManagedAccount").addEventListener("click",async()=>{
   await loadPermissionManagement();await loadHrUsers();
  }catch(error){$("#permissionFeedback").textContent=error.message;$("#permissionFeedback").className="error";}
 });
-async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
-$("#addHr").onclick=async()=>{try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role:"hr_manager"})});msg("تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
+async function loadHrUsers(){try{const d=await api("/api/admin/users");const users=(d.users||[]).filter(x=>x.role==="hr_manager");$("#hrRows").innerHTML=users.map(x=>"<tr><td>"+esc(x.display_name)+"</td><td>"+esc(x.username)+"</td><td>"+(x.assigned_role_code==="badge_operator"?"مسؤول إصدار الباج":x.assigned_role_code||"مدير الموارد البشرية")+"</td><td>"+(x.active?"فعال":"موقوف")+"</td><td>"+(x.active?"<button data-disable-hr='"+esc(x.id)+"'>إيقاف الحساب</button>":"<button data-enable-hr='"+esc(x.id)+"'>إعادة تفعيل الحساب</button>")+"</td></tr>").join("");$("#hrRows").querySelectorAll("[data-disable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إيقاف الحساب",message:"سيتم إيقاف الحساب وإنهاء جلساته الحالية."}))return;try{await api("/api/admin/users/"+b.dataset.disableHr+"/disable",{method:"POST"});msg("تم إيقاف الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});$("#hrRows").querySelectorAll("[data-enable-hr]").forEach(b=>b.onclick=async()=>{if(!await adminDialog({title:"إعادة تفعيل الحساب",message:"ستبقى صلاحيات الحساب الحالية كما هي."}))return;try{await api("/api/admin/users/"+b.dataset.enableHr+"/enable",{method:"POST"});msg("تمت إعادة تفعيل الحساب.",true);await loadHrUsers();}catch(e){msg(e.message)}});await loadPermissionManagement();}catch(e){msg(e.message)}}
+$("#addHr").onclick=async()=>{const role=$("#hrRole")?.value||"hr_manager";try{await api("/api/admin/users",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#hrUser").value,password:$("#hrPass").value,display_name:$("#hrDisplay").value,role})});msg(role==="badge_operator"?"تم إنشاء حساب مسؤول إصدار الباج. عيّن له النطاق التنظيمي قبل الاستخدام.":"تم إنشاء حساب مدير الموارد البشرية.",true);loadHrUsers();}catch(e){msg(e.message)}};
 $("#reloadRequests").onclick=loadRequests;
 
 function initializeResponsiveAdminTables(){
@@ -1474,5 +1910,5 @@ function initializeLoginExperience(){
 }
 initializeLoginExperience();
 
-// Privacy-first Firebase Analytics: load only after explicit consent.
+// Owner-authorized aggregate Firebase Analytics; the module provides a browser-level opt-out.
 import("/analytics.js").catch(() => {});

@@ -51,7 +51,7 @@ import {
       messaging = getMessaging(app);
       onMessage(messaging, (payload) => {
         if (Notification.permission !== "granted") return;
-        const title = payload.data?.title || "منصة الهويات الوظيفية";
+        const title = payload.data?.title || "قطاع الهاشمية للرعاية الصحية الأولية";
         const body = payload.data?.body || "لديك تحديث جديد في طلب الباج.";
         const target = payload.data?.url || "/";
         navigator.serviceWorker.ready
@@ -92,6 +92,25 @@ import {
     return { registered: true, channel: "fcm_registration_token" };
   }
 
+  async function refresh(verificationToken) {
+    if (!verificationToken || !("Notification" in window) || Notification.permission !== "granted") return false;
+    const config = await loadConfig();
+    if (!config.enabled || !(await isSupported())) return false;
+    const registration = await getRegistration();
+    const instance = await getMessagingInstance(config);
+    const token = await getToken(instance, { vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
+    if (!token || token.length < 40) return false;
+    const response = await fetch("/api/employee/push/register", {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification_token: verificationToken, token })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "تعذر تحديث تسجيل الإشعارات.");
+    currentToken = token;
+    return true;
+  }
+
   async function disable(verificationToken) {
     if (!verificationToken) throw new Error("انتهت جلسة التحقق. أعد مطابقة بياناتك أولاً.");
     const config = await loadConfig();
@@ -113,7 +132,7 @@ import {
   }
 
   // PWA installation is owned by app.js so it is available before this optional push module loads.
-  window.BadgePush = { enable, disable, getRegistration };
+  window.BadgePush = { enable, disable, refresh, getRegistration };
   getRegistration().catch(() => {});
   // Reattach the foreground message listener after reload without prompting for permission.
   if ("Notification" in window && Notification.permission === "granted") {

@@ -82,7 +82,7 @@ class InitialMigrationTests(unittest.TestCase):
         )
         self.db.execute(
             "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,badge_condition) "
-            "VALUES('old','e1','portrait-old','printed','BHID-2027-ABCDEF1234','lost')"
+            "VALUES('old','e1','portrait-old','printed','BHID-2026-ABCDEF1234','lost')"
         )
         self.db.execute(
             "INSERT INTO badge_requests(id,employee_id,portrait_key,status,replacement_of_request_id,replacement_reason) "
@@ -128,9 +128,9 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_badge_number_is_unique(self):
         self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
-        self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r1','e1','p1','approved','BHID-2027-ABCDEF1234')")
+        self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r1','e1','p1','approved','BHID-2026-ABCDEF1234')")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r2','e1','p2','approved','BHID-2027-ABCDEF1234')")
+            self.db.execute("INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number) VALUES('r2','e1','p2','approved','BHID-2026-ABCDEF1234')")
 
     def test_badge_condition_constraint_rejects_unknown_values(self):
         self.db.execute("INSERT INTO employees(id,employee_number,full_name,normalized_name,national_id_hash) VALUES('e1','100','Employee','employee','hash-1')")
@@ -159,7 +159,7 @@ class InitialMigrationTests(unittest.TestCase):
         )
         self.db.execute(
             "INSERT INTO badge_requests(id,employee_id,portrait_key,status,badge_number,valid_until) "
-            "VALUES('active-r1','active-e1','portrait-1','printed','BHID-2027-ABCDEF1234567890ABCD','2027-12-31')"
+            "VALUES('active-r1','active-e1','portrait-1','printed','BHID-2026-ABCDEF1234567890ABCD','2027-12-31')"
         )
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute(
@@ -176,7 +176,7 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_hr_account_creation_is_atomic_with_audit(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("hr_account_transaction_failed", source)
+        self.assertIn("delegated_account_transaction_failed", source)
         self.assertIn("account_creation_temporarily_unavailable", source)
         self.assertIn("hr_account_created", source)
 
@@ -187,7 +187,7 @@ class InitialMigrationTests(unittest.TestCase):
 
     def test_badge_number_lookup_supports_legacy_and_stronger_ids(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("BHID-2027-(?:[A-F0-9]{10}|[A-F0-9]{20})", source)
+        self.assertIn('"BHID-"+issueYear+"-"', source)
         self.assertIn("slice(0,20).toUpperCase()", source)
 
     def test_only_one_system_admin_is_allowed(self):
@@ -309,7 +309,8 @@ class InitialMigrationTests(unittest.TestCase):
         disable = source.split('const disableUser=', 1)[1].split('if(path==="/api/admin/users"', 1)[0]
         self.assertIn("SELECT ?,?,'employee_updated'", edit)
         self.assertIn("WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)", edit)
-        self.assertIn("SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS", status)
+        self.assertIn("SELECT ?,?,?, 'employee',?,? WHERE EXISTS", status)
+        self.assertIn("JSON.stringify({reason})", status)
         self.assertIn("SELECT ?,?,'hr_account_disabled'", disable)
         self.assertIn("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)", disable)
 

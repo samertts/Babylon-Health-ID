@@ -9,7 +9,7 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         self.assertIn('addEventListener("appinstalled"', app)
         self.assertIn("Reflect.apply(promptEvent.prompt,promptEvent,[])", app)
         self.assertIn("button.hidden=true", app)
-        self.assertIn("babylon-health-id-shell-v5", Path("public/sw.js").read_text(encoding="utf-8"))
+        self.assertIn("babylon-health-id-shell-v6", Path("public/sw.js").read_text(encoding="utf-8"))
         self.assertNotIn("window.BadgePush.install()", app)
         push = Path("public/push.js").read_text(encoding="utf-8")
         self.assertNotIn('addEventListener("beforeinstallprompt"', push)
@@ -38,6 +38,15 @@ class PushLifecycleHardeningTests(unittest.TestCase):
         worker = Path("public/sw.js").read_text(encoding="utf-8")
         self.assertIn("requestedTarget.origin === self.location.origin", worker)
         self.assertIn('self.location.origin + "/"', worker)
+
+    def test_web_push_registration_refreshes_after_verified_session_and_resume(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        push = Path("public/push.js").read_text(encoding="utf-8")
+        self.assertIn("async function refresh(verificationToken)", push)
+        self.assertIn('Notification.permission !== "granted"', push)
+        self.assertIn("window.BadgePush = { enable, disable, refresh, getRegistration }", push)
+        self.assertIn('document.addEventListener("visibilitychange"', app)
+        self.assertIn('window.BadgePush?.refresh(verifiedToken)', app)
 
     def test_device_revocation_requires_fresh_employee_verification(self):
         app = Path("public/app.js").read_text(encoding="utf-8")

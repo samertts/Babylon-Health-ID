@@ -1,10 +1,10 @@
-# Operational User Guide — Babylon Health ID
+# Operational User Guide — Al-Hashimiyah Health Sector ID
 
 > This guide describes the current application behavior. Permissions may differ by approved role. Never enter real employee data into an unapproved environment.
 
 ## 1. Employee guide
 
-1. Open the employee portal using the official URL approved by the Health Directorate.
+1. Open the employee portal using the official URL approved by قطاع الهاشمية للرعاية الصحية الأولية.
 2. Use the phone camera to capture the national ID inside the frame. OCR runs locally in the browser; OCR is not identity proof and does not replace matching the employee registry.
 3. Review the extracted name and number and correct errors before continuing.
 4. After registry verification, capture or upload a suitable personal portrait.

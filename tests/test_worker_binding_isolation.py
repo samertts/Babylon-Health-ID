@@ -27,6 +27,14 @@ class WorkerBindingIsolationTests(unittest.TestCase):
         self.assertIn("wrangler@4.177.0 deploy --dry-run --env preview", workflow)
         self.assertNotIn("wrangler preview", workflow)
 
+    def test_rc_workflow_separates_worker_and_d1_tokens(self):
+        workflow = Path(".github/workflows/rc-preview-gated.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.CLOUDFLARE_API_TOKEN", workflow)
+        self.assertIn("secrets.CLOUDFLARE_D1_API_TOKEN", workflow)
+        self.assertIn("Account D1 Edit permission", workflow)
+        self.assertIn("Workers Editor permission", workflow)
+        self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}", workflow)
+
     def test_preview_deploy_script_uses_named_environment(self):
         script = Path("scripts/cloudflare-preview-deploy.sh").read_text(encoding="utf-8")
         self.assertIn("wrangler@4.177.0 deploy --env preview", script)

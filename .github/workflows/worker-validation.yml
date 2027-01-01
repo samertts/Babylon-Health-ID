@@ -1,7 +1,7 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry, feature/identity-quality-nfc-print-sizes-2027]
   pull_request:
     branches: [main, release/badge-identity-current-main, release/rc-candidate-2026-12-31]
   workflow_dispatch:
@@ -28,6 +28,8 @@ jobs:
           node tests/test_baghdad_date_runtime.cjs
           node tests/test_image_metadata_sanitization.cjs
           node tests/test_data_quality_runtime.cjs
+          node tests/test_totp_runtime.cjs
+          node tests/test_backup_crypto.mjs
       - name: Check delegated permission route and UI hooks
         run: |
           grep -q 'user_permissions_replaced' src/index.js
@@ -80,7 +82,7 @@ jobs:
 
           print(f"All {len(migrations)} migrations valid; {len(actual)} tables present")
           PY
-      - name: Run schema integrity tests
+      - name: Run schema, authorization and 57k employee scale tests
         run: python -m unittest discover -s tests -v
       - name: Wrangler production dry-run and asset validation
         run: npx --yes wrangler@4.177.0 deploy --dry-run

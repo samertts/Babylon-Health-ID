@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/rc-candidate-2026-12-31
+      - feature/identity-quality-nfc-print-sizes-2027
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,8 @@ jobs:
           node tests/test_baghdad_date_runtime.cjs
           node tests/test_image_metadata_sanitization.cjs
           node tests/test_data_quality_runtime.cjs
+          node tests/test_totp_runtime.cjs
+          node tests/test_backup_crypto.mjs
       - name: Validate required routes and UI contracts
         run: |
           grep -q 'user_permissions_replaced' src/index.js
@@ -63,7 +66,7 @@ jobs:
               raise SystemExit(f"Missing tables: {sorted(expected - actual)}")
           print(f"All {len(migrations)} migrations replayed; {len(actual)} tables present")
           PY
-      - name: Run complete Python regression suite
+      - name: Run complete Python regression suite including 57k employee scale gate
         run: python -m unittest discover -s tests -v
       - name: Wrangler Production dry-run only
         run: npx --yes wrangler@4.177.0 deploy --dry-run
@@ -96,13 +99,18 @@ jobs:
       url: https://babylon-health-id-preview.fetphash.workers.dev
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_D1_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 83d2ce82c97f4df0a026442a83fa3776
       PREVIEW_BASE_URL: https://babylon-health-id-preview.fetphash.workers.dev
     steps:
-      - name: Require dedicated Preview deployment credential
+      - name: Require dedicated Preview Workers and D1 credentials
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN. Preview deployment was not attempted; Production is untouched."
+            echo "::error::Missing CLOUDFLARE_API_TOKEN in the babylon-health-id-preview environment. It must have Workers Editor permission."
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_D1_API_TOKEN" ]; then
+            echo "::error::Missing CLOUDFLARE_D1_API_TOKEN in the babylon-health-id-preview environment. It must have Account D1 Edit permission."
             exit 1
           fi
       - uses: actions/checkout@v4
@@ -112,6 +120,8 @@ jobs:
         with:
           node-version: 22
       - name: Apply pending migrations to isolated Preview D1 only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN }}
         run: npx --yes wrangler@4.177.0 d1 migrations apply babylon-health-id-preview-v1 --env preview --remote
       - name: Deploy isolated Preview environment only
         run: npx --yes wrangler@4.177.0 deploy --env preview

@@ -1,7 +1,7 @@
 name: Security analysis
 on:
   push:
-    branches: [main, "release/badge-identity-current-main"]
+    branches: [main, "release/badge-identity-current-main", "feature/identity-quality-nfc-print-sizes-2027"]
   pull_request:
     branches: [main, "release/badge-identity-current-main"]
   schedule:

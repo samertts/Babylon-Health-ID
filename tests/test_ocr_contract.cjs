@@ -54,13 +54,13 @@ assert.equal(swContext.__isOcrAsset(new URL("https://cdn.jsdelivr.net/npm/other-
 
 
 assert.ok(workerSource.includes("معاينة الباج قبل الطباعة"), "badge print page must identify itself as a preview");
-assert.ok(workerSource.includes("الوجه الأمامي – CR80"), "preview must label the badge front");
-assert.ok(workerSource.includes("الوجه الخلفي – CR80"), "preview must label the badge back");
+assert.ok(workerSource.includes("الوجه الأمامي – \"+badgeSizeLabel+\""), "preview must label the selected badge front");
+assert.ok(workerSource.includes("الوجه الخلفي – \"+badgeSizeLabel+\""), "preview must label the selected badge back");
 assert.ok(workerSource.includes("preview-stage"), "front and back must be shown together before printing");
 
-assert.ok(workerSource.includes("@page{size:53.98mm 85.60mm;margin:0}"), "print page must use exact portrait CR80 dimensions");
-assert.ok(workerSource.includes(".sheet{width:53.98mm;height:85.60mm"), "badge face must use exact portrait CR80 dimensions");
-assert.ok(!workerSource.includes("@page{size:54mm 86mm"), "nominal dimensions must not replace exact CR80 print geometry");
+assert.ok(workerSource.includes('@page{size:"+badgeWidth+"mm "+badgeHeight+"mm;margin:0}'), "print page must use the selected physical dimensions");
+assert.ok(workerSource.includes('.sheet{width:"+badgeWidth+"mm;height:"+badgeHeight+"mm'), "badge face must use the selected physical dimensions");
+assert.ok(workerSource.includes("badgeSizeOptions={cr80:") && workerSource.includes("70x100"), "print sizes must come from the allowlisted presets");
 assert.ok(workerSource.includes("markPrinted"), "printed status must require a separate explicit confirmation");
 assert.ok(workerSource.includes("id='markPrinted' disabled"), "printed confirmation must be disabled until print dialog is opened");
 assert.ok(workerSource.includes("document.getElementById('markPrinted').disabled=false"), "printed confirmation must be enabled only after the print dialog closes");

@@ -71,6 +71,22 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn('verifyUrl.searchParams.set("number",row.badge_number)', source)
         self.assertNotIn("national_id", source[source.find("const verifyUrl="):source.find("const verifyUrl=") + 500])
 
+
+    def test_badge_and_portal_use_sector_only_branding_and_hide_qr_url(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        html = (ROOT / "public/index.html").read_text(encoding="utf-8")
+        print_start = source.index('if(cardMatch&&method==="GET")')
+        print_end = source.index('const designFile=', print_start)
+        print_route = source[print_start:print_end]
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", print_route)
+        self.assertNotIn("\u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u0635\u062d\u0629", print_route)
+        self.assertNotIn("\u062f\u0627\u0626\u0631\u0629 \u0635\u062d\u0629 \u0628\u0627\u0628\u0644", print_route)
+        self.assertNotIn("qr-fallback", print_route)
+        self.assertIn("منظومة الباج التعريفي", html)
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية", html)
+        self.assertNotIn("\u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u0635\u062d\u0629", html)
+        self.assertNotIn("\u062f\u0627\u0626\u0631\u0629 \u0635\u062d\u0629 \u0628\u0627\u0628\u0644", html)
+
     def test_admin_page_navigation_is_initialized_and_accessible(self):
         app = (ROOT / "public/app.js").read_text(encoding="utf-8")
         html = (ROOT / "public/index.html").read_text(encoding="utf-8")
@@ -93,6 +109,24 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("مساحة علوية خالية 10 ملم", html)
 
 
+    def test_badge_print_supports_allowlisted_size_presets(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('badgeSizeOptions={cr80:', source)
+        self.assertIn('"60x90":{label:', source)
+        self.assertIn('"70x100":{label:', source)
+        self.assertIn('url.searchParams.get("size")||"cr80"', source)
+        self.assertIn("next.searchParams.set('size'", source)
+        self.assertIn("id='badgeSize'", source)
+
+    def test_custom_badge_dimensions_are_bounded_and_applied_to_both_sides(self):
+        source = (ROOT / "src/index.js").read_text(encoding="utf-8")
+        self.assertIn('const customValid=badgeSizeKey==="custom"', source)
+        self.assertIn("customWidth>=45&&customWidth<=100", source)
+        self.assertIn("customHeight>=60&&customHeight<=140", source)
+        self.assertIn("id='badgeWidth'", source)
+        self.assertIn("id='badgeHeight'", source)
+        self.assertIn("sizeSelect.onchange=()=>{showCustom();applySize();}", source)
+
     def test_badge_download_is_self_contained_and_preserves_private_assets(self):
         source = (ROOT / "src/index.js").read_text(encoding="utf-8")
         self.assertIn("id='downloadBadge'", source)
@@ -112,8 +146,8 @@ class BadgePrintAndAdminPagesContractTests(unittest.TestCase):
         self.assertIn("id='printBadge'", source)
         self.assertIn("window.print()", source)
         self.assertIn("طباعة الوجهين / حفظ PDF", source)
-        self.assertIn("@page{size:53.98mm 85.60mm;margin:0}", source)
-        self.assertIn(".sheet{width:53.98mm;height:85.60mm", source)
+        self.assertIn("@page{size:\"+badgeWidth+\"mm \"+badgeHeight+\"mm;margin:0}", source)
+        self.assertIn(".sheet{width:\"+badgeWidth+\"mm;height:\"+badgeHeight+\"mm", source)
         self.assertIn("معاينة الباج قبل الطباعة", source)
         self.assertIn("preview-stage", source)
         self.assertIn("setTimeout(finish,15000)", source)
