@@ -12,4 +12,15 @@ assert.throws(() => decryptBackup(encrypted.payload, randomBytes(32), encrypted.
 const tampered = Buffer.from(encrypted.payload);
 tampered[tampered.length - 1] ^= 1;
 assert.throws(() => decryptBackup(tampered, key, encrypted.manifest));
-process.stdout.write("AES-256-GCM backup encryption, integrity and wrong-key rejection passed.\n");
+
+for (const mutate of [
+  manifest => ({ ...manifest, key_version: "v2" }),
+  manifest => ({ ...manifest, ciphertext_bytes: manifest.ciphertext_bytes + 1 }),
+  manifest => ({ ...manifest, plaintext_bytes: -1 }),
+  manifest => ({ ...manifest, created_at: "not-a-date" }),
+  manifest => ({ ...manifest, plaintext_sha256: "invalid" }),
+  manifest => ({ ...manifest, ciphertext_sha256: "0".repeat(64) }),
+]) {
+  assert.throws(() => decryptBackup(encrypted.payload, key, mutate(encrypted.manifest)));
+}
+process.stdout.write("AES-256-GCM backup encryption, integrity, manifest validation and wrong-key rejection passed.\n");
