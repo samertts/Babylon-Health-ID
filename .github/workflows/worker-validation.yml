@@ -1,9 +1,9 @@
 name: Worker validation
 on:
   push:
-    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry]
+    branches: [main, feature/badge-identity-phone-validity, integration/badge-identity-phone-validity, release/badge-identity-current-main, feature/badge-print-qr-admin-pages, integration/phase2-employee-registry, finalization/stable-v1-release-hardening-2027-01-01]
   pull_request:
-    branches: [main, release/badge-identity-current-main, release/rc-candidate-2026-12-31]
+    branches: [main, release/badge-identity-current-main, release/rc-candidate-2026-12-31, fix/sector-branding-release-2027-01-01]
   workflow_dispatch:
 
 permissions:
