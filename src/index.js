@@ -798,6 +798,41 @@ async function route(req,env) {
     }
     return json({updated:true,permissions});
   }
+  if(path==="/api/admin/roles"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare(`SELECT r.id,r.code,r.name,r.description,r.active,
+      (SELECT COUNT(*) FROM user_role_assignments a WHERE a.role_id=r.id) AS assigned_users
+      FROM roles r ORDER BY r.name`).all();
+    const permissions=await env.DB.prepare("SELECT role_id,permission_key FROM role_permissions ORDER BY role_id,permission_key").all();
+    const byRole={};
+    for(const grant of permissions.results||[])(byRole[grant.role_id]??=[]).push(grant.permission_key);
+    return json({roles:(rows.results||[]).map(role=>({...role,permissions:byRole[role.id]||[]}))});
+  }
+  const userRoleTarget=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/role$/i);
+  if(userRoleTarget&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    if(userRoleTarget[1]===user.id)return json({error:"cannot_change_current_admin_role"},409);
+    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userRoleTarget[1]).first();
+    if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
+    const data=await bodyJson(req);
+    const roleId=String(data?.role_id||"");
+    const selected=await env.DB.prepare("SELECT id,code FROM roles WHERE id=? AND active=1").bind(roleId).first();
+    if(!selected)return json({error:"active_role_required"},400);
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at)
+          VALUES(?,?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id,assigned_by=excluded.assigned_by,assigned_at=CURRENT_TIMESTAMP`)
+          .bind(target.id,selected.id,user.id),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:selected.code}))
+      ]);
+    } catch(error) {
+      console.error("[admin] role_assignment_failed",error?.name||"Error");
+      return json({error:"role_assignment_failed"},503);
+    }
+    return json({updated:true,role:{id:selected.id,code:selected.code}});
+  }
   const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
   if(userScopes&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
