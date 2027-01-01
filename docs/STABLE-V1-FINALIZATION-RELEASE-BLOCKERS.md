@@ -15,7 +15,7 @@ No Production Worker, Production D1, Production KV, or employee data was modifie
 ## Confirmed evidence
 
 1. The release candidate contains migration source files only through `0014_baghdad_badge_expiry_triggers.sql`.
-2. Read-only Cloudflare evidence recorded in PR #110 shows the isolated Preview D1 migration ledger contains 25 entries through `0025_badge_renewal_link.sql`, while files `0015`–`0025` were absent from the release branch.
+2. Read-only Cloudflare evidence recorded in PR #110 shows the isolated Preview D1 migration ledger contains 25 entries through `0025_badge_renewal_link.sql`. The 0015–0025 sources have now been recovered from historical branches and restored on this isolated finalization branch using their exact Git blob content; replay validation is pending.
 3. Production has 16 migration ledger entries, including a legacy `0004_badge_number_and_print_requirements.sql` entry absent from the current migration directory. Production migration history must not be replayed or reconstructed by guessing.
 4. The Preview candidate was reported as having zero users, employees, badge requests, organizational units, audit logs, and import batches at the time of PR #110's read-only inspection.
 5. Current README states sensitive API operations do not work offline; only the public PWA shell is cached. No offline queue/sync for sensitive requests is implemented.
@@ -41,12 +41,12 @@ An additional read-only repository-branch search found the following exact migra
 | 0024_badge_revocation.sql | `699c196e814fc42167644115acb2964e65baebc2` |
 | 0025_badge_renewal_link.sql | `b0c7eaee208e1cb1e2a413e96c84b085c7ee556e` |
 
-**Migration 0021 remains unlocated.** The files above are identified by exact Git blob hashes but have not yet been copied into the release branch, replayed, or declared compatible. Do not fill the 0021 gap by renumbering or inventing SQL. First recover the exact 0021 source and then validate the complete ordered chain against a clean SQLite/D1-compatible database and compare schema effects with the Preview ledger.
+**Migration 0021 has now been recovered** from `feat/badge-operator-role-mainline-2026-12-31` (commit `2c0013f5623b41dfa11ebedd4d78f7af52291d5a`), exact blob `15fcdb013c35fa26e4d6ed1006f522adc5da5e84`. All eleven missing files have been restored to the isolated finalization branch with their authoritative contents. This closes the source-file recovery gap, but does not yet prove clean replay, equivalence with Preview, or safe applicability to Production.
 
 ## Mandatory blockers before Stable v1.0
 
 ### B0 — Migration source-of-truth reconciliation (release blocking)
-- Recover exact source for migration 0021 and verify all 0015–0025 files from their authoritative blob hashes.
+- Verify all restored 0015–0025 files against their authoritative blob hashes, then replay the full ordered chain from a clean database and compare schema effects with Preview.
 - Review the full ordered migration chain and compare its effects with Preview schema and ledger.
 - Never synthesize missing migration SQL or apply guessed SQL to any live database.
 - Reconcile Production's legacy migration ledger separately; do not replay existing migrations.
@@ -85,7 +85,8 @@ An additional read-only repository-branch search found the following exact migra
 - Created an isolated finalization branch based on the current sector-branding fix PR head.
 - Re-checked Worker validation run `53152348917`: all validation steps and both Wrangler dry-runs passed.
 - Searched historical repository branches and recovered authoritative blob identifiers for ten of the eleven missing migration files.
-- Identified that migration 0021 is still missing; no guessed migration was created.
+- Recovered and restored all eleven authoritative migrations 0015–0025, including 0021 from a separate historical branch; no guessed migration was created.
+- The new migration files have not yet been applied to Preview or Production; clean replay and compatibility tests remain mandatory.
 - Preserved the Production safety boundary: no deploy, migration, data write, secret change, or resource mutation.
 
 ## Release rule
