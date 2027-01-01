@@ -58,6 +58,15 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("role_permissions", scope_route)
         self.assertIn("role.active=1", scope_route)
 
+    def test_dynamic_role_assignment_is_admin_only_and_audited(self):
+        role_routes = self.worker.split('if(path==="/api/admin/roles"', 1)[1].split("const userScopes=path.match", 1)[0]
+        self.assertIn('user.role!=="system_admin"', role_routes)
+        self.assertIn("user_role_assignments", role_routes)
+        self.assertIn("roles WHERE id=? AND active=1", role_routes)
+        self.assertIn("user_role_assigned", role_routes)
+        self.assertIn("cannot_change_current_admin_role", role_routes)
+        self.assertIn("ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id", role_routes)
+
     def test_scope_editor_displays_full_organization_paths(self):
         self.assertIn("function scopeUnitLabel(unit)", self.app)
         self.assertIn("parts.unshift(parent.name)", self.app)
