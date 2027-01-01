@@ -1910,5 +1910,5 @@ function initializeLoginExperience(){
 }
 initializeLoginExperience();
 
-// Privacy-first Firebase Analytics: load only after explicit consent.
+// Owner-authorized aggregate Firebase Analytics; the module provides a browser-level opt-out.
 import("/analytics.js").catch(() => {});
