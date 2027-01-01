@@ -103,7 +103,7 @@
 
   function buildPrivacyPanel() {
     if (document.querySelector("#analyticsConsentPanel")) return;
-    const enabled = getPreference() !== "disabled";
+    let enabled = getPreference() !== "disabled";
     const panel = document.createElement("section");
     panel.id = "analyticsConsentPanel";
     panel.className = "notice";
@@ -136,7 +136,8 @@
       toggle.disabled = true;
       if (enabled) {
         stopAnalytics();
-        toggle.textContent = "تم إيقاف التحليلات";
+        enabled = false;
+        toggle.textContent = "تفعيل التحليلات";
         toggle.disabled = false;
         return;
       }
@@ -146,7 +147,9 @@
           return;
         }
         setPreference("owner-authorized");
-        panel.remove();
+        enabled = true;
+        toggle.textContent = "إيقاف التحليلات";
+        toggle.disabled = false;
       } catch {
         toggle.disabled = false;
         setStatus("تعذر تفعيل التحليلات. يمكنك متابعة استخدام المنصة بصورة طبيعية.");
