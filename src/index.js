@@ -223,7 +223,14 @@ async function hasPermission(env,user,key){
  // delegated to an HR manager or another non-superuser account.
  if(key==="users.manage")return false;
  if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
- const row=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
+ const row=await env.DB.prepare(`SELECT 1 AS allowed WHERE EXISTS (
+   SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?
+ ) OR EXISTS (
+   SELECT 1 FROM user_role_assignments assignment
+   JOIN roles role ON role.id=assignment.role_id AND role.active=1
+   JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+   WHERE assignment.user_id=?
+ )`).bind(user.id,key,key,user.id).first();
  return !!row;
 }
 async function requirePermission(env,user,key){
@@ -243,7 +250,6 @@ async function hasScopedPermission(env,user,key,orgUnitId){
  )
  SELECT 1 AS allowed
  FROM user_permission_scopes scope
- JOIN user_permissions permission ON permission.user_id=scope.user_id AND permission.permission_key=scope.permission_key
  WHERE scope.user_id=? AND scope.permission_key=? AND scope.org_unit_id IN (SELECT id FROM ancestors)
  LIMIT 1`).bind(orgUnitId,user.id,key).first();
  return !!row;
