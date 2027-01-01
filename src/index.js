@@ -575,7 +575,11 @@ async function route(req,env) {
   if(path==="/api/auth/permissions"&&method==="GET") {
     if(!user) return json({error:"unauthorized"},401);
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
-    const rows=await env.DB.prepare("SELECT permission_key FROM user_permissions WHERE user_id=?").bind(user.id).all();
+    const rows=await env.DB.prepare(`SELECT permission_key FROM user_permissions WHERE user_id=?
+      UNION SELECT grant_row.permission_key FROM user_role_assignments assignment
+      JOIN roles role ON role.id=assignment.role_id AND role.active=1
+      JOIN role_permissions grant_row ON grant_row.role_id=role.id
+      WHERE assignment.user_id=?`).bind(user.id,user.id).all();
     return json({permissions:(rows.results||[]).map(row=>row.permission_key)});
   }
 
@@ -759,7 +763,10 @@ async function route(req,env) {
   if(path==="/api/admin/users"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
     const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
-    const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
+    const grants=await env.DB.prepare(`SELECT user_id,permission_key FROM user_permissions
+      UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments assignment
+      JOIN roles role ON role.id=assignment.role_id AND role.active=1
+      JOIN role_permissions grant_row ON grant_row.role_id=role.id`).all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
     return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
@@ -804,7 +811,10 @@ async function route(req,env) {
       if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
-        env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
+        env.DB.prepare(`SELECT 1 AS allowed WHERE EXISTS (SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?) OR EXISTS (
+          SELECT 1 FROM user_role_assignments assignment JOIN roles role ON role.id=assignment.role_id AND role.active=1
+          JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=? WHERE assignment.user_id=?
+        )`).bind(target.id,key,key,target.id).first(),
         env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
       ]);
       if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
