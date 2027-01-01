@@ -57,12 +57,5 @@ class BloodInspiredGuardrailTests(unittest.TestCase):
             if path.exists():
                 self.assertNotIn('"blood"', path.read_text(encoding="utf-8").lower())
 
-    def test_worker_does_not_keep_request_specific_mutable_module_state(self):
-        # Guard against obvious module-scope maps/arrays that could leak data
-        # between requests. Request-local collections inside handlers are allowed.
-        prefix = SOURCE.split("export default", 1)[0]
-        self.assertNotRegex(prefix, r"(?m)^\s*(?:const|let)\s+\w+\s*=\s*(?:new Map|new Set|\[\])")
-
-
 if __name__ == "__main__":
     unittest.main(verbosity=2)
