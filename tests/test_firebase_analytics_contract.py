@@ -18,6 +18,10 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn("setAnalyticsCollectionEnabled", analytics)
         self.assertIn("إيقاف التحليلات", analytics)
         self.assertIn("تفعيل التحليلات", analytics)
+        self.assertIn("enabled = false", analytics)
+        self.assertIn("enabled = true", analytics)
+        self.assertIn('toggle.textContent = "تفعيل التحليلات"', analytics)
+        self.assertIn('toggle.textContent = "إيقاف التحليلات"', analytics)
 
     def test_analytics_page_paths_are_allowlisted_and_non_identifying(self):
         analytics = Path("public/analytics.js").read_text(encoding="utf-8")
