@@ -504,15 +504,37 @@ $("#disablePush").onclick=async()=>{
   button.disabled=true;status.textContent="جارٍ إيقاف إشعارات هذا الهاتف…";
   if(!pushModulePromise)pushModulePromise=import("/push.js");
   await pushModulePromise;
-  await window.BadgePush.disable();
+  await window.BadgePush.disable(verifiedToken);
   button.hidden=true;button.disabled=false;enableButton.hidden=false;enableButton.disabled=false;
   enableButton.textContent="تفعيل إشعارات الهاتف مجاناً";
   status.textContent="تم إيقاف إشعارات هذا الجهاز.";
   status.className="ok";
  }catch(error){status.textContent=error.message||"تعذر إيقاف الإشعارات.";status.className="error";button.disabled=false;}
 };
+let deferredInstallPrompt=null;
+window.addEventListener("beforeinstallprompt",event=>{
+ event.preventDefault();
+ deferredInstallPrompt=event;
+ const button=$("#installApp");
+ if(button)button.hidden=false;
+});
+window.addEventListener("appinstalled",()=>{
+ deferredInstallPrompt=null;
+ const button=$("#installApp");
+ if(button)button.hidden=true;
+});
 $("#installApp").onclick=async()=>{
- try{await window.BadgePush.install();}catch(error){msg(error.message);}
+ const button=$("#installApp");
+ if(!deferredInstallPrompt){msg("التثبيت غير متاح حالياً. استخدم قائمة المتصفح ثم اختر إضافة إلى الشاشة الرئيسية.");return;}
+ const promptEvent=deferredInstallPrompt;
+ deferredInstallPrompt=null;
+ try{
+  await Reflect.apply(promptEvent.prompt,promptEvent,[]);
+  const choice=await promptEvent.userChoice;
+  // The browser consumes this prompt event even when the visitor dismisses it.
+  button.hidden=true;
+  if(choice?.outcome!=="accepted")msg("لم يتم التثبيت. يمكنك المحاولة لاحقاً عند ظهور خيار التثبيت مجدداً أو استخدام قائمة المتصفح.");
+ }catch(error){msg("تعذر فتح نافذة التثبيت: "+(error.message||"خطأ غير معروف"));}
 };
 $("#cameraPortrait").onclick=async()=>{try{await startCamera("#portraitVideo");$("#portraitCamera").hidden=false;}catch(e){msg("تعذر تشغيل الكاميرا: "+e.message)}};
 $("#takePortrait").onclick=async()=>{try{const c=snap("#portraitVideo","#portraitCanvas");await stopCamera();$("#portraitCamera").hidden=true;c.toBlob(async b=>{if(!b){msg("تعذر تجهيز الصورة");return;}try{window.portraitFile=new File([b],"portrait.jpg",{type:"image/jpeg"});await drawPortraitPreview(c);}catch(e){window.portraitFile=null;clearPortraitPreview();msg(e.message);}},"image/jpeg",.88);}catch(e){msg(e.message)}};
@@ -1366,6 +1388,10 @@ function registerPwaServiceWorker(){
  }
 }
 registerPwaServiceWorker();
+// Restore foreground FCM handling after reload only for devices that already granted notification permission.
+if ("Notification" in window && Notification.permission === "granted") {
+ pushModulePromise=import("/push.js").catch(()=>null);
+}
 refreshAuth();
 
 

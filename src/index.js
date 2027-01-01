@@ -578,9 +578,15 @@ async function route(req,env) {
     if(!await rateLimit(env,req,"push_unregister")) return json({error:"too_many_attempts"},429);
     const data=await bodyJson(req);
     const token=String(data?.token||"").trim();
-    if(token.length<40||token.length>4096) return json({error:"invalid_push_identifier"},400);
+    const verificationToken=String(data?.verification_token||"");
+    if(token.length<40||token.length>4096||verificationToken.length<32) return json({error:"invalid_push_identifier"},400);
+    const verificationHash=await digest(verificationToken);
+    const verified=await env.DB.prepare("SELECT v.employee_id,v.expires_at,v.used_at,e.active FROM verification_tokens v JOIN employees e ON e.id=v.employee_id WHERE v.token_hash=?").bind(verificationHash).first();
+    if(!verified||verified.used_at||verified.expires_at<Math.floor(Date.now()/1000)) return json({error:"verification_expired"},401);
+    if(!verified.active) return json({error:"employee_inactive"},403);
     const tokenHash=await digest(token);
-    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=?").bind(tokenHash).run();
+    await env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE token_hash=? AND employee_id=?")
+      .bind(tokenHash,verified.employee_id).run();
     return json({unregistered:true});
   }
 
