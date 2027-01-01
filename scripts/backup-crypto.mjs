@@ -41,7 +41,19 @@ export function decryptBackup(payload, key, manifest) {
   if (input.length < MAGIC.length + IV_BYTES + TAG_BYTES || !input.subarray(0, 4).equals(MAGIC)) {
     throw new Error("Invalid backup envelope");
   }
-  if (manifest?.format !== "BHI1-AES-256-GCM" || sha256(input) !== manifest.ciphertext_sha256) {
+  if (
+    manifest?.format !== "BHI1-AES-256-GCM" ||
+    manifest?.key_version !== "v1" ||
+    !Number.isSafeInteger(manifest?.plaintext_bytes) ||
+    manifest.plaintext_bytes < 0 ||
+    !Number.isSafeInteger(manifest?.ciphertext_bytes) ||
+    manifest.ciphertext_bytes !== input.length ||
+    typeof manifest?.created_at !== "string" ||
+    !Number.isFinite(Date.parse(manifest.created_at)) ||
+    !/^[a-f0-9]{64}$/.test(manifest?.plaintext_sha256 || "") ||
+    !/^[a-f0-9]{64}$/.test(manifest?.ciphertext_sha256 || "") ||
+    sha256(input) !== manifest.ciphertext_sha256
+  ) {
     throw new Error("Backup manifest or ciphertext checksum mismatch");
   }
   const iv = input.subarray(4, 4 + IV_BYTES);
