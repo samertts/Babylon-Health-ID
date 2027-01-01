@@ -78,6 +78,11 @@ class FirebaseAnalyticsContractTests(unittest.TestCase):
         self.assertIn('logEventFn(analyticsInstance, "page_view"', analytics)
         self.assertIn('return "/other"', analytics)
 
+    def test_portal_loads_analytics_module_without_blocking_app_startup(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        self.assertIn('import("/analytics.js").catch(() => {})', app)
+        self.assertIn("Owner-authorized aggregate Firebase Analytics", app)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
