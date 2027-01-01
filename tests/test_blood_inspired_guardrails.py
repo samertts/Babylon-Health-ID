@@ -4,7 +4,6 @@ These checks intentionally preserve the current safe posture: delegated HR impor
 is not enabled until organization scoping is implemented and tested end-to-end.
 """
 from pathlib import Path
-import re
 import unittest
 
 
@@ -47,9 +46,7 @@ class BloodInspiredGuardrailTests(unittest.TestCase):
         self.assertIn('replaced_badge_is_final', route)
 
     def test_private_data_is_not_returned_by_public_badge_verification(self):
-        route = SOURCE.split('if(path==="/api/public/verify"', 1)
-        if len(route) == 1:
-            route = SOURCE.split('if(path==="/api/badges/verify"', 1)
+        route = SOURCE.split('if(path==="/api/public/badge-status"&&method==="GET")', 1)
         self.assertEqual(len(route), 2, "Public badge verification route must exist")
         segment = route[1].split('if(path===', 1)[0]
         self.assertNotRegex(segment, r"SELECT\s+.*(?:full_name|employee_number|national_id|phone_number|portrait_key)")
