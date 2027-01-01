@@ -21,6 +21,7 @@ jobs:
         run: |
           node --check src/index.js
           node --check public/app.js
+          node --check public/roles-admin.js
           node --check public/image-worker.js
           node --input-type=module --check < public/push.js
           node --check public/sw.js
@@ -33,6 +34,9 @@ jobs:
           grep -q 'user_permissions_replaced' src/index.js
           grep -q 'permissionChoices' public/app.js
           grep -q 'accountPermissionsPanel' public/index.html
+          grep -q 'roles-admin.js' public/roles-admin.html
+          grep -q '/api/admin/roles' public/roles-admin.js
+          grep -q '/api/admin/users/' public/roles-admin.js
           grep -q '/api/hr/imports/preview' src/index.js
           grep -q 'employee_unit_change_requires_move_endpoint' src/index.js
           grep -q 'employeeHistoryRows' public/index.html
