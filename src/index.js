@@ -869,20 +869,17 @@ async function route(req,env) {
   const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
   if(userScopes&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
-    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(userScopes[1]).first();
     if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
     const data=await bodyJson(req);
     if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
     const scopes=[],seen=new Set();
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
-      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      if(!["employees.read","employees.write","org.read","requests.read","requests.review","requests.print","badges.condition"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
-        env.DB.prepare(`SELECT 1 AS allowed WHERE EXISTS (SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?) OR EXISTS (
-          SELECT 1 FROM user_role_assignments assignment JOIN roles role ON role.id=assignment.role_id AND role.active=1
-          JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=? WHERE assignment.user_id=?
-        )`).bind(target.id,key,key,target.id).first(),
+        hasPermission(env,target,key)?Promise.resolve({allowed:1}):Promise.resolve(null),
         env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
       ]);
       if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
