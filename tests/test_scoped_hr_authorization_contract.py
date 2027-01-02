@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -40,6 +41,89 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("permission_key='employees.read'", self.worker)
         self.assertIn("allowed_units(id)", self.worker)
         self.assertGreaterEqual(self.worker.count("scoped_import_workflow_not_enabled"), 6)
+
+    def test_employee_list_sql_returns_only_scoped_subtree(self):
+        marker = 'env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key=\'employees.read\''
+        start = self.worker.index(marker)
+        sql_start = self.worker.index('"', start) + 1
+        sql_end = self.worker.index('").bind(user.id,user.role)', sql_start)
+        query = self.worker[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT,name TEXT);
+            CREATE TABLE user_permission_scopes(user_id TEXT,permission_key TEXT,org_unit_id TEXT);
+            CREATE TABLE employees(
+                id TEXT PRIMARY KEY,employee_number TEXT,full_name TEXT,job_title TEXT,
+                phone_number TEXT,org_unit_id TEXT,active INTEGER,created_at TEXT,
+                source_type TEXT,source_import_id TEXT,source_row_number INTEGER
+            );
+            INSERT INTO org_units VALUES
+                ('sector-a',NULL,'Sector A'),('center-a','sector-a','Center A'),
+                ('unit-a','center-a','Unit A'),('sector-b',NULL,'Sector B'),
+                ('center-b','sector-b','Center B');
+            INSERT INTO user_permission_scopes VALUES ('hr-a','employees.read','sector-a');
+            INSERT INTO employees VALUES
+                ('e-a','A-001','Synthetic A',NULL,NULL,'unit-a',1,'2027-01-01','manual',NULL,NULL),
+                ('e-b','B-001','Synthetic B',NULL,NULL,'center-b',1,'2027-01-01','manual',NULL,NULL),
+                ('e-null','N-001','Synthetic Unassigned',NULL,NULL,NULL,1,'2027-01-01','manual',NULL,NULL);
+            """
+        )
+        rows = db.execute(query, ("hr-a", "hr_manager")).fetchall()
+        self.assertEqual([row[0] for row in rows], ["e-a"])
+        admin_rows = db.execute(query, ("system-admin", "system_admin")).fetchall()
+        self.assertEqual({row[0] for row in admin_rows}, {"e-a", "e-b", "e-null"})
+        db.close()
+
+    def test_employee_edit_sql_rechecks_the_verified_unit_at_write_time(self):
+        route_start = self.worker.index("const employeeEdit=path.match")
+        route_end = self.worker.index("const employeeStatus=path.match", route_start)
+        route = self.worker[route_start:route_end]
+        marker = 'env.DB.prepare("UPDATE employees SET employee_number='
+        start = route.index(marker)
+        sql_start = route.index('"', start) + 1
+        sql_end = route.index('").bind', sql_start)
+        update_sql = route[sql_start:sql_end]
+        self.assertIn("AND org_unit_id IS ?", update_sql)
+        self.assertIn("WHERE changes()=1", route)
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,employee_number TEXT,full_name TEXT,
+                normalized_name TEXT,national_id_hash TEXT,job_title TEXT,phone_number TEXT,updated_at TEXT);
+            CREATE TABLE audit_logs(id TEXT PRIMARY KEY,actor_user_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,details_json TEXT);
+            INSERT INTO employees VALUES('e1','unit-b','B-1','Before','before',NULL,'Old','+9647000000000','2027-01-01');
+            """
+        )
+        parameters = ("A-2","After","after",None,"New","+9647000000001","e1","unit-a")
+        result = db.execute(update_sql, parameters)
+        self.assertEqual(result.rowcount, 0, "A moved employee must not be updated using the stale authorized unit.")
+        self.assertEqual(db.execute("SELECT employee_number,full_name FROM employees WHERE id='e1'").fetchone(),("B-1","Before"))
+        # The audit guard is evaluated on the same connection immediately after the conditional update.
+        audit_sql = "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT 'a1','hr-a','employee_updated','employee','e1','{}' WHERE changes()=1"
+        db.execute(audit_sql)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0],0)
+        db.close()
+
+    def test_employee_status_sql_rechecks_unit_and_only_audits_real_transition(self):
+        route_start = self.worker.index("const employeeStatus=path.match")
+        route_end = self.worker.index("const disableUser=path.match", route_start)
+        route = self.worker[route_start:route_end]
+        marker = 'env.DB.prepare("UPDATE employees SET active='
+        start = route.index(marker)
+        sql_start = route.index('"', start) + 1
+        sql_end = route.index('").bind', sql_start)
+        update_sql = route[sql_start:sql_end]
+        self.assertIn("AND org_unit_id IS ?", update_sql)
+        self.assertIn("AND active<>?", update_sql)
+        self.assertIn("WHERE changes()=1", route)
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,active INTEGER)")
+        db.execute("INSERT INTO employees VALUES('e1','unit-b',1)")
+        result = db.execute(update_sql,(0,"e1","unit-a",0))
+        self.assertEqual(result.rowcount,0)
+        self.assertEqual(db.execute("SELECT active FROM employees WHERE id='e1'").fetchone()[0],1)
+        db.close()
 
     def test_dynamic_role_grants_still_require_explicit_user_scope(self):
         helper = self.worker.split("async function hasScopedPermission", 1)[1].split("async function hasOrgScope", 1)[0]
