@@ -82,7 +82,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         marker = 'env.DB.prepare("UPDATE employees SET employee_number='
         start = route.index(marker)
         sql_start = route.index('"', start) + 1
-        sql_end = route.index('").bind', sql_start)
+        sql_end = route.index('")', sql_start)
         update_sql = route[sql_start:sql_end]
         self.assertIn("AND org_unit_id IS ?", update_sql)
         self.assertIn("WHERE changes()=1", route)
