@@ -78,12 +78,12 @@ class DynamicRoleUiContractTests(unittest.TestCase):
         )
         rows = db.execute(role_query).fetchall()
         self.assertEqual(len(rows), 2)
-        assigned = db.execute(match.group(1)).fetchall()[0]
+        assigned = db.execute(role_query).fetchall()[0]
         self.assertEqual(assigned[6], "r1")
         self.assertEqual(assigned[7], "hr_manager")
         self.assertEqual(assigned[8], "مدير الموارد البشرية")
         self.assertEqual(assigned[9], 1)
-        unassigned = db.execute(match.group(1)).fetchall()[1]
+        unassigned = db.execute(role_query).fetchall()[1]
         self.assertIsNone(unassigned[6])
         db.close()
 
