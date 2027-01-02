@@ -302,7 +302,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
             CREATE TABLE user_permission_scopes(user_id TEXT,permission_key TEXT,org_unit_id TEXT);
             CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,employee_number TEXT,full_name TEXT,job_title TEXT);
             CREATE TABLE badge_requests(id TEXT PRIMARY KEY,employee_id TEXT,status TEXT,badge_condition TEXT,condition_note TEXT,condition_updated_at TEXT,badge_number TEXT,submitted_at TEXT,replacement_of_request_id TEXT,replacement_reason TEXT);
-            INSERT INTO org_units VALUES('sector-a',NULL),('unit-a','sector-a'),('sector-b',NULL);
+            INSERT INTO org_units VALUES('sector-a',NULL,'Sector A'),('unit-a','sector-a','Unit A'),('sector-b',NULL,'Sector B');
             INSERT INTO user_permission_scopes VALUES('operator-a','requests.read','sector-a');
             INSERT INTO employees VALUES('e-a','unit-a','A-1','Synthetic A','Operator'),('e-b','sector-b','B-1','Synthetic B','Operator');
             INSERT INTO badge_requests VALUES('r-a','e-a','pending','active',NULL,NULL,NULL,'2027-01-01',NULL,NULL),('r-b','e-b','pending','active',NULL,NULL,NULL,'2027-01-01',NULL,NULL);
