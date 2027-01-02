@@ -1249,7 +1249,11 @@ function renderPermissionEditor(){
  managedScopes=[];$("#scopeRows").textContent="جارٍ تحميل النطاقات…";
  $("#managedDisplayName").value=account.display_name;
  $("#disableManagedAccount").disabled=!account.active;
- target.innerHTML=permissionCatalog.filter(p=>["employees.read","employees.write","org.read"].includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+ const hrPermissionKeys=["employees.read","employees.write","org.read"];
+ const badgePermissionKeys=["requests.read","requests.review","requests.print","badges.condition"];
+ const hrPermissionHtml=permissionCatalog.filter(p=>hrPermissionKeys.includes(p.key)).map(p=>"<label class='card' style='display:flex;align-items:center;gap:10px'><input type='checkbox' data-permission='"+esc(p.key)+"' "+(account.permissions.includes(p.key)?"checked":"")+" style='width:auto;min-height:auto'>"+esc(p.label)+"</label>").join("");
+ const badgePermissionHtml=account.assigned_role_code==="badge_operator"?permissionCatalog.filter(p=>badgePermissionKeys.includes(p.key)).map(p=>"<div class='card muted'>"+esc(p.label)+" — تمنحها صلاحية الدور: مسؤول إصدار الباج</div>").join(""):"";
+ target.innerHTML=hrPermissionHtml+badgePermissionHtml;
  $("#scopeEditor").hidden=account.role!=="hr_manager";
  if(account.role==="hr_manager")loadScopeEditor(account.id);
 }
@@ -1271,7 +1275,7 @@ function scopeUnitLabel(unit){
 }
 function renderScopeRows(){
  const root=$("#scopeRows");
- const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل"};
+ const labels={"employees.read":"عرض الموظفين","employees.write":"إدارة الموظفين","org.read":"عرض الهيكل","requests.read":"عرض طلبات الباج","requests.review":"اعتماد ورفض طلبات الباج","requests.print":"طباعة الباجات","badges.condition":"تحديث حالة الباج"};
  root.innerHTML=managedScopes.map((s,index)=>{const unit=scopeUnits.find(x=>x.id===s.org_unit_id);const location=unit?scopeUnitLabel(unit):(s.org_unit||s.org_unit_id);return "<div class='actions'><span>"+esc(labels[s.permission_key]||s.permission_key)+" — "+esc(location)+"</span><button type='button' class='secondary' data-remove-scope='"+index+"'>إزالة</button></div>";}).join("")||"<p class='muted'>لا توجد نطاقات مضافة لهذا الحساب.</p>";
  root.querySelectorAll("[data-remove-scope]").forEach(button=>button.onclick=()=>{managedScopes.splice(Number(button.dataset.removeScope),1);renderScopeRows();});
 }
@@ -1279,7 +1283,9 @@ $("#addScopeGrant").onclick=()=>{
  const id=$("#managedAccount").value,key=$("#scopePermission").value,unitId=$("#scopeOrgUnit").value;
  if(!id||!unitId){$("#permissionFeedback").textContent="اختر حساباً ووحدة تنظيمية أولاً.";return;}
  const permissionBox=$("#permissionChoices [data-permission='"+key+"']");
- if(!permissionBox?.checked){$("#permissionFeedback").textContent="فعّل الصلاحية المقابلة أولاً ثم أضف نطاقها.";return;}
+ const account=managedUsers.find(item=>item.id===id);
+ const badgeRoleGrant=account?.assigned_role_code==="badge_operator"&&["requests.read","requests.review","requests.print","badges.condition"].includes(key)&&account.permissions.includes(key);
+ if(!permissionBox?.checked&&!badgeRoleGrant){$("#permissionFeedback").textContent="فعّل الصلاحية المقابلة أو اسند دور مسؤول إصدار الباج أولاً.";return;}
  if(managedScopes.some(s=>s.permission_key===key&&s.org_unit_id===unitId))return;
  const unit=scopeUnits.find(x=>x.id===unitId);
  managedScopes.push({permission_key:key,org_unit_id:unitId,org_unit:unit?.name||unitId});
@@ -1295,7 +1301,9 @@ $("#saveAccountPermissions").addEventListener("click",async()=>{
   const display_name=$("#managedDisplayName").value.trim();
   await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
   await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
-  const scopes=managedScopes.filter(s=>permissions.includes(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
+  const account=managedUsers.find(item=>item.id===id);
+  const grantedForScopes=new Set([...permissions,...(account?.assigned_role_code==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[])]);
+  const scopes=managedScopes.filter(s=>grantedForScopes.has(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
   await api("/api/admin/users/"+encodeURIComponent(id)+"/scopes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({scopes})});
   feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
   feedback.className="ok";
