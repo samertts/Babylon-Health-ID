@@ -211,10 +211,10 @@ footer{background:#08294d;color:#d4e3f1;border:0;margin-top:0}
 <label for="managedDisplayName">الاسم الظاهر</label><input id="managedDisplayName" autocomplete="off">
 <div id="permissionChoices" class="grid" aria-live="polite"></div>
 <div id="scopeEditor" class="card" hidden>
- <h4>نطاقات وصول الموارد البشرية</h4>
- <p class="muted">لا يستطيع حساب الموارد البشرية الوصول إلا إلى الموظفين والوحدات الواقعة ضمن النطاقات المحددة هنا. يجب منح الصلاحية ثم ربطها بنطاق تنظيمي.</p>
+ <h4>نطاقات الوصول التنظيمية</h4>
+ <p class="muted">لا يصل حساب الموظف المفوض إلى بيانات الموظفين أو طلبات الباج إلا ضمن الوحدات التنظيمية التي يحددها مسؤول النظام. يتطلب كل دور صلاحيات صريحة ونطاقاً منفصلاً.</p>
  <div class="grid">
- <div><label for="scopePermission">الصلاحية</label><select id="scopePermission"><option value="employees.read">عرض الموظفين</option><option value="employees.write">إضافة وتعديل الموظفين</option><option value="org.read">عرض الهيكل التنظيمي</option></select></div>
+ <div><label for="scopePermission">الصلاحية</label><select id="scopePermission"><option value="employees.read">عرض الموظفين</option><option value="employees.write">إضافة وتعديل الموظفين</option><option value="org.read">عرض الهيكل التنظيمي</option><option value="requests.read">عرض طلبات الباج</option><option value="requests.review">اعتماد ورفض طلبات الباج</option><option value="requests.print">طباعة الباجات</option><option value="badges.condition">تحديث حالة الباج</option></select></div>
  <div><label for="scopeOrgUnit">النطاق التنظيمي</label><select id="scopeOrgUnit"><option value="">اختر وحدة تنظيمية</option></select></div>
  </div>
  <button id="addScopeGrant" type="button" class="secondary">إضافة النطاق</button>
