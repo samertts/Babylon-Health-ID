@@ -277,6 +277,17 @@ class PrivateFileAccessContractTests(unittest.TestCase):
         self.assertIn('Content-Disposition","inline; filename=portrait', route)
         self.assertNotIn('publicCache:true', route)
 
+    def test_printed_badge_uses_sector_only_institutional_branding(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('const cardMatch=path.match(')
+        end = source.index('const designFile=path.match(', start)
+        route = source[start:end]
+        self.assertIn("<div class='meta'>جمهورية العراق<br>قطاع الهاشمية للرعاية الصحية الأولية<br>باج تعريفي</div>", route)
+        self.assertIn("alt='شعار قطاع الهاشمية للرعاية الصحية الأولية'", route)
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية<br>هذه البطاقة تعريفية", route)
+        self.assertNotIn("وزارة الصحة", route)
+        self.assertNotIn("دائرة صحة بابل", route)
+
     def test_badge_design_files_require_explicit_read_or_print_permission(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
         start = source.index('const designFile=path.match(')
