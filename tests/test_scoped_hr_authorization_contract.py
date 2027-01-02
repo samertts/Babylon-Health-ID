@@ -254,7 +254,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.executescript(
             """
-            CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT);
+            CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT,name TEXT);
             CREATE TABLE user_permission_scopes(user_id TEXT,permission_key TEXT,org_unit_id TEXT);
             CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,employee_number TEXT,full_name TEXT,job_title TEXT);
             CREATE TABLE badge_requests(id TEXT PRIMARY KEY,employee_id TEXT,status TEXT,badge_condition TEXT,condition_note TEXT,condition_updated_at TEXT,badge_number TEXT,submitted_at TEXT,replacement_of_request_id TEXT,replacement_reason TEXT);
