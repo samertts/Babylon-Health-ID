@@ -217,13 +217,30 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
- // HR accounts are intentionally limited to staff registry and read-only organization lookup.
- if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
+ // HR accounts retain scoped registry access; badge workflow permissions require the dedicated badge_operator profile and active role grant.
+ if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key)) {
+   const badgePermissions=["requests.read","requests.review","requests.print","badges.condition"];
+   if(!badgePermissions.includes(key))return false;
+   const profile=await env.DB.prepare(`SELECT 1 AS allowed
+     FROM user_role_profiles profile
+     JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+     JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+     JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+     WHERE profile.user_id=? AND profile.profile_key='badge_operator' LIMIT 1`).bind(key,user.id).first();
+   if(!profile)return false;
+ }
  // Account administration is a platform-wide privilege. It must never be
  // delegated to an HR manager or another non-superuser account.
  if(key==="users.manage")return false;
  if(!Object.prototype.hasOwnProperty.call(PERMISSION_CATALOG,key))return false;
- const row=await env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(user.id,key).first();
+ const row=await env.DB.prepare(`SELECT 1 AS allowed WHERE EXISTS (
+   SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?
+ ) OR EXISTS (
+   SELECT 1 FROM user_role_assignments assignment
+   JOIN roles role ON role.id=assignment.role_id AND role.active=1
+   JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+   WHERE assignment.user_id=?
+ )`).bind(user.id,key,key,user.id).first();
  return !!row;
 }
 async function requirePermission(env,user,key){
@@ -243,7 +260,6 @@ async function hasScopedPermission(env,user,key,orgUnitId){
  )
  SELECT 1 AS allowed
  FROM user_permission_scopes scope
- JOIN user_permissions permission ON permission.user_id=scope.user_id AND permission.permission_key=scope.permission_key
  WHERE scope.user_id=? AND scope.permission_key=? AND scope.org_unit_id IN (SELECT id FROM ancestors)
  LIMIT 1`).bind(orgUnitId,user.id,key).first();
  return !!row;
@@ -569,7 +585,24 @@ async function route(req,env) {
   if(path==="/api/auth/permissions"&&method==="GET") {
     if(!user) return json({error:"unauthorized"},401);
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
-    const rows=await env.DB.prepare("SELECT permission_key FROM user_permissions WHERE user_id=?").bind(user.id).all();
+    const rows=await env.DB.prepare(`SELECT direct.permission_key FROM user_permissions direct
+      WHERE direct.user_id=?
+        AND (user.role<>'hr_manager' OR direct.permission_key NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+          SELECT 1 FROM user_role_profiles profile
+          JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+          JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+          JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=direct.permission_key
+          WHERE profile.user_id=direct.user_id AND profile.profile_key='badge_operator'
+        ))
+      UNION SELECT grant_row.permission_key FROM user_role_assignments assignment
+      JOIN users assigned_user ON assigned_user.id=assignment.user_id
+      JOIN roles role ON role.id=assignment.role_id AND role.active=1
+      JOIN role_permissions grant_row ON grant_row.role_id=role.id
+      WHERE assignment.user_id=?
+        AND (assigned_user.role<>'hr_manager' OR role.code<>'badge_operator' OR EXISTS (
+          SELECT 1 FROM user_role_profiles profile
+          WHERE profile.user_id=assigned_user.id AND profile.profile_key='badge_operator'
+        ))`).bind(user.id,user.id).all();
     return json({permissions:(rows.results||[]).map(row=>row.permission_key)});
   }
 
@@ -752,8 +785,32 @@ async function route(req,env) {
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
-    const grants=await env.DB.prepare("SELECT user_id,permission_key FROM user_permissions").all();
+    const rows=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.active,u.created_at,
+      assignment.role_id AS assigned_role_id,
+      assigned_role.code AS assigned_role_code,
+      assigned_role.name AS assigned_role_name,
+      assigned_role.active AS assigned_role_active
+      FROM users u
+      LEFT JOIN user_role_assignments assignment ON assignment.user_id=u.id
+      LEFT JOIN roles assigned_role ON assigned_role.id=assignment.role_id
+      ORDER BY u.created_at,u.id`).all();
+    const grants=await env.DB.prepare(`SELECT direct.user_id,direct.permission_key FROM user_permissions direct
+      JOIN users direct_user ON direct_user.id=direct.user_id
+      WHERE direct_user.role<>'hr_manager' OR direct.permission_key NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+        SELECT 1 FROM user_role_profiles profile
+        JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+        JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+        JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=direct.permission_key
+        WHERE profile.user_id=direct.user_id AND profile.profile_key='badge_operator'
+      )
+      UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments assignment
+      JOIN users assigned_user ON assigned_user.id=assignment.user_id
+      JOIN roles role ON role.id=assignment.role_id AND role.active=1
+      JOIN role_permissions grant_row ON grant_row.role_id=role.id
+      WHERE assigned_user.role<>'hr_manager' OR role.code<>'badge_operator' OR EXISTS (
+        SELECT 1 FROM user_role_profiles profile
+        WHERE profile.user_id=assigned_user.id AND profile.profile_key='badge_operator'
+      )`).all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
     return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
@@ -785,20 +842,71 @@ async function route(req,env) {
     }
     return json({updated:true,permissions});
   }
+  if(path==="/api/admin/roles"&&method==="GET") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    const rows=await env.DB.prepare(`SELECT r.id,r.code,r.name,r.description,r.active,
+      (SELECT COUNT(*) FROM user_role_assignments a WHERE a.role_id=r.id) AS assigned_users
+      FROM roles r ORDER BY r.name`).all();
+    const permissions=await env.DB.prepare("SELECT role_id,permission_key FROM role_permissions ORDER BY role_id,permission_key").all();
+    const byRole={};
+    for(const grant of permissions.results||[])(byRole[grant.role_id]??=[]).push(grant.permission_key);
+    return json({roles:(rows.results||[]).map(role=>({...role,permissions:byRole[role.id]||[]}))});
+  }
+  const userRoleTarget=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/role$/i);
+  if(userRoleTarget&&method==="PUT") {
+    if(user.role!=="system_admin")return json({error:"forbidden"},403);
+    if(userRoleTarget[1]===user.id)return json({error:"cannot_change_current_admin_role"},409);
+    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userRoleTarget[1]).first();
+    if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
+    const data=await bodyJson(req);
+    const roleId=String(data?.role_id||"");
+    const selected=await env.DB.prepare("SELECT id,code FROM roles WHERE id=? AND active=1").bind(roleId).first();
+    if(!selected)return json({error:"active_role_required"},400);
+    const rolePermissions=await env.DB.prepare("SELECT permission_key FROM role_permissions WHERE role_id=?").bind(selected.id).all();
+    const assignedPermissions=(rolePermissions.results||[]).map(row=>row.permission_key).sort();
+    const expectedPermissions=target.role==="hr_manager"&&selected.code==="hr_manager"
+      ?["employees.read","employees.write","org.read"].sort()
+      :target.role==="hr_manager"&&selected.code==="badge_operator"
+        ?["badges.condition","requests.print","requests.read","requests.review"].sort()
+        :null;
+    if(!expectedPermissions||assignedPermissions.length!==expectedPermissions.length||expectedPermissions.some((key,index)=>assignedPermissions[index]!==key))
+      return json({error:"role_permissions_exceed_account_policy"},403);
+    try {
+      const statements=[
+        env.DB.prepare(`INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at)
+          VALUES(?,?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id,assigned_by=excluded.assigned_by,assigned_at=CURRENT_TIMESTAMP`)
+          .bind(target.id,selected.id,user.id),
+        selected.code==="badge_operator"
+          ?env.DB.prepare(`INSERT INTO user_role_profiles(user_id,profile_key,assigned_by)
+            VALUES(?,'badge_operator',?)
+            ON CONFLICT(user_id) DO UPDATE SET profile_key=excluded.profile_key,assigned_by=excluded.assigned_by`).bind(target.id,user.id)
+          :env.DB.prepare("DELETE FROM user_role_profiles WHERE user_id=?").bind(target.id),
+        ...(selected.code==="badge_operator"?[]:[env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=? AND permission_key IN ('requests.read','requests.review','requests.print','badges.condition')").bind(target.id)]),
+        env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:selected.code}))
+      ];
+      await env.DB.batch(statements);
+    } catch(error) {
+      console.error("[admin] role_assignment_failed",error?.name||"Error");
+      return json({error:"role_assignment_failed"},503);
+    }
+    return json({updated:true,role:{id:selected.id,code:selected.code}});
+  }
   const userScopes=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/scopes$/i);
   if(userScopes&&method==="PUT") {
     if(user.role!=="system_admin")return json({error:"forbidden"},403);
-    const target=await env.DB.prepare("SELECT id,role FROM users WHERE id=?").bind(userScopes[1]).first();
+    const target=await env.DB.prepare("SELECT id,role,active FROM users WHERE id=?").bind(userScopes[1]).first();
     if(!target||target.role==="system_admin")return json({error:"account_not_delegable"},404);
     const data=await bodyJson(req);
     if(!Array.isArray(data?.scopes)||data.scopes.length>100)return json({error:"invalid_scopes"},400);
     const scopes=[],seen=new Set();
     for(const item of data.scopes) {
       const key=String(item?.permission_key||""),unitId=String(item?.org_unit_id||"");
-      if(!["employees.read","employees.write","org.read"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
+      if(!["employees.read","employees.write","org.read","requests.read","requests.review","requests.print","badges.condition"].includes(key)||!unitId)return json({error:"invalid_scope_entry"},400);
       const unique=key+"|"+unitId;if(seen.has(unique))continue;seen.add(unique);
       const [grant,unit]=await Promise.all([
-        env.DB.prepare("SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?").bind(target.id,key).first(),
+        hasPermission(env,target,key)?Promise.resolve({allowed:1}):Promise.resolve(null),
         env.DB.prepare("SELECT 1 AS allowed FROM org_units WHERE id=? AND active=1").bind(unitId).first()
       ]);
       if(!grant||!unit)return json({error:"scope_requires_existing_permission_and_active_unit"},409);
@@ -807,7 +915,32 @@ async function route(req,env) {
     try {
       const statements=[
         env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
-        ...scopes.map(scope=>env.DB.prepare("INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),target.id,scope.key,scope.unitId,user.id)),
+        ...scopes.map(scope=>env.DB.prepare(`INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by)
+          SELECT ?,?,?,CASE WHEN
+            EXISTS (SELECT 1 FROM users target WHERE target.id=? AND target.active=1)
+            AND (? NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+              SELECT 1 FROM user_role_profiles profile
+              JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+              JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+              JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+              WHERE profile.user_id=? AND profile.profile_key='badge_operator'
+            ))
+            AND (
+              EXISTS (SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?)
+              OR EXISTS (
+                SELECT 1 FROM user_role_assignments assignment
+                JOIN roles role ON role.id=assignment.role_id AND role.active=1
+                JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+                WHERE assignment.user_id=?
+              )
+            )
+            AND EXISTS (SELECT 1 FROM org_units WHERE id=? AND active=1)
+          THEN ? ELSE NULL END,?`).bind(
+            crypto.randomUUID(),target.id,scope.key,
+            target.id,scope.key,scope.key,target.id,
+            target.id,scope.key,scope.key,target.id,
+            scope.unitId,scope.unitId,user.id
+          )),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_scopes_replaced","user",target.id,JSON.stringify({scope_count:scopes.length}))
       ];
       await env.DB.batch(statements);
@@ -1165,15 +1298,18 @@ async function route(req,env) {
     if(!unit)return json({error:"org_unit_not_found_or_inactive"},404);
     if(!await hasScopedPermission(env,user,"employees.write",employee.org_unit_id)||!await hasScopedPermission(env,user,"employees.write",targetId))return json({error:"forbidden_outside_org_scope"},403);
     if(employee.org_unit_id===targetId)return json({error:"employee_already_in_target_unit"},409);
-    const now=new Date().toISOString(),oldUnit=employee.org_unit_id;
+    const now=new Date().toISOString(),oldUnit=employee.org_unit_id,moveAuditId=crypto.randomUUID(),moveHistoryId=crypto.randomUUID();
     const statements=[
       env.DB.prepare("UPDATE employees SET org_unit_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?").bind(targetId,employee.id,oldUnit),
-      env.DB.prepare("UPDATE employee_unit_history SET valid_to=? WHERE employee_id=? AND valid_to IS NULL AND EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(now,employee.id,employee.id,targetId),
-      env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) SELECT ?,?,?,?, ?,? WHERE EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(crypto.randomUUID(),employee.id,targetId,now,reason,user.id,employee.id,targetId),
-      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)").bind(crypto.randomUUID(),user.id,"employee_unit_moved","employee",employee.id,JSON.stringify({from_org_unit_id:oldUnit,to_org_unit_id:targetId,reason}),employee.id,targetId)
+      env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) SELECT ?,?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees e WHERE e.id=? AND e.org_unit_id=?)")
+        .bind(moveAuditId,user.id,"employee_unit_moved","employee",employee.id,JSON.stringify({from_org_unit_id:oldUnit,to_org_unit_id:targetId,reason}),employee.id,targetId),
+      env.DB.prepare("UPDATE employee_unit_history SET valid_to=? WHERE employee_id=? AND org_unit_id IS ? AND valid_to IS NULL AND EXISTS (SELECT 1 FROM audit_logs WHERE id=?)")
+        .bind(now,employee.id,oldUnit,moveAuditId),
+      env.DB.prepare("INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM audit_logs WHERE id=?)")
+        .bind(moveHistoryId,employee.id,targetId,now,reason,user.id,moveAuditId)
     ];
     const results=await env.DB.batch(statements);
-    if(!results?.[0]?.meta?.changes)return json({error:"employee_unit_changed_concurrently"},409);
+    if(!results?.[0]?.meta?.changes||!results?.[1]?.meta?.changes)return json({error:"employee_unit_changed_concurrently"},409);
     return json({moved:true,from_org_unit_id:oldUnit,to_org_unit_id:targetId});
   }
   const employeeHistory=path.match(/^\/api\/hr\/employees\/([0-9a-f-]+)\/history$/i);
@@ -1234,13 +1370,13 @@ async function route(req,env) {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const details=JSON.stringify({employee_number:employeeNo});
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1]),
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1],current.org_unit_id),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-          "SELECT ?,?,'employee_updated','employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)")
-          .bind(crypto.randomUUID(),user.id,employeeEdit[1],details,employeeEdit[1],employeeNo)
+          "SELECT ?,?,'employee_updated','employee',?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees WHERE id=? AND org_unit_id IS ? AND employee_number=?)")
+          .bind(crypto.randomUUID(),user.id,employeeEdit[1],details,employeeEdit[1],current.org_unit_id,employeeNo)
       ]);
-      if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch(e) {
       const message=String(e?.message||"");
       if(/unique|constraint|foreign key/i.test(message)) return json({error:"duplicate_employee_or_invalid_unit"},409);
@@ -1254,16 +1390,20 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const current=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+    const current=await env.DB.prepare("SELECT org_unit_id,active FROM employees WHERE id=?").bind(employeeStatus[1]).first();
     if(!current||!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
-    const results=await env.DB.batch([
-      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
-      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
+    const nextActive=data.active?1:0,auditId=crypto.randomUUID();
+    const statements=[
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ? AND active<>?")
+        .bind(nextActive,employeeStatus[1],current.org_unit_id,nextActive),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],data.active?1:0)
-    ]);
-    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+        "SELECT ?,?,?, 'employee',?,'{}' WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees WHERE id=? AND org_unit_id IS ? AND active=?)")
+        .bind(auditId,user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],current.org_unit_id,nextActive),
+      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM audit_logs WHERE id=?)")
+        .bind(employeeStatus[1],auditId)]:[])
+    ];
+    const results=await env.DB.batch(statements);
+    if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"employee_state_changed_or_unchanged"},409);
     return json({updated:true,active:data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
@@ -1293,7 +1433,7 @@ async function route(req,env) {
   }
   if(path==="/api/admin/requests"&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id ORDER BY r.submitted_at DESC LIMIT 500").all();
+    const rows=await env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key='requests.read' UNION SELECT child.id FROM org_units child JOIN allowed_units a ON child.parent_id=a.id) SELECT r.id,r.status,r.badge_condition,r.condition_note,r.condition_updated_at,r.badge_number,r.submitted_at,r.replacement_of_request_id,r.replacement_reason,EXISTS(SELECT 1 FROM badge_requests rr WHERE rr.replacement_of_request_id=r.id AND rr.status<>'rejected') AS replacement_pending,e.employee_number,e.full_name,e.job_title,o.name AS org_unit FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id WHERE (?='system_admin' OR e.org_unit_id IN (SELECT id FROM allowed_units)) ORDER BY r.submitted_at DESC LIMIT 500").bind(user.id,user.role).all();
     return json({requests:rows.results});
   }
   const conditionMatch=path.match(/^\/api\/admin\/requests\/([0-9a-f-]+)\/condition$/i);
@@ -1301,8 +1441,8 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"badges.condition")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(!["active","damaged","lost"].includes(data?.condition)||String(data.note||"").trim().length<3) return json({error:"valid_condition_and_reason_required"},400);
-    const current=await env.DB.prepare("SELECT status,badge_condition FROM badge_requests WHERE id=?").bind(conditionMatch[1]).first();
-    if(!current) return json({error:"badge_not_found"},404);
+    const current=await env.DB.prepare("SELECT r.status,r.badge_condition,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(conditionMatch[1]).first();
+    if(!current||!await hasScopedPermission(env,user,"badges.condition",current.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!["approved","printed"].includes(current.status)) return json({error:"badge_not_issued"},409);
     if(current.badge_condition==="replaced") return json({error:"replaced_badge_is_final"},409);
     const results=await env.DB.batch([
@@ -1322,10 +1462,10 @@ async function route(req,env) {
     const reason=String(data?.reason||"").trim();
     if(reason.length<3||reason.length>500) return json({error:"replacement_reason_required"},400);
     const original=await env.DB.prepare(
-      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active " +
+      "SELECT r.id,r.employee_id,r.portrait_key,r.design_id,r.status,r.badge_condition,r.valid_until,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?"
     ).bind(replacementMatch[1]).first();
-    if(!original) return json({error:"badge_not_found"},404);
+    if(!original||!await hasScopedPermission(env,user,"requests.review",original.org_unit_id)) return json({error:"badge_not_found"},404);
     if(!original.employee_active||!["approved","printed"].includes(original.status)||!["damaged","lost"].includes(original.badge_condition)||original.valid_until<baghdadToday())
       return json({error:"only_damaged_or_lost_issued_badges_can_be_replaced"},409);
     const existing=await env.DB.prepare(
@@ -1379,10 +1519,11 @@ async function route(req,env) {
     const data=await bodyJson(req); if(!["approved","rejected"].includes(data?.status)) return json({error:"invalid_status"},400);
     if(data.status==="rejected"&&!String(data.note||"").trim()) return json({error:"rejection_reason_required"},400);
     const target=await env.DB.prepare(
-      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active " +
+      "SELECT r.employee_id,r.replacement_of_request_id,r.replacement_reason,e.active AS employee_active,e.org_unit_id " +
       "FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=? AND r.status='pending'"
     ).bind(review[1]).first();
     if(!target) return json({error:"request_not_pending"},409);
+    if(!await hasScopedPermission(env,user,"requests.review",target.org_unit_id))return json({error:"request_not_pending"},404);
     if(data.status==="approved"&&!target.employee_active) return json({error:"employee_inactive"},409);
     const badgeNumber=data.status==="approved"?"BHID-2027-"+crypto.randomUUID().replace(/-/g,"").slice(0,20).toUpperCase():null;
     const note=String(data.note||"").slice(0,500);
@@ -1436,8 +1577,8 @@ async function route(req,env) {
   if(photoMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.read")) return json({error:"forbidden"},403);
     if(!env.BABYLON_HEALTH_FILES) return json({error:"private_storage_not_configured"},503);
-    const row=await env.DB.prepare("SELECT portrait_key FROM badge_requests WHERE id=?").bind(photoMatch[1]).first();
-    if(!row) return json({error:"not_found"},404);
+    const row=await env.DB.prepare("SELECT r.portrait_key,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(photoMatch[1]).first();
+    if(!row||!await hasScopedPermission(env,user,"requests.read",row.org_unit_id)) return json({error:"not_found"},404);
     const response=await getPrivateFileResponse(env,row.portrait_key);
     if(!response) return json({error:"photo_not_found"},404);
     const headers=new Headers(response.headers);headers.set("Content-Disposition","inline; filename=portrait");
@@ -1447,8 +1588,8 @@ async function route(req,env) {
   const printedMatch=path.match(new RegExp("^/api/admin/requests/([0-9a-f-]+)/printed$","i"));
   if(printedMatch&&method==="POST") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
-    const existing=await env.DB.prepare("SELECT status,badge_condition,valid_until,employee_id FROM badge_requests WHERE id=?").bind(printedMatch[1]).first();
-    if(!existing) return json({error:"request_not_found"},404);
+    const existing=await env.DB.prepare("SELECT r.status,r.badge_condition,r.valid_until,r.employee_id,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?").bind(printedMatch[1]).first();
+    if(!existing||!await hasScopedPermission(env,user,"requests.print",existing.org_unit_id)) return json({error:"request_not_found"},404);
     if(existing.status==="printed") return json({printed:true,already_printed:true,audit_recorded:false});
     if(existing.status!=="approved") return json({error:"request_must_be_approved_before_printing"},409);
     if(existing.badge_condition!=="active") return json({error:"badge_not_active_no_printing"},409);
@@ -1478,7 +1619,8 @@ async function route(req,env) {
   if(cardMatch&&method==="GET") {
     if(!await hasPermission(env,user,"requests.print")) return json({error:"forbidden"},403);
     const row=await env.DB.prepare("SELECT r.id,r.status,r.badge_condition,r.badge_number,r.valid_until,e.employee_number,e.full_name,e.job_title,e.org_unit_id,o.name AS org_unit,d.id AS design_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id LEFT JOIN org_units o ON o.id=e.org_unit_id LEFT JOIN badge_designs d ON d.id=r.design_id AND d.active=1 AND d.approved=1 WHERE r.id=?").bind(cardMatch[1]).first();
-    if(!row||!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
+    if(!row||!await hasScopedPermission(env,user,"requests.print",row.org_unit_id))return json({error:"approved_request_required"},404);
+    if(!["approved","printed"].includes(row.status)) return json({error:"approved_request_required"},409);
     if(!row.design_id) return json({error:"approved_design_required"},409);
     const officialLogoSetting=await env.DB.prepare("SELECT value FROM settings WHERE key='official_logo_key'").first();
     if(!officialLogoSetting?.value) return json({error:"official_logo_required"},409);
@@ -1498,7 +1640,7 @@ async function route(req,env) {
     const verifyUrl=new URL("/api/public/badge-status",url.origin); verifyUrl.searchParams.set("number",row.badge_number);
     const front=row.design_id?"/api/admin/designs/"+row.design_id+"/front":"";
     const back=row.design_id?"/api/admin/designs/"+row.design_id+"/back":"";
-    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:53.98mm 85.60mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:53.98mm;font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{width:53.98mm;height:85.60mm;page-break-after:always;break-after:page;position:relative;overflow:hidden;background:#fff}.sheet:last-of-type{page-break-after:auto;break-after:auto}.bg{position:absolute;inset:0;width:53.98mm;height:85.60mm;object-fit:cover;z-index:0}.content{position:relative;z-index:2;height:100%;padding:10mm 2mm 1.5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}.punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:10mm;background:#fff}.punch-guide{position:absolute;z-index:3;top:2.1mm;left:50%;transform:translateX(-50%);width:5mm;height:5mm;border:.2mm dashed #718096;border-radius:50%;pointer-events:none}.qr-wrap{width:27mm;height:27mm;display:flex;align-items:center;justify-content:center;margin:2mm auto 1mm;background:#fff;padding:1mm}.qr-wrap canvas,.qr-wrap img{width:25mm!important;height:25mm!important;image-rendering:pixelated}.qr-fallback{font-size:5.5pt;overflow-wrap:anywhere;direction:ltr;color:#26384a}.logo{width:10mm;height:10mm;object-fit:contain;margin-bottom:.5mm}.portrait{width:21mm;height:23mm;object-fit:cover;border:1px solid #777;border-radius:1mm;margin:.8mm}.name{font-weight:bold;font-size:11pt;margin-top:.8mm;line-height:1.2}.meta{font-size:7pt;line-height:1.35}.field-label{font-size:6.5pt;color:#394b5e}.value{font-size:10pt;font-weight:bold;line-height:1.3}.badge-no{font-size:7pt;font-weight:bold;letter-spacing:.4px;margin-top:1mm}.workplace{font-size:8pt;font-weight:bold;line-height:1.2;overflow-wrap:anywhere}.backtext{margin:auto;font-size:9pt;font-weight:bold;color:#092e57;line-height:1.7}.validity{font-size:10pt;font-weight:bold;color:#a9232b;margin-top:4mm}.no-print{padding:10px} @media print{.no-print{display:none}}</style><style>@media screen{html,body{width:100%;min-height:100%;background:#edf2f7}.no-print{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #d8e1eb;box-shadow:0 3px 12px #102a430f;font:14px Tahoma,Arial,sans-serif}.preview-intro{width:min(100%,760px);margin:14px auto;padding:12px 16px;background:#fff;border:1px solid #d8e1eb;border-radius:10px;color:#23415f;font:13px/1.7 Tahoma,Arial,sans-serif;text-align:center}.preview-stage{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:22px;padding:18px 12px 30px}.preview-stage .sheet{flex:0 0 53.98mm;box-shadow:0 8px 28px #102a4326;border:1px solid #cbd5e1}.preview-stage .sheet:before{content:'معاينة بالحجم القياسي CR80 (نحو 54 × 86 مم)';position:absolute;top:1mm;left:1mm;z-index:5;background:#ffffffdf;color:#42566c;font:5.5pt Tahoma,Arial,sans-serif;padding:1mm;border-radius:1mm}.preview-stage .sheet:first-of-type:before{content:'الوجه الأمامي – CR80'}.preview-stage .sheet:last-of-type:before{content:'الوجه الخلفي – CR80'}}@media screen and (max-width:420px){.preview-stage{gap:14px;padding:12px 4px}.preview-stage .sheet{transform-origin:top center;max-width:calc(100vw - 20px)}}@media print{.preview-intro{display:none}.preview-stage{display:block;padding:0}.preview-stage .sheet{box-shadow:none;border:0}.preview-stage .sheet:before{display:none}}</style><div class='no-print'><strong>معاينة الباج قبل الطباعة</strong><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted' disabled>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script src='/vendor/qrcode.min.js'></script><script>document.addEventListener('DOMContentLoaded',()=>{const qrNode=document.getElementById('badgeQr');if(window.QRCode&&qrNode){new QRCode(qrNode,{text:'"+verifyUrl.toString()+"',width:420,height:420,correctLevel:QRCode.CorrectLevel.M});}else if(qrNode){qrNode.textContent='QR غير متاح؛ تحقق من الاتصال';}});document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><div class='preview-intro'>راجع الوجه الأمامي والخلفي، وتأكد من وضوح الصورة والاسم ورقم الباج ورمز QR. لا تبدأ الطباعة إلا بعد اكتمال تحميل العناصر.</div><main class='preview-stage'><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='punch-safe' aria-hidden='true'></div><div class='punch-guide' aria-hidden='true'></div><div class='content'><img class='logo' src='/api/public/logo' alt='شعار الدائرة'><div class='meta'>جمهورية العراق<br>وزارة الصحة<br>دائرة صحة بابل<br>باج تعريفي</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='field-label'>الاسم</div><div class='name'>"+esc(row.full_name)+"</div><div class='field-label'>العنوان الوظيفي</div><div class='value'>"+esc(row.job_title)+"</div><div class='field-label'>محل العمل</div><div class='workplace'>"+esc(workplaceText)+"</div><div class='badge-no'>رقم الباج: "+esc(row.badge_number||"غير مرقم")+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='punch-guide' aria-hidden='true'></div><div class='content'><div id='badgeQr' class='qr-wrap' aria-label='رمز التحقق من الباج'></div><div class='qr-fallback'>"+esc(verifyUrl.toString())+"</div><div class='backtext'>امسح الرمز للتحقق من صلاحية الباج<br>قطاع الهاشمية – دائرة صحة بابل<br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div><div class='validity'>صالح لغاية "+esc(validUntil)+"</div></div></section></main></html>";
+    const html="<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>طباعة الباج</title><style>@page{size:53.98mm 85.60mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:53.98mm;font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.sheet{width:53.98mm;height:85.60mm;page-break-after:always;break-after:page;position:relative;overflow:hidden;background:#fff}.sheet:last-of-type{page-break-after:auto;break-after:auto}.bg{position:absolute;inset:0;width:53.98mm;height:85.60mm;object-fit:cover;z-index:0}.content{position:relative;z-index:2;height:100%;padding:10mm 2mm 1.5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}.punch-safe{position:absolute;z-index:1;top:0;left:0;width:100%;height:10mm;background:#fff}.punch-guide{position:absolute;z-index:3;top:2.1mm;left:50%;transform:translateX(-50%);width:5mm;height:5mm;border:.2mm dashed #718096;border-radius:50%;pointer-events:none}.qr-wrap{width:27mm;height:27mm;display:flex;align-items:center;justify-content:center;margin:2mm auto 1mm;background:#fff;padding:1mm}.qr-wrap canvas,.qr-wrap img{width:25mm!important;height:25mm!important;image-rendering:pixelated}.qr-fallback{font-size:5.5pt;overflow-wrap:anywhere;direction:ltr;color:#26384a}.logo{width:10mm;height:10mm;object-fit:contain;margin-bottom:.5mm}.portrait{width:21mm;height:23mm;object-fit:cover;border:1px solid #777;border-radius:1mm;margin:.8mm}.name{font-weight:bold;font-size:11pt;margin-top:.8mm;line-height:1.2}.meta{font-size:7pt;line-height:1.35}.field-label{font-size:6.5pt;color:#394b5e}.value{font-size:10pt;font-weight:bold;line-height:1.3}.badge-no{font-size:7pt;font-weight:bold;letter-spacing:.4px;margin-top:1mm}.workplace{font-size:8pt;font-weight:bold;line-height:1.2;overflow-wrap:anywhere}.backtext{margin:auto;font-size:9pt;font-weight:bold;color:#092e57;line-height:1.7}.validity{font-size:10pt;font-weight:bold;color:#a9232b;margin-top:4mm}.no-print{padding:10px} @media print{.no-print{display:none}}</style><style>@media screen{html,body{width:100%;min-height:100%;background:#edf2f7}.no-print{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #d8e1eb;box-shadow:0 3px 12px #102a430f;font:14px Tahoma,Arial,sans-serif}.preview-intro{width:min(100%,760px);margin:14px auto;padding:12px 16px;background:#fff;border:1px solid #d8e1eb;border-radius:10px;color:#23415f;font:13px/1.7 Tahoma,Arial,sans-serif;text-align:center}.preview-stage{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:22px;padding:18px 12px 30px}.preview-stage .sheet{flex:0 0 53.98mm;box-shadow:0 8px 28px #102a4326;border:1px solid #cbd5e1}.preview-stage .sheet:before{content:'معاينة بالحجم القياسي CR80 (نحو 54 × 86 مم)';position:absolute;top:1mm;left:1mm;z-index:5;background:#ffffffdf;color:#42566c;font:5.5pt Tahoma,Arial,sans-serif;padding:1mm;border-radius:1mm}.preview-stage .sheet:first-of-type:before{content:'الوجه الأمامي – CR80'}.preview-stage .sheet:last-of-type:before{content:'الوجه الخلفي – CR80'}}@media screen and (max-width:420px){.preview-stage{gap:14px;padding:12px 4px}.preview-stage .sheet{transform-origin:top center;max-width:calc(100vw - 20px)}}@media print{.preview-intro{display:none}.preview-stage{display:block;padding:0}.preview-stage .sheet{box-shadow:none;border:0}.preview-stage .sheet:before{display:none}}</style><div class='no-print'><strong>معاينة الباج قبل الطباعة</strong><button onclick='window.print()'>طباعة الوجهين</button> <button id='markPrinted' disabled>تأكيد إتمام الطباعة</button><span id='printStatus'></span></div><script src='/vendor/qrcode.min.js'></script><script>document.addEventListener('DOMContentLoaded',()=>{const qrNode=document.getElementById('badgeQr');if(window.QRCode&&qrNode){new QRCode(qrNode,{text:'"+verifyUrl.toString()+"',width:420,height:420,correctLevel:QRCode.CorrectLevel.M});}else if(qrNode){qrNode.textContent='QR غير متاح؛ تحقق من الاتصال';}});document.getElementById('markPrinted').onclick=async()=>{const r=await fetch('/api/admin/requests/"+row.id+"/printed',{method:'POST'});document.getElementById('printStatus').textContent=r.ok?'تم تسجيل الباج كمطبوع':'تعذر تحديث الحالة';};</script><div class='preview-intro'>راجع الوجه الأمامي والخلفي، وتأكد من وضوح الصورة والاسم ورقم الباج ورمز QR. لا تبدأ الطباعة إلا بعد اكتمال تحميل العناصر.</div><main class='preview-stage'><section class='sheet'>"+(front?"<img class='bg' src='"+front+"' alt=''>":"")+"<div class='punch-safe' aria-hidden='true'></div><div class='punch-guide' aria-hidden='true'></div><div class='content'><img class='logo' src='/api/public/logo' alt='شعار قطاع الهاشمية للرعاية الصحية الأولية'><div class='meta'>جمهورية العراق<br>قطاع الهاشمية للرعاية الصحية الأولية<br>باج تعريفي</div><img class='portrait' src='"+photoUrl+"' alt='صورة الموظف'><div class='field-label'>الاسم</div><div class='name'>"+esc(row.full_name)+"</div><div class='field-label'>العنوان الوظيفي</div><div class='value'>"+esc(row.job_title)+"</div><div class='field-label'>محل العمل</div><div class='workplace'>"+esc(workplaceText)+"</div><div class='badge-no'>رقم الباج: "+esc(row.badge_number||"غير مرقم")+"</div></div></section><section class='sheet'>"+(back?"<img class='bg' src='"+back+"' alt=''>":"")+"<div class='punch-guide' aria-hidden='true'></div><div class='content'><div id='badgeQr' class='qr-wrap' aria-label='رمز التحقق من الباج'></div><div class='qr-fallback'>"+esc(verifyUrl.toString())+"</div><div class='backtext'>امسح الرمز للتحقق من صلاحية الباج<br>قطاع الهاشمية للرعاية الصحية الأولية<br>هذه البطاقة تعريفية وتُستخدم لأغراض العمل الرسمي فقط.</div><div class='validity'>صالح لغاية "+esc(validUntil)+"</div></div></section></main></html>";
     const badgeFilename="Babylon-Health-ID-"+String(row.badge_number||"badge").replace(/[^A-Za-z0-9_-]/g,"")+".html";
     const badgeDownloadScript=[
       "document.getElementById('printBadge').onclick=async()=>{",

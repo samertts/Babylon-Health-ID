@@ -259,7 +259,7 @@ class InitialMigrationTests(unittest.TestCase):
         employee_status = source.split('const employeeStatus=', 1)[1].split('const disableUser=', 1)[0]
         self.assertIn("await env.DB.batch([", employee_edit)
         self.assertIn("employee_updated", employee_edit)
-        self.assertIn("await env.DB.batch([", employee_status)
+        self.assertIn("env.DB.batch(statements)", employee_status)
         self.assertIn('"employee_deactivated"', employee_status)
         self.assertIn("badge_push_subscriptions SET active=0", employee_status)
 
@@ -308,8 +308,8 @@ class InitialMigrationTests(unittest.TestCase):
         status = source.split('const employeeStatus=', 1)[1].split('const disableUser=', 1)[0]
         disable = source.split('const disableUser=', 1)[1].split('if(path==="/api/admin/users"', 1)[0]
         self.assertIn("SELECT ?,?,'employee_updated'", edit)
-        self.assertIn("WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)", edit)
-        self.assertIn("SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS", status)
+        self.assertIn("WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees WHERE id=? AND org_unit_id IS ? AND employee_number=?)", edit)
+        self.assertIn("SELECT ?,?,?, 'employee',?,'{}' WHERE changes()=1 AND EXISTS", status)
         self.assertIn("SELECT ?,?,'hr_account_disabled'", disable)
         self.assertIn("WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND role='hr_manager' AND active=0)", disable)
 

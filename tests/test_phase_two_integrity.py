@@ -271,10 +271,22 @@ class PrivateFileAccessContractTests(unittest.TestCase):
         end = source.index('const cardMatch=path.match(', start)
         route = source[start:end]
         self.assertIn('if(!await hasPermission(env,user,"requests.read"))', route)
-        self.assertIn('SELECT portrait_key FROM badge_requests WHERE id=?', route)
+        self.assertIn('SELECT r.portrait_key,e.org_unit_id FROM badge_requests r JOIN employees e ON e.id=r.employee_id WHERE r.id=?', route)
+        self.assertIn('hasScopedPermission(env,user,"requests.read",row.org_unit_id)', route)
         self.assertIn('getPrivateFileResponse(env,row.portrait_key)', route)
         self.assertIn('Content-Disposition","inline; filename=portrait', route)
         self.assertNotIn('publicCache:true', route)
+
+    def test_printed_badge_uses_sector_only_institutional_branding(self):
+        source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")
+        start = source.index('const cardMatch=path.match(')
+        end = source.index('const designFile=path.match(', start)
+        route = source[start:end]
+        self.assertIn("<div class='meta'>جمهورية العراق<br>قطاع الهاشمية للرعاية الصحية الأولية<br>باج تعريفي</div>", route)
+        self.assertIn("alt='شعار قطاع الهاشمية للرعاية الصحية الأولية'", route)
+        self.assertIn("قطاع الهاشمية للرعاية الصحية الأولية<br>هذه البطاقة تعريفية", route)
+        self.assertNotIn("وزارة الصحة", route)
+        self.assertNotIn("دائرة صحة بابل", route)
 
     def test_badge_design_files_require_explicit_read_or_print_permission(self):
         source = (ROOT / "src" / "index.js").read_text(encoding="utf-8")

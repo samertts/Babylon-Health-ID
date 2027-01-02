@@ -76,7 +76,13 @@ class DelegatedPermissionTests(unittest.TestCase):
 
     def test_revocation_is_checked_on_each_api_request(self):
         source = (Path(__file__).resolve().parents[1] / "src" / "index.js").read_text(encoding="utf-8")
-        self.assertIn('SELECT 1 AS allowed FROM user_permissions WHERE user_id=? AND permission_key=?', source)
+        self.assertIn("JOIN roles role ON role.id=assignment.role_id AND role.active=1", source)
+        self.assertIn("JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?", source)
+        self.assertIn('if(path==="/api/auth/permissions"', source)
+        self.assertIn("UNION SELECT grant_row.permission_key FROM user_role_assignments", source)
+        self.assertIn("UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments", source)
+        self.assertIn("OR EXISTS (", source)
+        self.assertIn("SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?", source)
         self.assertIn('DELETE FROM user_permissions WHERE user_id=?', source)
         self.assertIn('user_permissions_replaced', source)
 
