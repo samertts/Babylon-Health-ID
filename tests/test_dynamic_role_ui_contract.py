@@ -1,4 +1,3 @@
-import re
 import sqlite3
 import unittest
 from pathlib import Path
@@ -52,12 +51,10 @@ class DynamicRoleUiContractTests(unittest.TestCase):
         self.assertIn('إدارة الأدوار والصلاحيات', self.dashboard)
 
     def test_admin_users_role_query_executes_and_preserves_unassigned_users(self):
-        match = re.search(
-            r'env\\.DB\\.prepare\\(\x60(SELECT u\\.id.*?ORDER BY u\\.created_at,u\\.id)\x60\\)\\.all\\(\\)',
-            self.worker,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(match, "Could not locate the current-role query.")
+        query_start = self.worker.index("const rows=await env.DB.prepare(`SELECT u.id")
+        sql_start = self.worker.index("`", query_start) + 1
+        sql_end = self.worker.index("`).all();", sql_start)
+        role_query = self.worker[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript(
             """
@@ -79,7 +76,7 @@ class DynamicRoleUiContractTests(unittest.TestCase):
             INSERT INTO user_role_assignments VALUES ('u1', 'r1');
             """
         )
-        rows = db.execute(match.group(1)).fetchall()
+        rows = db.execute(role_query).fetchall()
         self.assertEqual(len(rows), 2)
         assigned = db.execute(match.group(1)).fetchall()[0]
         self.assertEqual(assigned[6], "r1")
