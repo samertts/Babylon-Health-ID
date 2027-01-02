@@ -1,7 +1,7 @@
 # Stable v1.0 Finalization — Evidence and Release Blockers
 # إغلاق الإصدار Stable v1.0 — الأدلة وموانع الإطلاق
 
-**Review date:** 2027-01-01  
+**Review date:** 2027-01-02  
 **Repository:** samertts/Babylon-Health-ID  
 **Working branch:** finalization/stable-v1-release-hardening-2027-01-01  
 **Base:** fix/sector-branding-release-2027-01-01 at ce1377dfe452e721d4ef0f6d5321c4ff3249f6ed
@@ -87,6 +87,12 @@ An additional read-only repository-branch search found the following exact migra
 - Searched historical repository branches and recovered authoritative blob identifiers for ten of the eleven missing migration files.
 - Recovered and restored all eleven authoritative migrations 0015–0025, including 0021 from a separate historical branch; no guessed migration was created.
 - The new migration files have not yet been applied to Preview or Production; clean replay and compatibility tests remain mandatory.
+- Implemented dynamic role administration on the isolated branch: current role visibility, system-admin-only assignment, exact HR and badge-operator permission sets, audit logging, and protection against delegated `users.manage`.
+- Wired the dedicated `badge_operator` profile to effective permission checks and separately scoped badge read, review, print, condition, and photo operations. Scope writes re-check the active profile and grants inside the D1 batch.
+- Hardened employee update, activation, and unit-move statements against stale organizational authorization; audit/history writes are conditional on the corresponding mutation succeeding.
+- Added SQLite-backed synthetic tests for cross-unit employee/request visibility, badge-role profile gating, role-aware permission listings, scope-write race conditions, and scoped badge endpoints. These do not replace live Preview route-level acceptance.
+- Corrected the generated badge print template to show the approved sector identity without references to the Ministry of Health or Babylon Health Directorate.
+- The latest CI runs exposed test-contract mismatches while the new controls were being added. Fixes have been committed; a successful validation result for the exact current head is still required.
 - Preserved the Production safety boundary: no deploy, migration, data write, secret change, or resource mutation.
 
 ## Release rule
