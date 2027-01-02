@@ -762,7 +762,15 @@ async function route(req,env) {
   }
   if(path==="/api/admin/users"&&method==="GET") {
     if(!await hasPermission(env,user,"users.manage")) return json({error:"forbidden"},403);
-    const rows=await env.DB.prepare("SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at").all();
+    const rows=await env.DB.prepare(`SELECT u.id,u.username,u.display_name,u.role,u.active,u.created_at,
+      assignment.role_id AS assigned_role_id,
+      assigned_role.code AS assigned_role_code,
+      assigned_role.name AS assigned_role_name,
+      assigned_role.active AS assigned_role_active
+      FROM users u
+      LEFT JOIN user_role_assignments assignment ON assignment.user_id=u.id
+      LEFT JOIN roles assigned_role ON assigned_role.id=assignment.role_id
+      ORDER BY u.created_at,u.id`).all();
     const grants=await env.DB.prepare(`SELECT user_id,permission_key FROM user_permissions
       UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments assignment
       JOIN roles role ON role.id=assignment.role_id AND role.active=1
