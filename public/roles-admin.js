@@ -13,13 +13,27 @@ function renderRoles(){
  $("#roles").innerHTML=roles.map(role=>"<article class='role'><strong>"+esc(role.name)+" ("+esc(role.code)+")</strong><span>"+esc(role.description||"")+"</span><div class='muted'>الحالة: "+(role.active?"فعال":"غير فعال")+" — الحسابات المسندة: "+Number(role.assigned_users||0)+"</div><ul>"+(role.permissions||[]).map(permission=>"<li>"+esc(permission)+"</li>").join("")+"</ul></article>").join("")||"<p>لا توجد أدوار.</p>";
 }
 function selectedUser(){return users.find(item=>item.id===accountSelect.value)||null;}
+function roleOptionsFor(user){
+ if(!user)return [];
+ const hrPermissions=["employees.read","employees.write","org.read"];
+ return roles.filter(role=>{
+  const permissions=role.permissions||[];
+  if(permissions.includes("users.manage"))return false;
+  return user.role!=="hr_manager"||permissions.every(permission=>hrPermissions.includes(permission));
+ });
+}
+function renderRoleOptions(selectedId=""){
+ const available=roleOptionsFor(selectedUser());
+ roleSelect.innerHTML="<option value=''>"+(available.length?"اختر دوراً":"لا توجد أدوار متوافقة مع نوع الحساب")+"</option>"+available.map(role=>"<option value='"+esc(role.id)+"'>"+esc(role.name)+" ("+esc(role.code)+")</option>").join("");
+ if(selectedId&&available.some(role=>role.id===selectedId))roleSelect.value=selectedId;
+}
 function renderUsers(selectedId=accountSelect.value){
  accountSelect.innerHTML="<option value=''>اختر حساباً</option>"+users.map(user=>{
   const assigned=user.assigned_role_name||user.assigned_role_code||"لا يوجد دور ديناميكي";
   return "<option value='"+esc(user.id)+"'>"+esc(user.display_name)+" — "+esc(user.username)+" — الدور: "+esc(assigned)+(user.active?"":" (موقوف)")+"</option>";
  }).join("");
  if(selectedId&&users.some(user=>user.id===selectedId))accountSelect.value=selectedId;
- renderCurrentAssignment();refreshAssignButton();
+ renderRoleOptions();renderCurrentAssignment();refreshAssignButton();
 }
 function renderCurrentAssignment(){
  const user=selectedUser();
@@ -33,15 +47,14 @@ function renderCurrentAssignment(){
 }
 function refreshAssignButton(){
  const user=selectedUser();
- assignButton.disabled=!(user&&roleSelect.value&&roles.some(role=>role.id===roleSelect.value));
+ assignButton.disabled=!(user&&roleSelect.value&&roleOptionsFor(user).some(role=>role.id===roleSelect.value));
  if(user&&roleSelect.value&&user.assigned_role_id===roleSelect.value)assignButton.disabled=true;
 }
 async function loadAdminData(selectedId=""){
  const [userData,roleData]=await Promise.all([api("/api/admin/users"),api("/api/admin/roles")]);
  users=(userData.users||[]).filter(user=>user.role!=="system_admin");
  roles=(roleData.roles||[]).filter(role=>role.active&&!(role.permissions||[]).includes("users.manage"));
- renderUsers(selectedId);roleSelect.innerHTML="<option value=''>اختر دوراً</option>"+roles.map(role=>"<option value='"+esc(role.id)+"'>"+esc(role.name)+" ("+esc(role.code)+")</option>").join("");
- renderRoles();refreshAssignButton();
+ renderUsers(selectedId); renderRoles();refreshAssignButton();
 }
 async function initialize(){
  try{
@@ -51,7 +64,7 @@ async function initialize(){
   $("#assignPanel").hidden=false;$("#rolesPanel").hidden=false;status.textContent="تم التحقق من صلاحية مسؤول النظام وتحميل الحسابات والأدوار والتعيينات الحالية.";status.className="ok";
  }catch(error){status.textContent="تعذر فتح إدارة الأدوار: "+error.message;status.className="error";}
 }
-accountSelect.addEventListener("change",()=>{renderCurrentAssignment();refreshAssignButton();});
+accountSelect.addEventListener("change",()=>{renderRoleOptions();renderCurrentAssignment();refreshAssignButton();});
 roleSelect.addEventListener("change",refreshAssignButton);
 assignButton.addEventListener("click",async()=>{
  const user=selectedUser(),role=roles.find(item=>item.id===roleSelect.value);
