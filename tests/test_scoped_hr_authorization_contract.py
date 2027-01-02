@@ -217,7 +217,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         auth_start = self.worker.index('if(path==="/api/auth/permissions"&&method==="GET")')
         auth_end = self.worker.index('if(path==="/api/public/badge-status"', auth_start)
         auth_route = self.worker[auth_start:auth_end]
-        auth_marker = "env.DB.prepare(`SELECT permission_key"
+        auth_marker = "env.DB.prepare(`SELECT direct.permission_key"
         auth_sql_start = auth_route.index("`", auth_route.index(auth_marker)) + 1
         auth_sql_end = auth_route.index("`).bind(user.id,user.id)", auth_sql_start)
         auth_sql = auth_route[auth_sql_start:auth_sql_end]
@@ -225,7 +225,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         admin_start = self.worker.index('if(path==="/api/admin/users"&&method==="GET")')
         admin_end = self.worker.index("const permissionTarget=path.match", admin_start)
         admin_route = self.worker[admin_start:admin_end]
-        admin_marker = "env.DB.prepare(`SELECT user_id,permission_key"
+        admin_marker = "env.DB.prepare(`SELECT direct.user_id,direct.permission_key"
         admin_sql_start = admin_route.index("`", admin_route.index(admin_marker)) + 1
         admin_sql_end = admin_route.index("`).all()", admin_sql_start)
         admin_sql = admin_route[admin_sql_start:admin_sql_end]
