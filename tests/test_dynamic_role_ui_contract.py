@@ -46,6 +46,15 @@ class DynamicRoleUiContractTests(unittest.TestCase):
         self.assertIn('الدور الديناميكي الحالي', self.script)
         self.assertIn('user.assigned_role_id===role.id', self.script)
 
+    def test_role_options_respect_legacy_hr_account_policy(self):
+        self.assertIn("function roleOptionsFor(user)", self.script)
+        self.assertIn('["employees.read","employees.write","org.read"]', self.script)
+        self.assertIn('permissions.every(permission=>hrPermissions.includes(permission))', self.script)
+        self.assertIn("renderRoleOptions()", self.script)
+        role_route = self.worker.split("const userRoleTarget=path.match", 1)[1].split("const userScopes=path.match", 1)[0]
+        self.assertIn("role_permissions_exceed_account_policy", role_route)
+        self.assertIn('target.role==="hr_manager"?["employees.read","employees.write","org.read"]', role_route)
+
     def test_role_management_is_reachable_from_admin_dashboard(self):
         self.assertIn('href="/roles-admin.html"', self.dashboard)
         self.assertIn('إدارة الأدوار والصلاحيات', self.dashboard)
