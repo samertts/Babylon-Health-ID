@@ -587,9 +587,14 @@ async function route(req,env) {
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
     const rows=await env.DB.prepare(`SELECT permission_key FROM user_permissions WHERE user_id=?
       UNION SELECT grant_row.permission_key FROM user_role_assignments assignment
+      JOIN users assigned_user ON assigned_user.id=assignment.user_id
       JOIN roles role ON role.id=assignment.role_id AND role.active=1
       JOIN role_permissions grant_row ON grant_row.role_id=role.id
-      WHERE assignment.user_id=?`).bind(user.id,user.id).all();
+      WHERE assignment.user_id=?
+        AND (assigned_user.role<>'hr_manager' OR role.code<>'badge_operator' OR EXISTS (
+          SELECT 1 FROM user_role_profiles profile
+          WHERE profile.user_id=assigned_user.id AND profile.profile_key='badge_operator'
+        ))`).bind(user.id,user.id).all();
     return json({permissions:(rows.results||[]).map(row=>row.permission_key)});
   }
 
@@ -783,8 +788,13 @@ async function route(req,env) {
       ORDER BY u.created_at,u.id`).all();
     const grants=await env.DB.prepare(`SELECT user_id,permission_key FROM user_permissions
       UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments assignment
+      JOIN users assigned_user ON assigned_user.id=assignment.user_id
       JOIN roles role ON role.id=assignment.role_id AND role.active=1
-      JOIN role_permissions grant_row ON grant_row.role_id=role.id`).all();
+      JOIN role_permissions grant_row ON grant_row.role_id=role.id
+      WHERE assigned_user.role<>'hr_manager' OR role.code<>'badge_operator' OR EXISTS (
+        SELECT 1 FROM user_role_profiles profile
+        WHERE profile.user_id=assigned_user.id AND profile.profile_key='badge_operator'
+      )`).all();
     const byUser={};
     for(const grant of grants.results||[])(byUser[grant.user_id]??=[]).push(grant.permission_key);
     return json({users:(rows.results||[]).map(row=>({...row,permissions:byUser[row.id]||[]}))});
