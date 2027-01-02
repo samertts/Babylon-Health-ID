@@ -889,7 +889,32 @@ async function route(req,env) {
     try {
       const statements=[
         env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=?").bind(target.id),
-        ...scopes.map(scope=>env.DB.prepare("INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),target.id,scope.key,scope.unitId,user.id)),
+        ...scopes.map(scope=>env.DB.prepare(`INSERT INTO user_permission_scopes(id,user_id,permission_key,org_unit_id,granted_by)
+          SELECT ?,?,?,CASE WHEN
+            EXISTS (SELECT 1 FROM users target WHERE target.id=? AND target.active=1)
+            AND (? NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+              SELECT 1 FROM user_role_profiles profile
+              JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+              JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+              JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+              WHERE profile.user_id=? AND profile.profile_key='badge_operator'
+            ))
+            AND (
+              EXISTS (SELECT 1 FROM user_permissions WHERE user_id=? AND permission_key=?)
+              OR EXISTS (
+                SELECT 1 FROM user_role_assignments assignment
+                JOIN roles role ON role.id=assignment.role_id AND role.active=1
+                JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+                WHERE assignment.user_id=?
+              )
+            )
+            AND EXISTS (SELECT 1 FROM org_units WHERE id=? AND active=1)
+          THEN ? ELSE NULL END,?`).bind(
+            crypto.randomUUID(),target.id,scope.key,
+            target.id,scope.key,target.id,scope.key,target.id,
+            target.id,scope.key,target.id,scope.key,target.id,
+            scope.unitId,scope.unitId,user.id
+          )),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_scopes_replaced","user",target.id,JSON.stringify({scope_count:scopes.length}))
       ];
       await env.DB.batch(statements);
