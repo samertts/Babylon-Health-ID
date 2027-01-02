@@ -1,3 +1,5 @@
+import re
+import sqlite3
 import unittest
 from pathlib import Path
 
@@ -6,6 +8,7 @@ class DynamicRoleUiContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.page = Path("public/roles-admin.html").read_text(encoding="utf-8")
+        cls.dashboard = Path("public/index.html").read_text(encoding="utf-8")
         cls.script = Path("public/roles-admin.js").read_text(encoding="utf-8")
         cls.worker = Path("src/index.js").read_text(encoding="utf-8")
 
@@ -23,7 +26,7 @@ class DynamicRoleUiContractTests(unittest.TestCase):
         self.assertIn('/role', self.script)
         self.assertIn('role_id:role.id', self.script)
         self.assertIn('window.confirm', self.script)
-        self.assertIn('user.role!==\"system_admin\"', self.worker)
+        self.assertIn('user.role==="system_admin"', self.worker)
         self.assertIn('user_role_assigned', self.worker)
 
     def test_user_management_permission_is_not_offered_as_dynamic_role(self):
@@ -33,6 +36,59 @@ class DynamicRoleUiContractTests(unittest.TestCase):
     def test_assignment_does_not_claim_org_scope_is_implicit(self):
         self.assertIn('لا يمنح وصولاً إلى بيانات مؤسسة أو وحدة تنظيمية خارج النطاقات', self.page)
         self.assertIn('user_permission_scopes', self.worker)
+
+    def test_current_role_is_returned_and_shown_before_replacement(self):
+        self.assertIn('assigned_role_id', self.worker)
+        self.assertIn('assigned_role_code', self.worker)
+        self.assertIn('assigned_role_name', self.worker)
+        self.assertIn('assigned_role_active', self.worker)
+        self.assertIn('id="currentAssignment"', self.page)
+        self.assertIn('function renderCurrentAssignment()', self.script)
+        self.assertIn('الدور الديناميكي الحالي', self.script)
+        self.assertIn('user.assigned_role_id===role.id', self.script)
+
+    def test_role_management_is_reachable_from_admin_dashboard(self):
+        self.assertIn('href="/roles-admin.html"', self.dashboard)
+        self.assertIn('إدارة الأدوار والصلاحيات', self.dashboard)
+
+    def test_admin_users_role_query_executes_and_preserves_unassigned_users(self):
+        match = re.search(
+            r'env\\.DB\\.prepare\\(\x60(SELECT u\\.id.*?ORDER BY u\\.created_at,u\\.id)\x60\\)\\.all\\(\\)',
+            self.worker,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "Could not locate the current-role query.")
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY, username TEXT, display_name TEXT,
+                role TEXT, active INTEGER, created_at TEXT
+            );
+            CREATE TABLE roles (
+                id TEXT PRIMARY KEY, code TEXT, name TEXT, active INTEGER
+            );
+            CREATE TABLE user_role_assignments (
+                user_id TEXT PRIMARY KEY, role_id TEXT
+            );
+            INSERT INTO users VALUES
+                ('u1', 'operator1', 'Operator One', 'hr_manager', 1, '2027-01-01'),
+                ('u2', 'operator2', 'Operator Two', 'hr_manager', 1, '2027-01-02');
+            INSERT INTO roles VALUES
+                ('r1', 'hr_manager', 'مدير الموارد البشرية', 1);
+            INSERT INTO user_role_assignments VALUES ('u1', 'r1');
+            """
+        )
+        rows = db.execute(match.group(1)).fetchall()
+        self.assertEqual(len(rows), 2)
+        assigned = db.execute(match.group(1)).fetchall()[0]
+        self.assertEqual(assigned[6], "r1")
+        self.assertEqual(assigned[7], "hr_manager")
+        self.assertEqual(assigned[8], "مدير الموارد البشرية")
+        self.assertEqual(assigned[9], 1)
+        unassigned = db.execute(match.group(1)).fetchall()[1]
+        self.assertIsNone(unassigned[6])
+        db.close()
 
 
 if __name__ == "__main__":
