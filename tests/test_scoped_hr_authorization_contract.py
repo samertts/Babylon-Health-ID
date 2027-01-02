@@ -78,6 +78,54 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertEqual({row[0] for row in admin_rows}, {"e-a", "e-b", "e-null"})
         db.close()
 
+    def test_employee_move_history_and_audit_require_the_successful_conditional_move(self):
+        route_start = self.worker.index("const employeeMove=path.match")
+        route_end = self.worker.index("const employeeHistory=path.match", route_start)
+        route = self.worker[route_start:route_end]
+        self.assertIn("WHERE changes()=1 AND EXISTS", route)
+        self.assertIn("WHERE EXISTS (SELECT 1 FROM audit_logs WHERE id=?)", route)
+        self.assertIn("const results=await env.DB.batch(statements)", route)
+        marker = 'env.DB.prepare("UPDATE employees SET org_unit_id='
+        start = route.index(marker)
+        sql_start = route.index('"', start) + 1
+        sql_end = route.index('").bind', sql_start)
+        update_sql = route[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,updated_at TEXT);
+            CREATE TABLE audit_logs(id TEXT PRIMARY KEY,actor_user_id TEXT,action TEXT,entity_type TEXT,entity_id TEXT,details_json TEXT);
+            CREATE TABLE employee_unit_history(id TEXT PRIMARY KEY,employee_id TEXT,org_unit_id TEXT,valid_from TEXT,valid_to TEXT,reason TEXT,changed_by TEXT);
+            INSERT INTO employees VALUES('e1','unit-b','2027-01-01');
+            INSERT INTO employee_unit_history VALUES('h1','e1','unit-b','2026-01-01',NULL,'Initial','admin');
+            """
+        )
+        # The request was authorized while the employee was in unit-a, but a concurrent move put it in unit-b.
+        update = db.execute(update_sql,("unit-b","e1","unit-a"))
+        self.assertEqual(update.rowcount,0)
+        audit_id="move-audit"
+        db.execute(
+            "INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) "
+            "SELECT ?,?,'employee_unit_moved','employee',?,'{}' WHERE changes()=1 AND EXISTS "
+            "(SELECT 1 FROM employees WHERE id=? AND org_unit_id=?)",
+            (audit_id,"hr-a","e1","e1","unit-b"),
+        )
+        db.execute(
+            "UPDATE employee_unit_history SET valid_to='2027-01-02' WHERE employee_id='e1' "
+            "AND EXISTS (SELECT 1 FROM audit_logs WHERE id=?)",
+            (audit_id,),
+        )
+        db.execute(
+            "INSERT INTO employee_unit_history(id,employee_id,org_unit_id,valid_from,reason,changed_by) "
+            "SELECT 'h2','e1','unit-b','2027-01-02','Move','hr-a' "
+            "WHERE EXISTS (SELECT 1 FROM audit_logs WHERE id=?)",
+            (audit_id,),
+        )
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0],0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM employee_unit_history WHERE valid_to IS NOT NULL").fetchone()[0],0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM employee_unit_history").fetchone()[0],1)
+        db.close()
+
     def test_employee_edit_sql_rechecks_the_verified_unit_at_write_time(self):
         route_start = self.worker.index("const employeeEdit=path.match")
         route_end = self.worker.index("const employeeStatus=path.match", route_start)
