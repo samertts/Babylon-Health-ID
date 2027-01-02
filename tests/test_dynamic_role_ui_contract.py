@@ -48,12 +48,25 @@ class DynamicRoleUiContractTests(unittest.TestCase):
 
     def test_role_options_respect_legacy_hr_account_policy(self):
         self.assertIn("function roleOptionsFor(user)", self.script)
-        self.assertIn('["employees.read","employees.write","org.read"]', self.script)
-        self.assertIn('permissions.every(permission=>hrPermissions.includes(permission))', self.script)
+        self.assertIn('hr_manager:["employees.read","employees.write","org.read"]', self.script)
+        self.assertIn('badge_operator:["badges.condition","requests.print","requests.read","requests.review"]', self.script)
+        self.assertIn('permissions.length===expected.length', self.script)
         self.assertIn("renderRoleOptions()", self.script)
         role_route = self.worker.split("const userRoleTarget=path.match", 1)[1].split("const userScopes=path.match", 1)[0]
         self.assertIn("role_permissions_exceed_account_policy", role_route)
-        self.assertIn('target.role==="hr_manager"?["employees.read","employees.write","org.read"]', role_route)
+        self.assertIn('selected.code==="badge_operator"', role_route)
+        self.assertIn("user_role_profiles", role_route)
+        self.assertIn("DELETE FROM user_permission_scopes", role_route)
+
+    def test_permission_manager_displays_badge_role_permissions_and_scopes(self):
+        app = Path("public/app.js").read_text(encoding="utf-8")
+        html = Path("public/index.html").read_text(encoding="utf-8")
+        for key in ("requests.read","requests.review","requests.print","badges.condition"):
+            self.assertIn(key, app)
+            self.assertIn(key, html)
+        self.assertIn('account.assigned_role_code==="badge_operator"', app)
+        self.assertIn('grantedForScopes', app)
+        self.assertIn('badge_operator', self.script)
 
     def test_role_management_is_reachable_from_admin_dashboard(self):
         self.assertIn('href="/roles-admin.html"', self.dashboard)
