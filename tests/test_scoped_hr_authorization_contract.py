@@ -43,10 +43,13 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertGreaterEqual(self.worker.count("scoped_import_workflow_not_enabled"), 6)
 
     def test_employee_list_sql_returns_only_scoped_subtree(self):
-        marker = 'env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes WHERE user_id=? AND permission_key=\'employees.read\''
-        start = self.worker.index(marker)
-        sql_start = self.worker.index('"', start) + 1
-        sql_end = self.worker.index('").bind(user.id,user.role)', sql_start)
+        route_start = self.worker.index('if(path==="/api/hr/employees"&&method==="GET")')
+        route_end = self.worker.index('if(path==="/api/admin/users"&&method==="POST")', route_start)
+        route = self.worker[route_start:route_end]
+        marker = 'env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes'
+        start = route.index(marker)
+        sql_start = route.index('"', start) + 1
+        sql_end = route.index('").bind(user.id,user.role)', sql_start)
         query = self.worker[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript(
@@ -112,7 +115,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         marker = 'env.DB.prepare("UPDATE employees SET active='
         start = route.index(marker)
         sql_start = route.index('"', start) + 1
-        sql_end = route.index('").bind', sql_start)
+        sql_end = route.index('")', sql_start)
         update_sql = route[sql_start:sql_end]
         self.assertIn("AND org_unit_id IS ?", update_sql)
         self.assertIn("AND active<>?", update_sql)
