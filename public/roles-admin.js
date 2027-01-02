@@ -33,7 +33,7 @@ function renderCurrentAssignment(){
 }
 function refreshAssignButton(){
  const user=selectedUser();
- assignButton.disabled=!(user&&roleSelect.value)&&!(user&&roles.some(role=>role.id===roleSelect.value));
+ assignButton.disabled=!(user&&roleSelect.value&&roles.some(role=>role.id===roleSelect.value));
  if(user&&roleSelect.value&&user.assigned_role_id===roleSelect.value)assignButton.disabled=true;
 }
 async function loadAdminData(selectedId=""){
