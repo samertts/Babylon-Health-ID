@@ -911,8 +911,8 @@ async function route(req,env) {
             AND EXISTS (SELECT 1 FROM org_units WHERE id=? AND active=1)
           THEN ? ELSE NULL END,?`).bind(
             crypto.randomUUID(),target.id,scope.key,
-            target.id,scope.key,target.id,scope.key,target.id,
-            target.id,scope.key,target.id,scope.key,target.id,
+            target.id,scope.key,scope.key,target.id,
+            target.id,scope.key,scope.key,target.id,
             scope.unitId,scope.unitId,user.id
           )),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),user.id,"user_scopes_replaced","user",target.id,JSON.stringify({scope_count:scopes.length}))
