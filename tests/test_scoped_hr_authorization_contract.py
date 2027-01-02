@@ -65,6 +65,9 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("roles WHERE id=? AND active=1", role_routes)
         self.assertIn("user_role_assigned", role_routes)
         self.assertIn("cannot_change_current_admin_role", role_routes)
+        self.assertIn("role_permissions", role_routes)
+        self.assertIn("role_permissions_exceed_account_policy", role_routes)
+        self.assertIn('target.role==="hr_manager"?["employees.read","employees.write","org.read"]', role_routes)
         self.assertIn("ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id", role_routes)
 
     def test_scope_editor_displays_full_organization_paths(self):
