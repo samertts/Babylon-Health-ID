@@ -243,6 +243,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
             INSERT INTO roles VALUES('r1','badge_operator',1);
             INSERT INTO user_role_assignments VALUES('u1','r1');
             INSERT INTO role_permissions VALUES('r1','requests.read');
+            INSERT INTO user_permissions VALUES('u1','requests.review');
             """
         )
         self.assertEqual(db.execute(auth_sql,("u1","u1")).fetchall(),[])
@@ -250,6 +251,9 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         db.execute("INSERT INTO user_role_profiles VALUES('u1','badge_operator')")
         self.assertEqual(db.execute(auth_sql,("u1","u1")).fetchall(),[("requests.read",)])
         self.assertEqual(db.execute(admin_sql).fetchall(),[("u1","requests.read")])
+        db.execute("INSERT INTO role_permissions VALUES('r1','requests.review')")
+        self.assertEqual(set(db.execute(auth_sql,("u1","u1")).fetchall()),{("requests.read",),("requests.review",)})
+        self.assertEqual(set(db.execute(admin_sql).fetchall()),{("u1","requests.read"),("u1","requests.review")})
         db.close()
 
     def test_badge_operator_profile_is_required_for_badge_permissions(self):
