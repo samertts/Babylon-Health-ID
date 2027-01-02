@@ -50,7 +50,7 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         start = route.index(marker)
         sql_start = route.index('"', start) + 1
         sql_end = route.index('").bind(user.id,user.role)', sql_start)
-        query = self.worker[sql_start:sql_end]
+        query = route[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript(
             """
