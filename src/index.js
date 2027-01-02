@@ -218,7 +218,17 @@ async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
  // HR accounts are intentionally limited to staff registry and read-only organization lookup.
- if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key))return false;
+ if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key)) {
+   const badgePermissions=["requests.read","requests.review","requests.print","badges.condition"];
+   if(!badgePermissions.includes(key))return false;
+   const profile=await env.DB.prepare(`SELECT 1 AS allowed
+     FROM user_role_profiles profile
+     JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+     JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+     JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=?
+     WHERE profile.user_id=? AND profile.profile_key='badge_operator' LIMIT 1`).bind(key,user.id).first();
+   if(!profile)return false;
+ }
  // Account administration is a platform-wide privilege. It must never be
  // delegated to an HR manager or another non-superuser account.
  if(key==="users.manage")return false;
