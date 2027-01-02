@@ -213,6 +213,45 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("DELETE FROM user_permission_scopes WHERE user_id=? AND permission_key IN ('requests.read','requests.review','requests.print','badges.condition')", role_routes)
         self.assertIn("ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id", role_routes)
 
+    def test_auth_and_admin_permission_lists_require_badge_operator_profile(self):
+        auth_start = self.worker.index('if(path==="/api/auth/permissions"&&method==="GET")')
+        auth_end = self.worker.index('if(path==="/api/public/badge-status"', auth_start)
+        auth_route = self.worker[auth_start:auth_end]
+        auth_marker = "env.DB.prepare(`SELECT permission_key"
+        auth_sql_start = auth_route.index("`", auth_route.index(auth_marker)) + 1
+        auth_sql_end = auth_route.index("`).bind(user.id,user.id)", auth_sql_start)
+        auth_sql = auth_route[auth_sql_start:auth_sql_end]
+
+        admin_start = self.worker.index('if(path==="/api/admin/users"&&method==="GET")')
+        admin_end = self.worker.index("const permissionTarget=path.match", admin_start)
+        admin_route = self.worker[admin_start:admin_end]
+        admin_marker = "env.DB.prepare(`SELECT user_id,permission_key"
+        admin_sql_start = admin_route.index("`", admin_route.index(admin_marker)) + 1
+        admin_sql_end = admin_route.index("`).all()", admin_sql_start)
+        admin_sql = admin_route[admin_sql_start:admin_sql_end]
+
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE users(id TEXT PRIMARY KEY,role TEXT);
+            CREATE TABLE user_permissions(user_id TEXT,permission_key TEXT);
+            CREATE TABLE user_role_assignments(user_id TEXT,role_id TEXT);
+            CREATE TABLE roles(id TEXT PRIMARY KEY,code TEXT,active INTEGER);
+            CREATE TABLE role_permissions(role_id TEXT,permission_key TEXT);
+            CREATE TABLE user_role_profiles(user_id TEXT,profile_key TEXT);
+            INSERT INTO users VALUES('u1','hr_manager');
+            INSERT INTO roles VALUES('r1','badge_operator',1);
+            INSERT INTO user_role_assignments VALUES('u1','r1');
+            INSERT INTO role_permissions VALUES('r1','requests.read');
+            """
+        )
+        self.assertEqual(db.execute(auth_sql,("u1","u1")).fetchall(),[])
+        self.assertEqual(db.execute(admin_sql).fetchall(),[])
+        db.execute("INSERT INTO user_role_profiles VALUES('u1','badge_operator')")
+        self.assertEqual(db.execute(auth_sql,("u1","u1")).fetchall(),[("requests.read",)])
+        self.assertEqual(db.execute(admin_sql).fetchall(),[("u1","requests.read")])
+        db.close()
+
     def test_badge_operator_profile_is_required_for_badge_permissions(self):
         permission_helper = self.worker.split("async function hasPermission", 1)[1].split("async function requirePermission", 1)[0]
         marker = "env.DB.prepare(`SELECT 1 AS allowed"
