@@ -240,6 +240,50 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIsNone(db.execute(profile_query,("requests.read","u1")).fetchone())
         db.close()
 
+    def test_scope_insert_revalidates_role_and_profile_inside_atomic_batch(self):
+        scope_route = self.worker.split("const userScopes=path.match", 1)[1].split("if(userScopes&&method===\"GET\")", 1)[0]
+        marker = "env.DB.prepare(`INSERT INTO user_permission_scopes"
+        start = scope_route.index(marker)
+        sql_start = scope_route.index("`", start) + 1
+        sql_end = scope_route.index("`).bind(", sql_start)
+        insert_sql = scope_route[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE users(id TEXT PRIMARY KEY,active INTEGER,role TEXT);
+            CREATE TABLE roles(id TEXT PRIMARY KEY,code TEXT,active INTEGER);
+            CREATE TABLE role_permissions(role_id TEXT,permission_key TEXT);
+            CREATE TABLE user_role_assignments(user_id TEXT PRIMARY KEY,role_id TEXT);
+            CREATE TABLE user_role_profiles(user_id TEXT,profile_key TEXT);
+            CREATE TABLE user_permissions(user_id TEXT,permission_key TEXT);
+            CREATE TABLE org_units(id TEXT PRIMARY KEY,active INTEGER);
+            CREATE TABLE user_permission_scopes(
+                id TEXT PRIMARY KEY,user_id TEXT NOT NULL,permission_key TEXT NOT NULL,
+                org_unit_id TEXT NOT NULL,granted_by TEXT NOT NULL
+            );
+            INSERT INTO users VALUES('u1',1,'hr_manager');
+            INSERT INTO roles VALUES('r1','badge_operator',1);
+            INSERT INTO role_permissions VALUES('r1','requests.read');
+            INSERT INTO user_role_assignments VALUES('u1','r1');
+            INSERT INTO user_role_profiles VALUES('u1','badge_operator');
+            INSERT INTO org_units VALUES('unit-a',1);
+            """
+        )
+        params=("s1","u1","requests.read","u1","requests.read","requests.read","u1",
+            "u1","requests.read","requests.read","u1","unit-a","unit-a","admin")
+        inserted=db.execute(insert_sql,params)
+        self.assertEqual(inserted.rowcount,1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM user_permission_scopes").fetchone()[0],1)
+
+        # Simulate a concurrent role downgrade occurring after request validation but before the batch insert.
+        db.execute("DELETE FROM user_permission_scopes WHERE user_id='u1'")
+        db.execute("DELETE FROM user_role_profiles WHERE user_id='u1'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(insert_sql,("s2","u1","requests.read","u1","requests.read","requests.read","u1",
+                "u1","requests.read","requests.read","u1","unit-a","unit-a","admin"))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM user_permission_scopes").fetchone()[0],0)
+        db.close()
+
     def test_badge_request_list_is_filtered_to_the_explicit_request_scope(self):
         route_start = self.worker.index('if(path==="/api/admin/requests"&&method==="GET")')
         route_end = self.worker.index("const conditionMatch=path.match", route_start)
