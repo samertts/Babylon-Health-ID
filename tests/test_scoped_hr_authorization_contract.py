@@ -20,7 +20,8 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         end = self.worker.index('const userUpdate=path.match', start)
         route = self.worker[start:end]
         self.assertIn('user.role!=="system_admin"', route)
-        self.assertIn('["employees.read","employees.write","org.read"].includes(key)', route)
+        self.assertIn('["employees.read","employees.write","org.read","requests.read","requests.review","requests.print","badges.condition"].includes(key)', route)
+        self.assertIn('hasPermission(env,target,key)', route)
         self.assertIn('user_permission_scopes', route)
         self.assertIn('user_scopes_replaced', route)
 
@@ -186,6 +187,9 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("user_role_assignments", permission_helper)
         self.assertIn("role_permissions", permission_helper)
         self.assertIn("role.active=1", permission_helper)
+        self.assertIn("user_role_profiles", permission_helper)
+        self.assertIn("role.code='badge_operator'", permission_helper)
+        self.assertIn("profile.profile_key='badge_operator'", permission_helper)
         auth_permissions = self.worker.split('if(path==="/api/auth/permissions"', 1)[1].split('if(path==="/api/public/badge-status"', 1)[0]
         self.assertIn("user_role_assignments", auth_permissions)
         self.assertIn("role_permissions", auth_permissions)
@@ -202,8 +206,83 @@ class ScopedHrAuthorizationContractTests(unittest.TestCase):
         self.assertIn("cannot_change_current_admin_role", role_routes)
         self.assertIn("role_permissions", role_routes)
         self.assertIn("role_permissions_exceed_account_policy", role_routes)
-        self.assertIn('target.role==="hr_manager"?["employees.read","employees.write","org.read"]', role_routes)
+        self.assertIn('selected.code==="badge_operator"', role_routes)
+        self.assertIn('["employees.read","employees.write","org.read"].sort()', role_routes)
+        self.assertIn('["badges.condition","requests.print","requests.read","requests.review"].sort()', role_routes)
+        self.assertIn("user_role_profiles", role_routes)
+        self.assertIn("DELETE FROM user_permission_scopes WHERE user_id=? AND permission_key IN ('requests.read','requests.review','requests.print','badges.condition')", role_routes)
         self.assertIn("ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id", role_routes)
+
+    def test_badge_operator_profile_is_required_for_badge_permissions(self):
+        permission_helper = self.worker.split("async function hasPermission", 1)[1].split("async function requirePermission", 1)[0]
+        marker = "env.DB.prepare(`SELECT 1 AS allowed"
+        start = permission_helper.index(marker)
+        sql_start = permission_helper.index("`", start) + 1
+        sql_end = permission_helper.index("`).bind(key,user.id).first()", sql_start)
+        profile_query = permission_helper[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE user_role_profiles(user_id TEXT,profile_key TEXT);
+            CREATE TABLE user_role_assignments(user_id TEXT,role_id TEXT);
+            CREATE TABLE roles(id TEXT PRIMARY KEY,code TEXT,active INTEGER);
+            CREATE TABLE role_permissions(role_id TEXT,permission_key TEXT);
+            INSERT INTO roles VALUES('r1','badge_operator',1),('r2','badge_operator',0);
+            INSERT INTO user_role_assignments VALUES('u1','r1');
+            INSERT INTO role_permissions VALUES('r1','requests.read'),('r1','requests.print');
+            """
+        )
+        self.assertIsNone(db.execute(profile_query,("requests.read","u1")).fetchone())
+        db.execute("INSERT INTO user_role_profiles VALUES('u1','badge_operator')")
+        self.assertIsNotNone(db.execute(profile_query,("requests.read","u1")).fetchone())
+        self.assertIsNone(db.execute(profile_query,("requests.review","u1")).fetchone())
+        db.execute("UPDATE user_role_assignments SET role_id='r2' WHERE user_id='u1'")
+        self.assertIsNone(db.execute(profile_query,("requests.read","u1")).fetchone())
+        db.close()
+
+    def test_badge_request_list_is_filtered_to_the_explicit_request_scope(self):
+        route_start = self.worker.index('if(path==="/api/admin/requests"&&method==="GET")')
+        route_end = self.worker.index("const conditionMatch=path.match", route_start)
+        route = self.worker[route_start:route_end]
+        marker = 'env.DB.prepare("WITH RECURSIVE allowed_units(id) AS (SELECT org_unit_id FROM user_permission_scopes'
+        start = route.index(marker)
+        sql_start = route.index('"', start) + 1
+        sql_end = route.index('").bind(user.id,user.role)', sql_start)
+        query = route[sql_start:sql_end]
+        self.assertIn("permission_key='requests.read'", query)
+        self.assertIn("e.org_unit_id IN (SELECT id FROM allowed_units)", query)
+        db = sqlite3.connect(":memory:")
+        db.executescript(
+            """
+            CREATE TABLE org_units(id TEXT PRIMARY KEY,parent_id TEXT);
+            CREATE TABLE user_permission_scopes(user_id TEXT,permission_key TEXT,org_unit_id TEXT);
+            CREATE TABLE employees(id TEXT PRIMARY KEY,org_unit_id TEXT,employee_number TEXT,full_name TEXT,job_title TEXT);
+            CREATE TABLE badge_requests(id TEXT PRIMARY KEY,employee_id TEXT,status TEXT,badge_condition TEXT,condition_note TEXT,condition_updated_at TEXT,badge_number TEXT,submitted_at TEXT,replacement_of_request_id TEXT,replacement_reason TEXT);
+            INSERT INTO org_units VALUES('sector-a',NULL),('unit-a','sector-a'),('sector-b',NULL);
+            INSERT INTO user_permission_scopes VALUES('operator-a','requests.read','sector-a');
+            INSERT INTO employees VALUES('e-a','unit-a','A-1','Synthetic A','Operator'),('e-b','sector-b','B-1','Synthetic B','Operator');
+            INSERT INTO badge_requests VALUES('r-a','e-a','pending','active',NULL,NULL,NULL,'2027-01-01',NULL,NULL),('r-b','e-b','pending','active',NULL,NULL,NULL,'2027-01-01',NULL,NULL);
+            """
+        )
+        rows=db.execute(query,("operator-a","hr_manager")).fetchall()
+        self.assertEqual([row[0] for row in rows],["r-a"])
+        admin_rows=db.execute(query,("root","system_admin")).fetchall()
+        self.assertEqual({row[0] for row in admin_rows},{"r-a","r-b"})
+        db.close()
+
+    def test_badge_sensitive_routes_enforce_resource_scope(self):
+        conditions = [
+            ('const conditionMatch=path.match', 'const replacementMatch=path.match', 'hasScopedPermission(env,user,"badges.condition",current.org_unit_id)'),
+            ('const replacementMatch=path.match', 'const review=path.match', 'hasScopedPermission(env,user,"requests.review",original.org_unit_id)'),
+            ('const review=path.match', 'const photoMatch=path.match', 'hasScopedPermission(env,user,"requests.review",target.org_unit_id)'),
+            ('const photoMatch=path.match', 'const printedMatch=path.match', 'hasScopedPermission(env,user,"requests.read",row.org_unit_id)'),
+            ('const printedMatch=path.match', 'const cardMatch=path.match', 'hasScopedPermission(env,user,"requests.print",existing.org_unit_id)'),
+            ('const cardMatch=path.match', 'const designFile=path.match', 'hasScopedPermission(env,user,"requests.print",row.org_unit_id)'),
+        ]
+        for start_marker,end_marker,guard in conditions:
+            start=self.worker.index(start_marker)
+            end=self.worker.index(end_marker,start)
+            self.assertIn(guard,self.worker[start:end],start_marker)
 
     def test_scope_editor_displays_full_organization_paths(self):
         self.assertIn("function scopeUnitLabel(unit)", self.app)
