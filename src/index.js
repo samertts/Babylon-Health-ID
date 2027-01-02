@@ -856,6 +856,7 @@ async function route(req,env) {
             VALUES(?,'badge_operator',?)
             ON CONFLICT(user_id) DO UPDATE SET profile_key=excluded.profile_key,assigned_by=excluded.assigned_by`).bind(target.id,user.id)
           :env.DB.prepare("DELETE FROM user_role_profiles WHERE user_id=?").bind(target.id),
+        ...(selected.code==="badge_operator"?[]:[env.DB.prepare("DELETE FROM user_permission_scopes WHERE user_id=? AND permission_key IN ('requests.read','requests.review','requests.print','badges.condition')").bind(target.id)]),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:selected.code}))
       ];
