@@ -1302,7 +1302,10 @@ $("#saveAccountPermissions").addEventListener("click",async()=>{
   await api("/api/admin/users/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({display_name})});
   await api("/api/admin/users/"+encodeURIComponent(id)+"/permissions",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({permissions})});
   const account=managedUsers.find(item=>item.id===id);
-  const grantedForScopes=new Set([...permissions,...(account?.assigned_role_code==="badge_operator"?["requests.read","requests.review","requests.print","badges.condition"]:[])]);
+  const badgeScopeKeys=["requests.read","requests.review","requests.print","badges.condition"];
+  const badgeRoleScopes=account?.assigned_role_code==="badge_operator"&&Number(account.assigned_role_active)===1
+    ?(account.permissions||[]).filter(key=>badgeScopeKeys.includes(key)):[];
+  const grantedForScopes=new Set([...permissions,...badgeRoleScopes]);
   const scopes=managedScopes.filter(s=>grantedForScopes.has(s.permission_key)).map(s=>({permission_key:s.permission_key,org_unit_id:s.org_unit_id}));
   await api("/api/admin/users/"+encodeURIComponent(id)+"/scopes",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({scopes})});
   feedback.textContent="تم حفظ الصلاحيات والاسم الظاهر.";
