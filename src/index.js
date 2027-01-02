@@ -826,6 +826,9 @@ async function route(req,env) {
     const roleId=String(data?.role_id||"");
     const selected=await env.DB.prepare("SELECT id,code FROM roles WHERE id=? AND active=1").bind(roleId).first();
     if(!selected)return json({error:"active_role_required"},400);
+    const rolePermissions=await env.DB.prepare("SELECT permission_key FROM role_permissions WHERE role_id=?").bind(selected.id).all();
+    const allowedForTarget=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:Object.keys(PERMISSION_CATALOG).filter(key=>key!=="users.manage");
+    if((rolePermissions.results||[]).some(row=>!allowedForTarget.includes(row.permission_key)))return json({error:"role_permissions_exceed_account_policy"},403);
     try {
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at)
