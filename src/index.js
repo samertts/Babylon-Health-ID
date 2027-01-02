@@ -1296,13 +1296,13 @@ async function route(req,env) {
       const nationalHash=national?await hmac(national,env.NATIONAL_ID_PEPPER):null;
       const details=JSON.stringify({employee_number:employeeNo});
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1]),
+        env.DB.prepare("UPDATE employees SET employee_number=?,full_name=?,normalized_name=?,national_id_hash=COALESCE(?,national_id_hash),job_title=?,phone_number=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ?")
+          .bind(employeeNo,fullName,normalizeName(fullName),nationalHash,String(data.job_title||""),phone,employeeEdit[1],current.org_unit_id),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-          "SELECT ?,?,'employee_updated','employee',?,? WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND employee_number=?)")
-          .bind(crypto.randomUUID(),user.id,employeeEdit[1],details,employeeEdit[1],employeeNo)
+          "SELECT ?,?,'employee_updated','employee',?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees WHERE id=? AND org_unit_id IS ? AND employee_number=?)")
+          .bind(crypto.randomUUID(),user.id,employeeEdit[1],details,employeeEdit[1],current.org_unit_id,employeeNo)
       ]);
-      if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+      if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"employee_not_found"},404);
     } catch(e) {
       const message=String(e?.message||"");
       if(/unique|constraint|foreign key/i.test(message)) return json({error:"duplicate_employee_or_invalid_unit"},409);
@@ -1316,16 +1316,20 @@ async function route(req,env) {
     if(!await hasPermission(env,user,"employees.write")) return json({error:"forbidden"},403);
     const data=await bodyJson(req);
     if(typeof data?.active!=="boolean") return json({error:"active_boolean_required"},400);
-    const current=await env.DB.prepare("SELECT org_unit_id FROM employees WHERE id=?").bind(employeeStatus[1]).first();
+    const current=await env.DB.prepare("SELECT org_unit_id,active FROM employees WHERE id=?").bind(employeeStatus[1]).first();
     if(!current||!await hasScopedPermission(env,user,"employees.write",current.org_unit_id))return json({error:"employee_not_found"},404);
-    const results=await env.DB.batch([
-      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(data.active?1:0,employeeStatus[1]),
-      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM employees WHERE id=? AND active=0)").bind(employeeStatus[1],employeeStatus[1])]:[]),
+    const nextActive=data.active?1:0,auditId=crypto.randomUUID();
+    const statements=[
+      env.DB.prepare("UPDATE employees SET active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND org_unit_id IS ? AND active<>?")
+        .bind(nextActive,employeeStatus[1],current.org_unit_id,nextActive),
       env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) " +
-        "SELECT ?,?,?, 'employee',?,'{}' WHERE EXISTS (SELECT 1 FROM employees WHERE id=? AND active=?)")
-        .bind(crypto.randomUUID(),user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],data.active?1:0)
-    ]);
-    if(!results[0]?.meta?.changes) return json({error:"employee_not_found"},404);
+        "SELECT ?,?,?, 'employee',?,'{}' WHERE changes()=1 AND EXISTS (SELECT 1 FROM employees WHERE id=? AND org_unit_id IS ? AND active=?)")
+        .bind(auditId,user.id,data.active?"employee_reactivated":"employee_deactivated",employeeStatus[1],employeeStatus[1],current.org_unit_id,nextActive),
+      ...(!data.active?[env.DB.prepare("UPDATE badge_push_subscriptions SET active=0,updated_at=CURRENT_TIMESTAMP WHERE employee_id=? AND EXISTS (SELECT 1 FROM audit_logs WHERE id=?)")
+        .bind(employeeStatus[1],auditId)]:[])
+    ];
+    const results=await env.DB.batch(statements);
+    if(!results[0]?.meta?.changes||!results[1]?.meta?.changes) return json({error:"employee_state_changed_or_unchanged"},409);
     return json({updated:true,active:data.active});
   }
   const disableUser=path.match(/^\/api\/admin\/users\/([0-9a-f-]+)\/disable$/i);
