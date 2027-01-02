@@ -217,7 +217,7 @@ function requireRole(user,roles) { return !!user && roles.includes(user.role); }
 async function hasPermission(env,user,key){
  if(!user||!user.active)return false;
  if(user.role==="system_admin")return true;
- // HR accounts are intentionally limited to staff registry and read-only organization lookup.
+ // HR accounts retain scoped registry access; badge workflow permissions require the dedicated badge_operator profile and active role grant.
  if(user.role==="hr_manager"&&!["employees.read","employees.write","org.read"].includes(key)) {
    const badgePermissions=["requests.read","requests.review","requests.print","badges.condition"];
    if(!badgePermissions.includes(key))return false;
@@ -585,7 +585,15 @@ async function route(req,env) {
   if(path==="/api/auth/permissions"&&method==="GET") {
     if(!user) return json({error:"unauthorized"},401);
     if(user.role==="system_admin") return json({permissions:Object.keys(PERMISSION_CATALOG)});
-    const rows=await env.DB.prepare(`SELECT permission_key FROM user_permissions WHERE user_id=?
+    const rows=await env.DB.prepare(`SELECT direct.permission_key FROM user_permissions direct
+      WHERE direct.user_id=?
+        AND (user.role<>'hr_manager' OR direct.permission_key NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+          SELECT 1 FROM user_role_profiles profile
+          JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+          JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+          JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=direct.permission_key
+          WHERE profile.user_id=direct.user_id AND profile.profile_key='badge_operator'
+        ))
       UNION SELECT grant_row.permission_key FROM user_role_assignments assignment
       JOIN users assigned_user ON assigned_user.id=assignment.user_id
       JOIN roles role ON role.id=assignment.role_id AND role.active=1
@@ -786,7 +794,15 @@ async function route(req,env) {
       LEFT JOIN user_role_assignments assignment ON assignment.user_id=u.id
       LEFT JOIN roles assigned_role ON assigned_role.id=assignment.role_id
       ORDER BY u.created_at,u.id`).all();
-    const grants=await env.DB.prepare(`SELECT user_id,permission_key FROM user_permissions
+    const grants=await env.DB.prepare(`SELECT direct.user_id,direct.permission_key FROM user_permissions direct
+      JOIN users direct_user ON direct_user.id=direct.user_id
+      WHERE direct_user.role<>'hr_manager' OR direct.permission_key NOT IN ('requests.read','requests.review','requests.print','badges.condition') OR EXISTS (
+        SELECT 1 FROM user_role_profiles profile
+        JOIN user_role_assignments assignment ON assignment.user_id=profile.user_id
+        JOIN roles role ON role.id=assignment.role_id AND role.code='badge_operator' AND role.active=1
+        JOIN role_permissions grant_row ON grant_row.role_id=role.id AND grant_row.permission_key=direct.permission_key
+        WHERE profile.user_id=direct.user_id AND profile.profile_key='badge_operator'
+      )
       UNION SELECT assignment.user_id,grant_row.permission_key FROM user_role_assignments assignment
       JOIN users assigned_user ON assigned_user.id=assignment.user_id
       JOIN roles role ON role.id=assignment.role_id AND role.active=1
