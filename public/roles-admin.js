@@ -14,12 +14,14 @@ function renderRoles(){
 }
 function selectedUser(){return users.find(item=>item.id===accountSelect.value)||null;}
 function roleOptionsFor(user){
- if(!user)return [];
- const hrPermissions=["employees.read","employees.write","org.read"];
+ if(!user||user.role!=="hr_manager")return [];
+ const allowedProfiles={
+  hr_manager:["employees.read","employees.write","org.read"],
+  badge_operator:["badges.condition","requests.print","requests.read","requests.review"]
+ };
  return roles.filter(role=>{
-  const permissions=role.permissions||[];
-  if(permissions.includes("users.manage"))return false;
-  return user.role!=="hr_manager"||permissions.every(permission=>hrPermissions.includes(permission));
+  const expected=allowedProfiles[role.code],permissions=(role.permissions||[]).slice().sort();
+  return !!expected&&permissions.length===expected.length&&expected.slice().sort().every((permission,index)=>permissions[index]===permission);
  });
 }
 function renderRoleOptions(selectedId=""){
