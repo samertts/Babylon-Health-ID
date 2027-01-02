@@ -837,17 +837,29 @@ async function route(req,env) {
     const selected=await env.DB.prepare("SELECT id,code FROM roles WHERE id=? AND active=1").bind(roleId).first();
     if(!selected)return json({error:"active_role_required"},400);
     const rolePermissions=await env.DB.prepare("SELECT permission_key FROM role_permissions WHERE role_id=?").bind(selected.id).all();
-    const allowedForTarget=target.role==="hr_manager"?["employees.read","employees.write","org.read"]:Object.keys(PERMISSION_CATALOG).filter(key=>key!=="users.manage");
-    if((rolePermissions.results||[]).some(row=>!allowedForTarget.includes(row.permission_key)))return json({error:"role_permissions_exceed_account_policy"},403);
+    const assignedPermissions=(rolePermissions.results||[]).map(row=>row.permission_key).sort();
+    const expectedPermissions=target.role==="hr_manager"&&selected.code==="hr_manager"
+      ?["employees.read","employees.write","org.read"].sort()
+      :target.role==="hr_manager"&&selected.code==="badge_operator"
+        ?["badges.condition","requests.print","requests.read","requests.review"].sort()
+        :null;
+    if(!expectedPermissions||assignedPermissions.length!==expectedPermissions.length||expectedPermissions.some((key,index)=>assignedPermissions[index]!==key))
+      return json({error:"role_permissions_exceed_account_policy"},403);
     try {
-      await env.DB.batch([
+      const statements=[
         env.DB.prepare(`INSERT INTO user_role_assignments(user_id,role_id,assigned_by,assigned_at)
           VALUES(?,?,?,CURRENT_TIMESTAMP)
           ON CONFLICT(user_id) DO UPDATE SET role_id=excluded.role_id,assigned_by=excluded.assigned_by,assigned_at=CURRENT_TIMESTAMP`)
           .bind(target.id,selected.id,user.id),
+        selected.code==="badge_operator"
+          ?env.DB.prepare(`INSERT INTO user_role_profiles(user_id,profile_key,assigned_by)
+            VALUES(?,'badge_operator',?)
+            ON CONFLICT(user_id) DO UPDATE SET profile_key=excluded.profile_key,assigned_by=excluded.assigned_by`).bind(target.id,user.id)
+          :env.DB.prepare("DELETE FROM user_role_profiles WHERE user_id=?").bind(target.id),
         env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
           .bind(crypto.randomUUID(),user.id,"user_role_assigned","user",target.id,JSON.stringify({role_code:selected.code}))
-      ]);
+      ];
+      await env.DB.batch(statements);
     } catch(error) {
       console.error("[admin] role_assignment_failed",error?.name||"Error");
       return json({error:"role_assignment_failed"},503);
